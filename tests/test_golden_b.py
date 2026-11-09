@@ -44,13 +44,84 @@ def test_selection_and_skips_are_complete(class_b):
         assert not any(i.startswith("sensor.") or "gps" in i.lower() for i in spec["inputs"])
 
 
-def test_health_window_signals_are_never_selected(class_b):
+def test_health_window_signals_follow_the_selection_rule(class_b):
+    from vehicle_server.defs import vehicle_derived
+    from vehicle_server.derived import summary
+
+    windows = {n: s for n, s in vehicle_derived.SIGNALS.items() if s.get("window")}
+    assert windows
+    for name, spec in windows.items():
+        computed = name in summary.SUMMARIES and not any(
+            i.startswith("sensor.") for i in spec["inputs"]
+        )
+        if computed and spec.get("ready_rt_core"):
+            assert name in class_b.selected, name
+        else:
+            assert class_b.skipped[name] in (
+                golden_b.SKIP_HEALTH_WINDOW_NOT_IMPLEMENTED,
+                golden_b.SKIP_SENSOR,
+                golden_b.SKIP_NOT_READY,
+            ), name
+    for name in class_b.skipped:
+        if name in windows and name not in summary.SUMMARIES:
+            assert class_b.skipped[name] == golden_b.SKIP_HEALTH_WINDOW_NOT_IMPLEMENTED
+
+
+def test_every_selected_window_signal_has_a_valid_value(class_b):
     from vehicle_server.defs import vehicle_derived
 
-    for name, spec in vehicle_derived.SIGNALS.items():
-        if spec.get("window"):
-            assert name not in class_b.selected
-            assert class_b.skipped[name] == golden_b.SKIP_HEALTH_WINDOW
+    selected = [n for n in class_b.selected if vehicle_derived.SIGNALS[n].get("window")]
+    assert len(selected) == 17
+    for name in selected:
+        assert class_b.valid_rows[name] >= 1, name
+    # the dedicated scenario opens every window: each count is at least 1 and every
+    # window signal that is not a count is valid there
+    (ride,) = class_b.ride_values["health_windows"]
+    rows = {r.signal: r for r in ride}
+    for name in selected:
+        assert rows[name].valid, name
+        if name.endswith("_count"):
+            assert rows[name].value >= 1.0, name
+
+
+def test_window_signals_have_invalid_values_too(class_b):
+    # a ride in which a window never opens reports null `no_window` for its values
+    rows = [r for rides in class_b.ride_values["idle_warmup"] for r in rides]
+    by_name = {r.signal: r for r in rows}
+    assert not by_name["window_post_stop_coolant_tau"].valid
+    assert by_name["window_post_stop_coolant_tau"].flag == "no_window"
+    assert by_name["window_post_stop_count"].valid
+    assert by_name["window_post_stop_count"].value == 0.0
+
+
+def test_window_values_equal_the_summary_path(class_b):
+    """The stored golden value is what summary.evaluate() computes over the full defs table
+    (the path of /summary), for the dedicated windows scenario."""
+    from vehicle_server.derived import summary
+    from vehicle_server.derived.engine import evaluate
+
+    sc = golden.SCENARIOS_BY_NAME["health_windows"]
+    dids = golden.needed_dids(golden.select_signals())
+    rows = golden.input_rows(sc, dids, golden.did_indices())
+    per_did: dict[str, tuple[list[int], list[float]]] = {}
+    for t, _, v, did in rows:
+        times, values = per_did.setdefault(did, ([], []))
+        times.append(t)
+        values.append(v)
+    from vehicle_server.derived.inputs import Series
+
+    inputs = golden._Inputs({f"did.{d}": Series(t, v) for d, (t, v) in per_did.items()})
+    result = summary.evaluate(inputs, evaluate(inputs))
+    expected = {r.signal: r for r in class_b.ride_values["health_windows"][0]}
+    checked = 0
+    for row in result.rows:
+        if row.signal in expected and expected[row.signal].signal.startswith("window_"):
+            got = expected[row.signal]
+            assert got.valid == (row.value is not None), row.signal
+            if row.value is not None:
+                assert got.value == golden.to_float32(row.value), row.signal
+            checked += 1
+    assert checked == 17
 
 
 def test_no_gps_in_class_b_files(class_b):

@@ -25,8 +25,13 @@ at all (an ECU-absent stretch) and the gap is longer than ecu_absent_timeout_ms 
 tester policy (asserted; exported as DERIVED_<SCENARIO>_ECU_ABSENT_TIMEOUT_MS).
 
 Selection rule: class B, a summary in SUMMARIES, ready_rt_core true, scalar (no `bins`), no
-sensor.* input (never a GPS name), every derived input produced by a selected signal. The
-expected value of a signal in a ride is the closed value at end_ms. `element` is 0 for every
+sensor.* input (never a GPS name), every derived input produced by a selected signal. D-079
+health-window signals follow the same rule (a window signal the reference does not compute is
+skipped as SKIP_HEALTH_WINDOW_NOT_IMPLEMENTED); their value is the one summary.evaluate()
+computes from the ride's first qualifying window, a null `no_window` when none opened, and the
+window inputs (conditions, stable, trigger) are fed like any DID. The expected value of a
+signal in a ride is the closed value at end_ms.
+`element` is 0 for every
 row (reserved so multi-element signals can be added without a type change).
 """
 
@@ -57,7 +62,7 @@ SKIP_PER_GEAR = "per gear (multi-element, 2a is scalar-only)"
 SKIP_SENSOR = "sensor input (vectors carry DIDs only)"
 SKIP_NO_SUMMARY = "no summary in the reference"
 SKIP_NOT_READY = "not ready_rt_core / ready_phase0 / pending inputs"
-SKIP_HEALTH_WINDOW = "D-079 health window (excluded until rt-core implements the windows)"
+SKIP_HEALTH_WINDOW_NOT_IMPLEMENTED = "D-079 health window signal not implemented in the reference"
 
 # Gap between two rides of the two-ride scenario (no inputs at all), ms.
 TWO_RIDES_GAP_MS = 8_000
@@ -118,10 +123,10 @@ def classify() -> tuple[dict[str, Mapping[str, Any]], dict[str, str]]:
         if spec["class"] != "B":
             continue
         inputs = spec["inputs"]
-        if spec.get("window"):
-            skipped[name] = SKIP_HEALTH_WINDOW
-        elif name not in summary.SUMMARIES:
-            skipped[name] = SKIP_NO_SUMMARY
+        if name not in summary.SUMMARIES:
+            skipped[name] = (
+                SKIP_HEALTH_WINDOW_NOT_IMPLEMENTED if spec.get("window") else SKIP_NO_SUMMARY
+            )
         elif (
             not spec.get("ready_rt_core", False)
             or not spec.get("ready_phase0", False)
@@ -327,6 +332,13 @@ def generate_b() -> ClassBGeneration:
         for inp in spec["inputs"]:
             if inp.startswith("did."):
                 assert inp.removeprefix("did.") in dids, f"{inp} is not fed by the vectors"
+    for key in sorted({s["window"] for s in selected_b.values() if s.get("window")}):
+        names = summary.window_input_names(key)
+        for inp in names:
+            if inp.startswith("did."):
+                assert inp.removeprefix("did.") in dids, f"{key}: {inp} is not fed by the vectors"
+            else:
+                assert inp.removeprefix("derived.") in class_a, f"{key}: {inp} not selected"
     missing = [s for s in selected_b if s not in sig_idx]
     if missing:
         raise RuntimeError(f"not in the gen/ C enums: {missing}")
