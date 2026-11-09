@@ -445,9 +445,9 @@ prime time, crank voltage / current / resistance / duration and W3/W4 vibration 
 inputs are not recorded yet), plus the two W4 cruise residuals above (`not_implemented` with
 a defs-specific reason). A window signal with no qualifying instance is null with
 `no_window`, no valid sample in its instance is `no_data`, and the STFT / tau fits with too
-few points are `insufficient_samples`. Golden B excludes every signal with `window:`
-(`SKIP_HEALTH_WINDOW`) until rt-core implements the windows, so the golden manifest is
-unchanged. If D-079 or the defs description differs from this reading, they win.
+few points are `insufficient_samples`. Golden B includes the 17 computed window signals
+(see the golden section); the not-computed ones are skipped as
+`SKIP_HEALTH_WINDOW_NOT_IMPLEMENTED`. If D-079 or the defs description differs from this reading, they win.
 
 #### Synthetic demo session
 
@@ -482,8 +482,8 @@ recomputes both files and prints one more line per session. There is no index co
 
 ## Golden vectors for rt-core (D-070 item 2)
 
-`src/vehicle_server/derived/golden.py` runs the Python reference over five synthetic
-scenarios (`idle_warmup`, `accel_gears`, `stale_gap`, `start_idle_refuel`, `edge_values`; no GPS, no real ride,
+`src/vehicle_server/derived/golden.py` runs the Python reference over six synthetic
+scenarios (`idle_warmup`, `accel_gears`, `stale_gap`, `start_idle_refuel`, `edge_values`, `health_windows`; no GPS, no real ride,
 no randomness) and writes the inputs and the expected outputs as C99 headers for the
 vehicle-rt-core host tests:
 
@@ -528,13 +528,19 @@ as class A; tolerance = resolution / 2.
   compares that ride's closed values. `two_rides` (accel_gears, then edge_values after an 8 s
   stretch without any input, longer than `ecu_absent_timeout_ms` = 3000 ms, asserted) carries its own
   inputs and each ride is evaluated from a fresh state.
-- Selected (12): ride_distance, ride_time, ride_idle_time, ride_stop_count, ride_fuel_used,
-  ride_fuel_consumption, ride_ltft_mean, ride_stft_std, ride_coolant_rate_max,
-  ride_start_coolant_temp, ride_start_intake_temp, ride_end_coolant_temp.
+- Selection: class B, a summary in the reference, `ready_rt_core` true, scalar, no `sensor.*` input.
+  The D-079 health-window signals follow the same rule (17 selected: W1 5, W2 1, W3 6, W4 1, W5 4,
+  listed above); their golden value is the closed per-ride value `summary.evaluate()` computes (the
+  `/summary` path, same function) from the ride's first qualifying window, or a null `no_window` when
+  no window opened (counts are 0). The window inputs are fed like any DID. The `health_windows`
+  scenario (135 s, `derived_health_windows.h`) opens all five windows once, so every selected window
+  signal is valid in at least one scenario (`tests/test_golden_b.py` asserts it); the other
+  scenarios give the invalid (`no_window`) values.
 - Skipped: binned multi-element signals (operating_point_time, ride_coolant/oil_time_at_temp: out of
   scope of 2a), signals with a `sensor.*` input (ride_distance_gps, ride_bus_off_count,
-  ride_tester_rtt_max, ride_tester_step_gap_max) and every class-B signal without a summary in the
-  reference. No GPS name appears in any file (asserted).
+  ride_tester_rtt_max, ride_tester_step_gap_max), every class-B signal without a summary in the
+  reference and the window signals the reference does not compute (`SKIP_HEALTH_WINDOW_NOT_IMPLEMENTED`:
+  pump, crank electrical, vibration and the two cruise residuals). No GPS name appears in any file (asserted).
 
 ### Ride-summary records (D-098, C3 part 2b)
 

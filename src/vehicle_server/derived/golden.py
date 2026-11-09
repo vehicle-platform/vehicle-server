@@ -43,7 +43,14 @@ from pathlib import Path
 from typing import Any
 
 from vehicle_server.defs import defs_version, vehicle_catalog, vehicle_derived
-from vehicle_server.derived import context, d103_common, d103_summaries, engine, formulas
+from vehicle_server.derived import (
+    context,
+    d103_common,
+    d103_summaries,
+    engine,
+    formulas,
+    health_window_summaries,
+)
 from vehicle_server.derived.formulas import FORMULAS
 from vehicle_server.derived.inputs import Series, constant
 
@@ -85,6 +92,7 @@ FLAG_ORDER = (
     "never_warm",
     "no_steady_samples",
     "no_fan_step",
+    "no_window",
 )
 
 
@@ -95,7 +103,14 @@ def flag_constant(flag: str) -> str:
 def used_flags() -> set[str]:
     """Every FLAG_* string constant of the reference modules."""
     found: set[str] = set()
-    for module in (context, formulas, engine, d103_common, d103_summaries):
+    for module in (
+        context,
+        formulas,
+        engine,
+        d103_common,
+        d103_summaries,
+        health_window_summaries,
+    ):
         for name, value in vars(module).items():
             if name.startswith("FLAG_") and isinstance(value, str):
                 found.add(value)
@@ -452,6 +467,64 @@ _START_PROFILE = Profile(
     tweak=_start_tweak,
 )
 
+
+def _windows_tweak(t: float, v: dict[str, float]) -> None:
+    """Cranking right after the key-on (W2): 300 rpm for 0.4 s, the starter pulls the battery."""
+    if 4.0 <= t < 4.4:
+        v["ENGINE_SPEED"] = 300.0
+    if 4.0 <= t < 4.9:
+        v["BATTERY_VOLTAGE"] = 9.6
+
+
+_WINDOWS_ACCEL = 27.0  # s: the launch of _ACCEL_PROFILE, moved behind the warm idle
+_WINDOWS_STOP_S = 68.0  # engine off; the post-stop cool-down runs to the end of the scenario
+_WINDOWS_TAU_S = 60.0  # coolant cool-down time constant after the engine stop
+_WINDOWS_AMBIENT = 24.0  # AMBIENT_AIR_TEMP of make_model
+_WINDOWS_PROFILE = Profile(
+    speed=[
+        (0.0, 0.0),
+        *[(t + _WINDOWS_ACCEL, v) for t, v in _ACCEL_PROFILE.speed[:10]],
+        (46.0, 70.0),
+        (62.0, 70.0),
+        (67.0, 0.0),
+        (135.0, 0.0),
+    ],
+    throttle=[
+        (0.0, 0.0),
+        *[(t + _WINDOWS_ACCEL, v) for t, v in _ACCEL_PROFILE.throttle[:12]],
+        (44.5, 25.0),
+        (62.0, 25.0),
+        (63.0, 0.0),
+        (135.0, 0.0),
+    ],
+    rpm_free=[
+        (0.0, 1500.0),
+        (27.0, 1450.0),
+        (28.0, 1450.0),
+        (29.0, 3500.0),
+        (30.5, 3680.0),
+        (62.9, 3680.0),
+        (63.0, 1500.0),
+        (135.0, 1500.0),
+    ],
+    gears=[(0.0, 0), (30.5, 1), (34.2, 2), (38.2, 3), (46.0, 4), (63.0, 0)],
+    engine_on_s=4.0,
+    engine_off_s=_WINDOWS_STOP_S,
+    coolant=[
+        (0.0, 60.0),
+        (6.0, 82.0),
+        (_WINDOWS_STOP_S, 88.0),
+        *[
+            (
+                _WINDOWS_STOP_S + dt,
+                _WINDOWS_AMBIENT + (88.0 - _WINDOWS_AMBIENT) * math.exp(-dt / _WINDOWS_TAU_S),
+            )
+            for dt in range(10, 70, 10)
+        ],
+    ],
+    tweak=_windows_tweak,
+)
+
 SCENARIOS = (
     Scenario(
         "idle_warmup",
@@ -489,6 +562,15 @@ SCENARIOS = (
         "stop_event) (30 s).",
         30_000,
         make_model(_EDGE_PROFILE),
+    ),
+    Scenario(
+        "health_windows",
+        "Key on with the engine off (W1), cranking (W2), a 24 s warm idle (W3), a launch through "
+        "gears 1..3 into a 16 s steady cruise in gear 4 at constant speed and pedal (W4), engine "
+        "off with the key on and an exponential coolant cool-down (W5), 135 s. Opens all five "
+        "D-079 windows once.",
+        135_000,
+        make_model(_WINDOWS_PROFILE),
     ),
 )
 
