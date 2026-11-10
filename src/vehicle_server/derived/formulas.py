@@ -32,7 +32,7 @@ from vehicle_server.derived.context import (
     Env,
     InputInvalid,
 )
-from vehicle_server.derived.inputs import STANDARD_GRAVITY_MPS2
+from vehicle_server.derived.inputs import STANDARD_GRAVITY_MPS2, enum_code
 
 # --- unit conversions and physics (not vehicle constants) -----------------------------
 KMH_TO_MPS = 1.0 / 3.6
@@ -49,10 +49,6 @@ MG_PER_KG = 1.0e6
 G_PER_KG = 1000.0
 SECONDS_PER_MINUTE = 60.0
 SECONDS_PER_HOUR = 3600.0
-# SAE J1349 reference conditions of the power correction: 99 kPa dry-air pressure, 25 degC.
-J1349_REFERENCE_PRESSURE_KPA = 99.0
-J1349_REFERENCE_TEMPERATURE_C = 25.0
-
 # --- tuning of the estimators (assumptions of this reference, documented in the README) -
 # Below this yaw rate the turn radius is not defined (going straight; gyro noise floor).
 TURN_RADIUS_MIN_YAW_RATE_DPS = 0.5
@@ -62,6 +58,9 @@ FLAG_STRAIGHT_LINE = "straight_line"
 FLAG_NO_CONSUMPTION = "no_consumption"
 FLAG_NO_POWER = "no_power"
 FLAG_ENGINE_OFF = "engine_off"
+
+# gear_estimate's "no gear matches" code (the defs `values`).
+_NO_GEAR = enum_code("gear_estimate", "no_gear")
 
 # --- input names (all of them declared by the defs; tests check this) -------------------
 _RPM = "did.ENGINE_SPEED"
@@ -220,7 +219,7 @@ def gear_estimate(at: At) -> float:
     }
     gear, ratio = min(gears.items(), key=lambda item: abs(measured / item[1] - 1.0))
     tolerance = at.const("const.derived_gear_match_tolerance")
-    return float(gear) if abs(measured / ratio - 1.0) <= tolerance else 0.0
+    return float(gear) if abs(measured / ratio - 1.0) <= tolerance else _NO_GEAR
 
 
 # --- class A: distance and time (integrals along the time axis) -----------------------------
@@ -368,10 +367,13 @@ def air_density(at: At) -> float:
 @_point("power_correction_factor")
 def power_correction_factor(at: At) -> float:
     """Density-ratio form of the SAE J1349 correction: rho_ref / rho, with rho_ref the dry-air
-    density at the J1349 reference conditions (99 kPa, 25 degC). A "J1349-style"
-    approximation (catalog): humidity is ignored and the barometric reading (total pressure)
-    stands in for the dry-air pressure."""
-    reference = air_density_kg_m3(J1349_REFERENCE_PRESSURE_KPA, J1349_REFERENCE_TEMPERATURE_C)
+    density at the J1349 reference conditions (the const.j1349_reference_* inputs). A
+    "J1349-style" approximation (catalog): humidity is ignored and the barometric reading
+    (total pressure) stands in for the dry-air pressure."""
+    reference = air_density_kg_m3(
+        at.const("const.j1349_reference_pressure_kpa"),
+        at.const("const.j1349_reference_temperature_c"),
+    )
     return reference / at.value(_DENSITY)
 
 

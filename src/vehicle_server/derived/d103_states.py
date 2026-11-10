@@ -18,7 +18,14 @@ from vehicle_server.derived.d103_common import (
     _SPEED,
     _THROTTLE,
     _THROTTLE_CLOSED,
+    CLUTCH_DISENGAGED,
+    CLUTCH_ENGAGED,
+    CLUTCH_SLIPPING,
     FLAG_NO_GEAR,
+    MOVING_COASTING,
+    MOVING_DRIVEN,
+    MOVING_NEUTRAL,
+    NO_GEAR,
     _flag,
     _gear_ratios,
     _require_moving,
@@ -48,12 +55,12 @@ def clutch_state(at: At) -> float:
     nearest = min(_gear_ratios(at).values(), key=lambda ratio: abs(measured / ratio - 1.0))
     distance = measured / nearest - 1.0
     if abs(distance) <= tolerance:
-        return 0.0
+        return CLUTCH_ENGAGED
     if distance > tolerance and at.value(_THROTTLE) > at.const(
         "const.derived_throttle_load_min_pct"
     ):
-        return 2.0
-    return 1.0
+        return CLUTCH_SLIPPING
+    return CLUTCH_DISENGAGED
 
 
 @_point("clutch_slip_ratio")
@@ -62,7 +69,7 @@ def clutch_slip_ratio(at: At) -> float:
     sample of the measured ratio; window_ms is not used). Invalid while gear_estimate is
     invalid or 0 (no gear matches, flag no_gear). THROTTLE_POS is declared, not used."""
     gear = int(at.value(_GEAR))
-    if gear < 1:
+    if gear == NO_GEAR:
         raise InputInvalid(FLAG_NO_GEAR)
     return at.value(_RATIO) / _gear_ratios(at)[gear]
 
@@ -82,10 +89,12 @@ def neutral_coasting_state(at: At) -> float:
     except InputInvalid as exc:
         if exc.flag != FLAG_INVALID_INPUT:
             raise
-        return 1.0
-    if gear < 1:
-        return 1.0
-    return 2.0 if at.value(_THROTTLE) <= at.const(_THROTTLE_CLOSED) else 0.0
+        return MOVING_NEUTRAL
+    if gear == NO_GEAR:
+        return MOVING_NEUTRAL
+    if at.value(_THROTTLE) <= at.const(_THROTTLE_CLOSED):
+        return MOVING_COASTING
+    return MOVING_DRIVEN
 
 
 @_point("engine_braking_phase")

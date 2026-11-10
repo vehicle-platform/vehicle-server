@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from vehicle_server.defs import vehicle_constants
+from vehicle_server.defs import vehicle_constants, vehicle_derived
+from vehicle_server.derived.inputs import enum_code
 
 from .derived_helpers import const_series, outcome, patch_const
 
@@ -227,3 +228,11 @@ def test_cold_engine_abuse_stale_coolant_is_null():
     f = feeds(coolant=40.0, rpm=7000.0, load=30.0)
     f[COOLANT] = ([0], [40.0])
     assert outcome("cold_engine_abuse", f, 10000) == (None, "stale_input")
+
+
+def test_state_codes_come_from_the_defs_values():
+    for signal in ("gear_estimate", "clutch_state", "neutral_coasting_state"):
+        for code, label in vehicle_derived.SIGNALS[signal]["values"].items():
+            assert enum_code(signal, label) == float(code)
+    with pytest.raises(KeyError):
+        enum_code("clutch_state", "not_a_code")

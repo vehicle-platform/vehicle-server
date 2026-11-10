@@ -22,10 +22,20 @@ from vehicle_server.derived.context import (
     Env,
     InputInvalid,
 )
+from vehicle_server.derived.inputs import enum_code
 
 FLAG_NOT_MOVING = "not_moving"
 FLAG_NO_GEAR = "no_gear"
 FLAG_NOT_APPLICABLE = "not_applicable"
+
+# Enum codes of the state signals, by their defs names (`values`, defs v0.25.0).
+NO_GEAR = enum_code("gear_estimate", "no_gear")
+CLUTCH_ENGAGED = enum_code("clutch_state", "engaged")
+CLUTCH_DISENGAGED = enum_code("clutch_state", "disengaged")
+CLUTCH_SLIPPING = enum_code("clutch_state", "slipping")
+MOVING_DRIVEN = enum_code("neutral_coasting_state", "driven")
+MOVING_NEUTRAL = enum_code("neutral_coasting_state", "neutral")
+MOVING_COASTING = enum_code("neutral_coasting_state", "coasting")
 
 # Class-A signals of the D-103 batch that stay not_implemented, with the reason.
 NOT_IMPLEMENTED_REASONS_A: dict[str, str] = {
