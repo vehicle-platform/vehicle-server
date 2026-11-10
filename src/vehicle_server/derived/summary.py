@@ -113,13 +113,10 @@ def _input_not_implemented(name: str) -> str:
 
 
 # Reason of every class-B signal that has no summary yet (the README lists them too).
-_COAST_DOWN_REASON = "definition: coast-down speed band not defined (D-103 gave none)"
 NOT_IMPLEMENTED_REASONS: dict[str, str] = {
     "ride_tester_nrc78_count": (
         "definition: the rule sums per rttDid, which is not a declared (sensor) input"
     ),
-    "coast_down_cda": _COAST_DOWN_REASON,
-    "coast_down_rolling_resistance": _COAST_DOWN_REASON,
 }
 
 # D-079 health-window signals (defs v0.16.0): the ready ones are computed in
@@ -649,6 +646,10 @@ def evaluate(
     return result
 
 
-# The D-103 and D-079 summaries register themselves in SUMMARIES; the module needs the
+# The D-103, D-105 and D-079 summaries register themselves in SUMMARIES; the module needs the
 # registry above.
-from vehicle_server.derived import d103_summaries, health_window_summaries  # noqa: E402, F401
+from vehicle_server.derived import (  # noqa: E402, F401
+    coast_down,
+    d103_summaries,
+    health_window_summaries,
+)

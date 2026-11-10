@@ -408,8 +408,11 @@ D-087; sensors: `SENSORS` `stale_after_ms`), so a gap adds nothing. A value outs
   (`per_gear`: one row per gear in `parquet/derived_summary.parquet`, `cell` = gear - 1, and
   `kind: "per_gear"` in `/sessions/{id}/summary`; not a `/rides` scalar). Thresholds come from
   the constants file, as for class A.
-- `not_implemented` with a `reason`: `ride_tester_nrc78_count` (needs a per-rttDid sensor),
-  `coast_down_cda` and `coast_down_rolling_resistance` (no coast-down speed band), and the
+- D-105 (`coast_down.py`): `coast_down_cda` and `coast_down_rolling_resistance`, one
+  least-squares fit per ride over the coast ticks of the `vehicle_accel` grid with a per-ride IMU
+  offset (rule in the defs descriptions; every threshold and mass from the constants). Not in
+  golden B (sensor input, no rt-core path yet).
+- `not_implemented` with a `reason`: `ride_tester_nrc78_count` (needs a per-rttDid sensor), and the
   two D-079 cruise residuals `window_cruise_final_drive_residual` and
   `window_cruise_ve_residual` (see above). `ready_phase0: false` / `pending_inputs`
   signals are `not_ready`; absent inputs are `missing_inputs` (with the list).

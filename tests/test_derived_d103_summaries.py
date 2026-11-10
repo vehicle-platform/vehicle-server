@@ -393,7 +393,7 @@ def test_unanswered_did_count_restarts_its_baseline_after_a_reboot_and_saturates
 
 def test_the_summaries_left_out_report_their_reason():
     result = _run()
-    for name in ("ride_tester_nrc78_count", "coast_down_cda", "coast_down_rolling_resistance"):
+    for name in ("ride_tester_nrc78_count",):
         assert result.coverage[name] == {
             "status": "not_implemented",
             "reason": summary.NOT_IMPLEMENTED_REASONS[name],

@@ -127,11 +127,7 @@ def test_exact_reasons():
     reasons = NOT_IMPLEMENTED_REASONS
     assert set(reasons) - {n for n in reasons if n.startswith("window_")} == {
         "ride_tester_nrc78_count",
-        "coast_down_cda",
-        "coast_down_rolling_resistance",
     }
-    assert reasons["coast_down_cda"] == reasons["coast_down_rolling_resistance"]
-    assert reasons["coast_down_cda"].startswith("definition: coast-down speed band")
     assert all(reason.startswith("definition:") for reason in reasons.values())
 
 
