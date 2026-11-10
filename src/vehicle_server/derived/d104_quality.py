@@ -18,23 +18,21 @@ A DID counts as bad at sample time t when its newest stored record (by block tim
 State skipped never counts. D-068 "stopped" DIDs: the stop is a tester-internal condition and
 the wire block has no state for it; its own doc says a stopped DID is shown as
 negativeResponse (raw 0x31) or skipped, so a record-only consumer (this one) takes a DID as
-stopped when it is unverified in the generated vehicle table (`verified: false`) AND its
+stopped when it is unverified in the generated vehicle table (`DID_VERIFIED`) AND its
 current record is negativeResponse with NRC 0x31 (requestOutOfRange) AND it had no positive
 (valid/stale) record earlier in the session (D-068 item 2, D-104). Such a DID and every
 skipped one never count. A verified DID with NRC 0x31, or an unverified one that answered
 positively before, still counts.
 
-The generated Python table has no `verified` column, so it is read from the generated C
-table of the same pinned defs (gen/c/conn/vehicle_cl250.c, the table conn and rt-core use).
+`verified` comes from the generated `vehicle_cl250.DID_VERIFIED`.
 """
 
 from __future__ import annotations
 
 import functools
-import re
 
 from vehicle_server.decode import vsig_state
-from vehicle_server.defs import _DEFS_ROOT, uds, vehicle_cl250, vehicle_derived
+from vehicle_server.defs import uds, vehicle_cl250, vehicle_derived
 from vehicle_server.derived.context import Env, Feed
 from vehicle_server.derived.formulas import Outcome, _series
 from vehicle_server.derived.inputs import DidView, TesterTable
@@ -47,9 +45,6 @@ STATE_NEVER_RECEIVED = vsig_state("neverReceived")
 STATE_SKIPPED = vsig_state("skipped")
 STATE_NEGATIVE_RESPONSE = vsig_state("negativeResponse")
 NRC_REQUEST_OUT_OF_RANGE = uds.NRC_REQUEST_OUT_OF_RANGE  # ISO 14229 0x31, D-068's stop NRC
-
-_C_TABLE = _DEFS_ROOT / "gen" / "c" / "conn" / "vehicle_cl250.c"
-_C_ROW = re.compile(r"\{\s*VEHICLE_CL250_DID_\w+,.*,\s*(true|false)\s*\},\s*$")
 
 
 def _bit_masks() -> dict[str, int]:
@@ -68,17 +63,12 @@ def _poll_groups() -> dict[int, list[tuple[int, int]]]:
 
 @functools.cache
 def unverified_dids() -> frozenset[int]:
-    """DID numbers with `verified: false` in the generated vehicle table (rows are in the
-    table order of vehicle_cl250.DIDS). Raises if the table cannot be matched to DIDS."""
-    flags = [
-        m.group(1) == "true"
-        for line in _C_TABLE.read_text().splitlines()
-        if (m := _C_ROW.match(line.strip()))
-    ]
-    dids = [entry[0] for entry in vehicle_cl250.DIDS.values()]
-    if len(flags) != len(dids):
-        raise ValueError(f"{_C_TABLE}: {len(flags)} rows, expected {len(dids)}")
-    return frozenset(did for did, verified in zip(dids, flags, strict=True) if not verified)
+    """DID numbers with `verified: false` in the generated vehicle table (DID_VERIFIED)."""
+    return frozenset(
+        vehicle_cl250.DIDS[name][0]
+        for name, verified in vehicle_cl250.DID_VERIFIED.items()
+        if not verified
+    )
 
 
 def is_stopped(view: DidView, did: int) -> bool:
