@@ -220,11 +220,9 @@ def test_other_classes_events_and_unimplemented_signals_are_not_implemented():
     }
     assert coverage["ride_distance"]["status"] == engine.NOT_IMPLEMENTED
     assert coverage["shift_event"]["status"] == engine.MISSING_INPUTS  # D-103 events are computed
-    assert coverage["data_quality_mask"] == {
-        "class": "A",
-        "status": engine.NOT_IMPLEMENTED,
-        "reason": NOT_IMPLEMENTED_REASONS_A["data_quality_mask"],
-    }
+    # D-104: implemented; without sensor series and a tester table there is nothing to evaluate
+    assert coverage["data_quality_mask"]["status"] == engine.MISSING_INPUTS
+    assert "tester_table" in coverage["data_quality_mask"]["missing"]
     assert coverage["stop_event"]["status"] == engine.MISSING_INPUTS  # events are computed now
     assert coverage["clutch_state"]["status"] == engine.MISSING_INPUTS
     assert set(coverage) == set(vehicle_derived.SIGNALS)
@@ -362,7 +360,7 @@ def test_every_event_signal_has_a_formula():
 
 def test_class_a_signals_left_out_of_d103_report_their_reason():
     coverage = engine.evaluate(FakeInputs({})).coverage
-    assert set(NOT_IMPLEMENTED_REASONS_A) == {"data_quality_mask"}
+    assert not NOT_IMPLEMENTED_REASONS_A  # data_quality_mask is implemented (D-104)
     for name, reason in NOT_IMPLEMENTED_REASONS_A.items():
         assert coverage[name]["status"] == engine.NOT_IMPLEMENTED
         assert coverage[name]["reason"] == reason
