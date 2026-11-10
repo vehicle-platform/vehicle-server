@@ -346,8 +346,9 @@ C across rides, D server only). Until rt-core exists the Python reference in
   (valid / stale / NRC / skipped / never received, aged to the sample time) through
   `SessionInputs.tester_table()` (`TesterTable`, built from `signals.parquet`) instead of value
   feeds, so a stale DID sets a bit and never invalidates the signal; a session without
-  `signals.parquet` is `missing_inputs` (`tester_table`). A D-068 stopped DID is not
-  distinguishable on the wire (shown as NRC 0x31 or skipped): only `skipped` is excluded.
+  `signals.parquet` is `missing_inputs` (`tester_table`). A D-068 stopped DID is
+  taken as: `verified: false` in the generated table, current record NRC 0x31 and no valid/stale
+  record earlier in the session (plus every `skipped` one); these do not set a poll bit.
 - Not computed (`not_implemented`): the class-A signals without a formula (missing thresholds
   or constants or defs gaps), and class C/D; signals with `ready_phase0:
   false` or `pending_inputs` (`not_ready`, never evaluated).

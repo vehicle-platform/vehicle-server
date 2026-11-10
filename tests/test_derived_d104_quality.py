@@ -8,7 +8,12 @@ from tests.derived_helpers import FakeInputs, const_series, env_for, patch_const
 from vehicle_server.decode import vsig_state
 from vehicle_server.defs import vehicle_cl250, vehicle_constants, vehicle_derived
 from vehicle_server.derived import engine
-from vehicle_server.derived.d104_quality import data_quality_mask, did_is_bad
+from vehicle_server.derived.d104_quality import (
+    NRC_REQUEST_OUT_OF_RANGE,
+    data_quality_mask,
+    did_is_bad,
+    unverified_dids,
+)
 from vehicle_server.derived.formulas import FORMULAS
 from vehicle_server.derived.inputs import TesterTable
 
@@ -28,10 +33,14 @@ ALL_DIDS = [
 T0 = 100_000
 
 
-def all_good(t: int = T0, overrides: dict[int, tuple[int, int]] | None = None) -> TesterTable:
-    """Every DID valid with age 0 at t, except `overrides` {did: (state, age_ms)}."""
+def _row(spec: tuple[int, ...]) -> tuple[int, int, int]:
+    return (spec[0], spec[1], spec[2] if len(spec) > 2 else 0)
+
+
+def all_good(t: int = T0, overrides: dict[int, tuple[int, ...]] | None = None) -> TesterTable:
+    """Every DID valid with age 0 at t, except `overrides` {did: (state, age_ms[, raw])}."""
     overrides = overrides or {}
-    rows = [(t, did, *overrides.get(did, (VALID, 0))) for did, _ in ALL_DIDS]
+    rows = [(t, did, *_row(overrides.get(did, (VALID, 0)))) for did, _ in ALL_DIDS]
     return TesterTable.from_rows(rows)
 
 
@@ -74,7 +83,7 @@ def test_never_received_and_missing_record_and_nrc_count():
     did, _ = BY_PERIOD[200]
     assert mask(all_good(overrides={did: (NEVER, 65535)})) == BIT["poll_200ms"]
     assert mask(all_good(overrides={did: (NRC, 0)})) == BIT["poll_200ms"]
-    rows = [(T0, d, VALID, 0) for d, _ in ALL_DIDS if d != did]  # no record at all
+    rows = [(T0, d, VALID, 0, 0) for d, _ in ALL_DIDS if d != did]  # no record at all
     assert mask(TesterTable.from_rows(rows)) == BIT["poll_200ms"]
 
 
@@ -86,7 +95,7 @@ def test_skipped_does_not_count():
 
 def test_record_after_the_sample_time_is_not_seen():
     did, _ = BY_PERIOD[110]
-    rows = [(T0, d, VALID, 0) for d, _ in ALL_DIDS if d != did] + [(T0 + 50, did, VALID, 0)]
+    rows = [(T0, d, VALID, 0, 0) for d, _ in ALL_DIDS if d != did] + [(T0 + 50, did, VALID, 0)]
     assert mask(TesterTable.from_rows(rows)) == BIT["poll_110ms"]
 
 
@@ -186,6 +195,7 @@ def test_session_inputs_builds_the_tester_table_from_signals_parquet(tmp_path):
         "did": [did, did, did, did],
         "state": [VALID, NRC, SKIPPED, VALID],
         "age_ms": [10, 0, 65535, 0],
+        "raw": [5, 0x31, 0, 0],
     }
     pq.write_table(pa.table(rows), tmp_path / "parquet" / "signals.parquet")
     inputs = SessionInputs(tmp_path)
@@ -195,3 +205,43 @@ def test_session_inputs_builds_the_tester_table_from_signals_parquet(tmp_path):
     assert table.at(did, 1300).state == NRC
     assert table.at(did, 1500).state == SKIPPED
     assert SessionInputs(tmp_path / "nowhere").tester_table() is None
+
+
+UNVERIFIED = sorted(unverified_dids())
+VERIFIED = [did for did, _ in ALL_DIDS if did not in unverified_dids()]
+OUT_OF_RANGE = NRC_REQUEST_OUT_OF_RANGE
+
+
+def test_verified_flags_match_the_defs_table():
+    assert len(VERIFIED) == 5 and len(UNVERIFIED) == len(ALL_DIDS) - 5
+    assert vehicle_cl250.DIDS["ENGINE_SPEED"][0] in VERIFIED
+
+
+def stopped_table(did: int, *, answered_before: bool, nrc: int = OUT_OF_RANGE) -> TesterTable:
+    rows = [(T0, d, VALID, 0, 0) for d, _ in ALL_DIDS if d != did]
+    if answered_before:
+        rows.append((T0 - 5000, did, VALID, 0, 7))
+    rows.append((T0, did, NRC, 0, nrc))
+    return TesterTable.from_rows(rows)
+
+
+def test_unverified_did_with_nrc_31_and_no_positive_answer_is_stopped():
+    did = UNVERIFIED[0]
+    table = stopped_table(did, answered_before=False)
+    assert not did_is_bad(table, did, 6000, T0)
+    assert mask(table) == 0  # no poll bit for a stopped DID
+
+
+def test_unverified_did_that_answered_before_still_counts():
+    did = UNVERIFIED[0]
+    assert did_is_bad(stopped_table(did, answered_before=True), did, 6000, T0)
+
+
+def test_verified_did_with_nrc_31_still_counts():
+    did = VERIFIED[0]
+    assert did_is_bad(stopped_table(did, answered_before=False), did, 6000, T0)
+
+
+def test_unverified_did_with_another_nrc_still_counts():
+    did = UNVERIFIED[0]
+    assert did_is_bad(stopped_table(did, answered_before=False, nrc=0x22), did, 6000, T0)
