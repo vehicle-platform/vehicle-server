@@ -185,8 +185,7 @@ class _Derived:
 def ride_warmup_time(env: SummaryEnv) -> Outcome:
     """Seconds from the first ENGINE_SPEED sample above 0 to the first COOLANT_TEMP sample >=
     derived_operating_coolant_degc (D-103 rule). Invalid, flag starts_warm, when the first
-    coolant sample is already warm (or precedes the engine start); never_warm when none is.
-    RUN_TIME_SINCE_START is declared by the defs but the rule does not use it."""
+    coolant sample is already warm (or precedes the engine start); never_warm when none is."""
     operating = env.const("const.derived_operating_coolant_degc")
     coolant, rpm = env.feed(_COOLANT), env.feed(_RPM)
     samples = [(t, v) for t, v in zip(coolant.times, coolant.values, strict=True) if v is not None]
@@ -454,8 +453,7 @@ def ride_final_drive_ratio(env: SummaryEnv) -> PerGear:
     gearbox_ratio_measured x secondary_reduction_ratio / gear_ratio_n (D-103 rule). Steady
     cruise = a steady run (see _steady_runs) in one valid gear_estimate; the samples are the
     VEHICLE_SPEED samples of the run that have a measured ratio. A gear without samples is
-    invalid, flag no_steady_samples. THROTTLE_POS and primary_reduction_ratio are declared by
-    the defs but the rule does not use them."""
+    invalid, flag no_steady_samples."""
     gear, ratio = _Derived(env, _GEAR), _Derived(env, _RATIO)
     secondary = env.const("const.secondary_reduction_ratio")
     gear_ratios = _gear_ratios(env)

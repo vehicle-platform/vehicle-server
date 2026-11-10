@@ -238,3 +238,10 @@ class SessionInputs:
 def constant(name: str) -> float:
     """Value of a vehicle constant by its const.<name> input name (without the prefix)."""
     return float(vehicle_constants.CONSTANTS[name][0])
+
+
+def enum_code(signal: str, name: str) -> float:
+    """Output value of an enum code of a derived signal by its defs name (the signal's
+    `values`, defs v0.25.0), so no code is written by hand. KeyError on an unknown name."""
+    codes = {label: code for code, label in vehicle_derived.SIGNALS[signal]["values"].items()}
+    return float(codes[name])

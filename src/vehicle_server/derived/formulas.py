@@ -32,14 +32,12 @@ from vehicle_server.derived.context import (
     Env,
     InputInvalid,
 )
-from vehicle_server.derived.inputs import STANDARD_GRAVITY_MPS2
+from vehicle_server.derived.inputs import STANDARD_GRAVITY_MPS2, enum_code
 
 # --- unit conversions and physics (not vehicle constants) -----------------------------
 KMH_TO_MPS = 1.0 / 3.6
 RPM_TO_RAD_PER_S = 2.0 * math.pi / 60.0
 DEG_TO_RAD = math.pi / 180.0
-# Specific gas constant of dry air, J/(kg*K) (ideal-gas law rho = p / (R * T)).
-SPECIFIC_GAS_CONSTANT_DRY_AIR = 287.058
 KELVIN_OFFSET = 273.15
 # Standard gravity g0, m/s2 (hypsometric equation, lean cross-check); same value as the
 # g-to-m/s2 factor of the IMU columns.
@@ -49,16 +47,7 @@ MG_PER_KG = 1.0e6
 G_PER_KG = 1000.0
 SECONDS_PER_MINUTE = 60.0
 SECONDS_PER_HOUR = 3600.0
-# One injection per two crankshaft revolutions (four-stroke, one injector; defs description).
-REVOLUTIONS_PER_INJECTION = 2.0
-# SAE J1349 reference conditions of the power correction: 99 kPa dry-air pressure, 25 degC.
-J1349_REFERENCE_PRESSURE_KPA = 99.0
-J1349_REFERENCE_TEMPERATURE_C = 25.0
-
 # --- tuning of the estimators (assumptions of this reference, documented in the README) -
-# A measured gearbox ratio matches a gear when it is within this relative distance of the
-# gear's ratio; the closest gear ratios (5th/6th) are 12 % apart, so 5 % cannot overlap.
-GEAR_MATCH_TOLERANCE = 0.05
 # Below this yaw rate the turn radius is not defined (going straight; gyro noise floor).
 TURN_RADIUS_MIN_YAW_RATE_DPS = 0.5
 
@@ -67,6 +56,9 @@ FLAG_STRAIGHT_LINE = "straight_line"
 FLAG_NO_CONSUMPTION = "no_consumption"
 FLAG_NO_POWER = "no_power"
 FLAG_ENGINE_OFF = "engine_off"
+
+# gear_estimate's "no gear matches" code (the defs `values`).
+_NO_GEAR = enum_code("gear_estimate", "no_gear")
 
 # --- input names (all of them declared by the defs; tests check this) -------------------
 _RPM = "did.ENGINE_SPEED"
@@ -149,9 +141,14 @@ def _event(name: str) -> Callable[[EventFn], EventFn]:
 # --- helpers -----------------------------------------------------------------------------
 
 
-def air_density_kg_m3(pressure_kpa: float, temperature_c: float) -> float:
+# The specific gas constant of dry air, J/(kg K): the defs constant (v0.26.0) that every rule
+# using the ideal-gas law declares as an input.
+_GAS_CONSTANT = "const.dry_air_gas_constant_j_per_kg_k"
+
+
+def air_density_kg_m3(pressure_kpa: float, temperature_c: float, gas_constant: float) -> float:
     """Ideal-gas density of dry air, rho = p / (R * T)."""
-    return pressure_kpa * 1000.0 / (SPECIFIC_GAS_CONSTANT_DRY_AIR * (temperature_c + KELVIN_OFFSET))
+    return pressure_kpa * 1000.0 / (gas_constant * (temperature_c + KELVIN_OFFSET))
 
 
 def slope_per_s(points: list[tuple[int, float]]) -> float:
@@ -216,7 +213,7 @@ def gearbox_ratio_measured(at: At) -> float:
 @_point("gear_estimate")
 def gear_estimate(at: At) -> float:
     """The gear (1..n) whose ratio is nearest to the measured one, 0 when none is within
-    GEAR_MATCH_TOLERANCE (relative)."""
+    const.derived_gear_match_tolerance (relative; defs v0.25.0)."""
     measured = at.value(_RATIO)
     gears = {
         int(name.removeprefix(_GEAR_PREFIX)): at.const(name)
@@ -224,7 +221,8 @@ def gear_estimate(at: At) -> float:
         if name.startswith(_GEAR_PREFIX)
     }
     gear, ratio = min(gears.items(), key=lambda item: abs(measured / item[1] - 1.0))
-    return float(gear) if abs(measured / ratio - 1.0) <= GEAR_MATCH_TOLERANCE else 0.0
+    tolerance = at.const("const.derived_gear_match_tolerance")
+    return float(gear) if abs(measured / ratio - 1.0) <= tolerance else _NO_GEAR
 
 
 # --- class A: distance and time (integrals along the time axis) -----------------------------
@@ -366,16 +364,20 @@ def engine_power(at: At) -> float:
 def air_density(at: At) -> float:
     """rho = p / (R * T) from the barometric pressure and the intake air temperature
     (dry air; the intake temperature stands in for the ambient one, as the defs list)."""
-    return air_density_kg_m3(at.value(_BARO), at.value(_IAT))
+    return air_density_kg_m3(at.value(_BARO), at.value(_IAT), at.const(_GAS_CONSTANT))
 
 
 @_point("power_correction_factor")
 def power_correction_factor(at: At) -> float:
     """Density-ratio form of the SAE J1349 correction: rho_ref / rho, with rho_ref the dry-air
-    density at the J1349 reference conditions (99 kPa, 25 degC). A "J1349-style"
-    approximation (catalog): humidity is ignored and the barometric reading (total pressure)
-    stands in for the dry-air pressure."""
-    reference = air_density_kg_m3(J1349_REFERENCE_PRESSURE_KPA, J1349_REFERENCE_TEMPERATURE_C)
+    density at the J1349 reference conditions (the const.j1349_reference_* inputs). A
+    "J1349-style" approximation (catalog): humidity is ignored and the barometric reading
+    (total pressure) stands in for the dry-air pressure."""
+    reference = air_density_kg_m3(
+        at.const("const.j1349_reference_pressure_kpa"),
+        at.const("const.j1349_reference_temperature_c"),
+        at.const(_GAS_CONSTANT),
+    )
     return reference / at.value(_DENSITY)
 
 
@@ -445,12 +447,14 @@ def bsfc(at: At) -> float:
 @_point("fuel_per_stroke")
 def fuel_per_stroke(at: At) -> float:
     """mg per injection = fuel rate [L/h] * density [kg/L] * 1e6 mg/kg / injections per hour,
-    with one injection per two revolutions: RPM * 60 / 2 injections/h."""
+    with one injection per const.engine_revolutions_per_cycle revolutions (defs v0.25.0):
+    RPM * 60 / revolutions_per_cycle injections/h."""
     rpm = at.value(_RPM)
     if rpm <= 0:
         raise InputInvalid(FLAG_ENGINE_OFF)
     mg_per_hour = at.value(_FUEL_RATE) * at.const("const.fuel_density_kg_per_l") * MG_PER_KG
-    return mg_per_hour / (rpm * SECONDS_PER_MINUTE / REVOLUTIONS_PER_INJECTION)
+    revolutions = at.const("const.engine_revolutions_per_cycle")
+    return mg_per_hour / (rpm * SECONDS_PER_MINUTE / revolutions)
 
 
 @_point("total_fuel_trim")
@@ -487,10 +491,12 @@ def grip_channel_residual(at: At) -> float:
 
 @_series("altitude_change")
 def altitude_change(env: Env, grid: list[int]) -> list[Outcome]:
-    """Hypsometric equation dh = (R_dry * T / g0) * ln(p0 / p), m, with T the intake air
-    temperature in K at t, p the barometric pressure at t and p0 the first valid barometric
-    sample of the session (the key-on reference, "since key-on" in the catalog)."""
+    """Hypsometric equation dh = (R_dry * T / g0) * ln(p0 / p), m, with R_dry the defs dry-air
+    gas constant, T the intake air temperature in K at t, p the barometric pressure at t and p0
+    the first valid barometric sample of the session (the key-on reference, "since key-on" in
+    the catalog)."""
     feed = env.feed(_BARO)
+    gas_constant = env.const(_GAS_CONSTANT)
     reference = next((v for v in feed.values if v is not None and v > 0), None)
     out: list[Outcome] = []
     for t in grid:
@@ -503,7 +509,7 @@ def altitude_change(env: Env, grid: list[int]) -> list[Outcome]:
         except InputInvalid as exc:
             out.append((None, exc.flag))
             continue
-        scale_height = SPECIFIC_GAS_CONSTANT_DRY_AIR * temperature / STANDARD_GRAVITY
+        scale_height = gas_constant * temperature / STANDARD_GRAVITY
         out.append((scale_height * math.log(reference / pressure), None))
     return out
 

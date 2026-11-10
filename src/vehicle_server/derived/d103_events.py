@@ -72,8 +72,7 @@ def launch_event(env: Env) -> list[EventRow]:
     relative distance, |measured / gear_ratio_1 - 1| <= tolerance (as clutch_state). The value
     is the time from start to end (ms), the row is at the end. A launch that falls back to
     rest before it ends, or a gap in the speed samples above the speed's stale_after_ms,
-    yields nothing. ENGINE_SPEED, THROTTLE_POS, gear_estimate and gear_ratio_2..6 are declared
-    by the defs but the rule does not use them."""
+    yields nothing."""
     moving = env.const(_MOVING_MIN)
     end_speed = env.const("const.launch_event_end_speed_kmh")
     tolerance = env.const("const.derived_gear_ratio_tolerance")

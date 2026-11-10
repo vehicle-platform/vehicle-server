@@ -237,7 +237,11 @@ def test_ingest_writes_the_ride_summary_parquet_and_report_block(
     assert sum(r["value"] for r in cells) == pytest.approx(0.31)
     one_axis = [r for r in rows if r["signal"] == "ride_coolant_time_at_temp"]
     assert len(one_axis) == 10 and one_axis[0]["bin1_low"] is None
-    assert {r["signal"] for r in rows}.isdisjoint({"ride_warmup_time", "ride_fuel_used"})
+    assert {r["signal"] for r in rows}.isdisjoint({"ride_fuel_used"})
+    # defs v0.26.0: ride_warmup_time no longer declares RUN_TIME_SINCE_START, so it is
+    # computed here (the session's coolant is already warm at its first sample).
+    warmup = [r for r in rows if r["signal"] == "ride_warmup_time"]
+    assert [(r["valid"], r["flag"]) for r in warmup] == [(False, "starts_warm")]
 
     block = result.report["derived_summary"]
     assert block["defs_version"] == result.report["defs_version"]
@@ -263,7 +267,12 @@ def test_ingest_writes_the_ride_summary_parquet_and_report_block(
         "status": "not_implemented",
         "reason": NOT_IMPLEMENTED_REASONS["ride_tester_nrc78_count"],
     }
-    assert thermal["ride_warmup_time"]["status"] == "missing_inputs"
+    assert thermal["ride_warmup_time"] == {
+        "status": "computed",
+        "value": None,
+        "unit": "s",
+        "flag": "starts_warm",
+    }
     assert thermal["ride_oil_time_at_temp"]["status"] == "missing_inputs"
     assert "did.ENGINE_OIL_TEMP" in thermal["ride_oil_time_at_temp"]["missing"]
     assert block["records"]["RIDE_FUELING"]["signals"]["fuel_trim_map"]["status"] == "not_ready"

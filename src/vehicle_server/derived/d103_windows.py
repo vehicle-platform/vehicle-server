@@ -65,16 +65,13 @@ def _window_slice(times: list[int], t: int, window_ms: int) -> tuple[int, int]:
     return bisect_right(times, t - window_ms), bisect_right(times, t)
 
 
-# Physical constant of the D-103 speed-density rule: specific gas constant of dry air,
-# J/(kg K), as the defs write it (R_air = 287.05; not a threshold). Unit conversions follow.
-SPECIFIC_GAS_CONSTANT_AIR_VE = 287.05
+# Unit conversions of the D-103 speed-density rule (the gas constant is a defs input).
 _KELVIN_OFFSET = 273.15
 _PA_PER_KPA = 1000.0
 _M3_PER_CM3 = 1.0e-6
 _G_PER_KG = 1000.0
 _MPS_TO_KMH = 3.6
-# One intake stroke per two crankshaft revolutions (four-stroke): rpm / 120 per second.
-_REVOLUTIONS_PER_INTAKE = 120.0
+_SECONDS_PER_MINUTE = 60.0
 
 
 @_series("idle_rpm_std")
@@ -157,8 +154,7 @@ def charging_plateau_voltage(at: At) -> float:
 def fuel_level_filtered(at: At) -> float:
     """Mean FUEL_LEVEL of the window without the samples where |vehicle_accel| (at the sample
     time) is above fuel_level_filtered_accel_max_mps2. A sample whose acceleration is not
-    available (stale or invalid) cannot be shown to be calm and is left out too. VEHICLE_SPEED
-    is declared, not used."""
+    available (stale or invalid) cannot be shown to be calm and is left out too."""
     limit = at.const("const.fuel_level_filtered_accel_max_mps2")
     values: list[float] = []
     for t, level in at.window(_FUEL_LEVEL):
@@ -284,19 +280,21 @@ def wheel_slip(at: At) -> float:
 
 
 def _theoretical_air_flow(at: At) -> float:
-    """rho x displacement x ENGINE_SPEED / 120, g/s: the full-cylinder air flow of a
-    four-stroke engine (one intake per two revolutions) at the manifold density
-    rho = INTAKE_MAP / (R_air x INTAKE_AIR_TEMP) in kg/m3 (ideal gas, dry air)."""
+    """rho x displacement x ENGINE_SPEED / (60 x engine_revolutions_per_cycle), g/s: the
+    full-cylinder air flow (one intake stroke per cycle, defs v0.25.0) at the manifold density
+    rho = INTAKE_MAP / (dry_air_gas_constant_j_per_kg_k x INTAKE_AIR_TEMP) in kg/m3 (ideal gas,
+    dry air)."""
     rpm = at.value(_RPM)
     if rpm <= 0:
         raise InputInvalid(FLAG_ENGINE_OFF)
     density = (
         at.value(_MAP)
         * _PA_PER_KPA
-        / (SPECIFIC_GAS_CONSTANT_AIR_VE * (at.value(_IAT) + _KELVIN_OFFSET))
+        / (at.const("const.dry_air_gas_constant_j_per_kg_k") * (at.value(_IAT) + _KELVIN_OFFSET))
     )
     displacement_m3 = at.const("const.engine_displacement_cm3") * _M3_PER_CM3
-    return density * displacement_m3 * rpm / _REVOLUTIONS_PER_INTAKE * _G_PER_KG
+    revolutions = at.const("const.engine_revolutions_per_cycle")
+    return density * displacement_m3 * rpm / (_SECONDS_PER_MINUTE * revolutions) * _G_PER_KG
 
 
 @_point("volumetric_efficiency")

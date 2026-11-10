@@ -18,7 +18,14 @@ from vehicle_server.derived.d103_common import (
     _SPEED,
     _THROTTLE,
     _THROTTLE_CLOSED,
+    CLUTCH_DISENGAGED,
+    CLUTCH_ENGAGED,
+    CLUTCH_SLIPPING,
     FLAG_NO_GEAR,
+    MOVING_COASTING,
+    MOVING_DRIVEN,
+    MOVING_NEUTRAL,
+    NO_GEAR,
     _flag,
     _gear_ratios,
     _require_moving,
@@ -39,8 +46,7 @@ def clutch_state(at: At) -> float:
     slipping: the measured ratio is above its nearest gear (nearest by the same relative
     distance) by more than the tolerance and THROTTLE_POS > derived_throttle_load_min_pct.
     disengaged: farther than the tolerance from every gear otherwise.
-    ENGINE_SPEED is read (it must be fresh); derived_throttle_closed_max_pct is declared
-    but the rule does not use it."""
+    ENGINE_SPEED is read (it must be fresh)."""
     _require_moving(at)
     at.value(_RPM)
     measured = at.value(_RATIO)
@@ -48,21 +54,21 @@ def clutch_state(at: At) -> float:
     nearest = min(_gear_ratios(at).values(), key=lambda ratio: abs(measured / ratio - 1.0))
     distance = measured / nearest - 1.0
     if abs(distance) <= tolerance:
-        return 0.0
+        return CLUTCH_ENGAGED
     if distance > tolerance and at.value(_THROTTLE) > at.const(
         "const.derived_throttle_load_min_pct"
     ):
-        return 2.0
-    return 1.0
+        return CLUTCH_SLIPPING
+    return CLUTCH_DISENGAGED
 
 
 @_point("clutch_slip_ratio")
 def clutch_slip_ratio(at: At) -> float:
     """Measured gearbox ratio over the nominal ratio of gear_estimate's gear (the current
     sample of the measured ratio; window_ms is not used). Invalid while gear_estimate is
-    invalid or 0 (no gear matches, flag no_gear). THROTTLE_POS is declared, not used."""
+    invalid or 0 (no gear matches, flag no_gear)."""
     gear = int(at.value(_GEAR))
-    if gear < 1:
+    if gear == NO_GEAR:
         raise InputInvalid(FLAG_NO_GEAR)
     return at.value(_RATIO) / _gear_ratios(at)[gear]
 
@@ -82,10 +88,12 @@ def neutral_coasting_state(at: At) -> float:
     except InputInvalid as exc:
         if exc.flag != FLAG_INVALID_INPUT:
             raise
-        return 1.0
-    if gear < 1:
-        return 1.0
-    return 2.0 if at.value(_THROTTLE) <= at.const(_THROTTLE_CLOSED) else 0.0
+        return MOVING_NEUTRAL
+    if gear == NO_GEAR:
+        return MOVING_NEUTRAL
+    if at.value(_THROTTLE) <= at.const(_THROTTLE_CLOSED):
+        return MOVING_COASTING
+    return MOVING_DRIVEN
 
 
 @_point("engine_braking_phase")
@@ -127,8 +135,7 @@ def lugging(at: At) -> float:
 @_point("cold_engine_abuse")
 def cold_engine_abuse(at: At) -> float:
     """1 when COOLANT_TEMP < derived_operating_coolant_degc and (ENGINE_SPEED >
-    cold_engine_abuse_rpm_max or ENGINE_LOAD > cold_engine_abuse_load_max_pct). The oil
-    temperature is declared but the rule does not use it."""
+    cold_engine_abuse_rpm_max or ENGINE_LOAD > cold_engine_abuse_load_max_pct)."""
     coolant = at.value(_COOLANT)
     rpm = at.value(_RPM)
     load = at.value(_LOAD)

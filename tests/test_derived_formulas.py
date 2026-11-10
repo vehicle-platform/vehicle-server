@@ -299,14 +299,15 @@ def test_engine_power_is_torque_times_angular_speed():
 
 def test_air_density_is_the_ideal_gas_density():
     feeds = {"did.BAROMETRIC_PRESSURE": ([0], [101.0]), "did.INTAKE_AIR_TEMP": ([0], [20.0])}
-    assert point_value("air_density", feeds, 0) == pytest.approx(1.20022, abs=1e-5)
+    # 101 kPa / (287.05 J/(kg K) x 293.15 K), the defs dry-air gas constant (v0.26.0)
+    assert point_value("air_density", feeds, 0) == pytest.approx(1.20026, abs=1e-5)
 
 
 def test_power_correction_factor_is_the_density_ratio_to_the_j1349_reference():
-    # rho_ref = 99 kPa, 25 degC = 1.15673 kg/m3; at 1.20022 kg/m3 -> 0.96376
-    value = point_value("power_correction_factor", {"derived.air_density": ([0], [1.20022])}, 0)
+    # rho_ref = 99 kPa, 25 degC = 1.15676 kg/m3; at 1.20026 kg/m3 -> 0.96376
+    value = point_value("power_correction_factor", {"derived.air_density": ([0], [1.20026])}, 0)
     assert value == pytest.approx(0.96376, abs=1e-4)
-    standard = point_value("power_correction_factor", {"derived.air_density": ([0], [1.15673])}, 0)
+    standard = point_value("power_correction_factor", {"derived.air_density": ([0], [1.15676])}, 0)
     assert standard == pytest.approx(1.0, abs=1e-4)
 
 
@@ -461,12 +462,12 @@ def test_altitude_change_is_the_hypsometric_height_over_the_first_pressure():
     baro = ([0, 5000, 10000], [101.325, 101.325, 100.0])
     iat = ([0, 5000, 10000], [15.0, 15.0, 15.0])
     out = _altitude(baro, iat, [0, 5000, 10000])
-    # 287.058 * 288.15 / 9.80665 * ln(101.325 / 100) = 111.025 m
+    # 287.05 * 288.15 / 9.80665 * ln(101.325 / 100) = 111.022 m
     assert out[0] == (pytest.approx(0.0), None) and out[1] == (pytest.approx(0.0), None)
-    assert out[2][0] == pytest.approx(111.025, abs=1e-3) and out[2][1] is None
+    assert out[2][0] == pytest.approx(111.022, abs=1e-3) and out[2][1] is None
     # a lower pressure than the reference means a climb, a higher one a descent
     down = _altitude(([0, 5000], [100.0, 101.325]), ([0, 5000], [15.0, 15.0]), [5000])
-    assert down[0][0] == pytest.approx(-111.025, abs=1e-3)  # reference p0 = 100.0 kPa
+    assert down[0][0] == pytest.approx(-111.022, abs=1e-3)  # reference p0 = 100.0 kPa
 
 
 def test_altitude_change_flags_stale_and_invalid_inputs():
