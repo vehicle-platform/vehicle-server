@@ -26,12 +26,9 @@ IMPLEMENTED = [
 ]
 
 
-# Inputs the defs declare although the "Rule (D-103 ...)" sentence does not use them (reported to
-# vehicle-defs). The audit lists them here instead of faking a read.
-KNOWN_UNUSED: dict[str, set[str]] = {
-    "ride_warmup_time": {"did.RUN_TIME_SINCE_START"},
-    "ride_final_drive_ratio": {"did.THROTTLE_POS", "const.primary_reduction_ratio"},
-}
+# Inputs the defs declare although the rule does not use them. Empty since defs v0.26.0 dropped
+# the last ones (D-095 item 1, ISSUES E-30 (8)); a new entry needs a defs fix, not a fake read.
+KNOWN_UNUSED: dict[str, set[str]] = {}
 
 
 class RecordingEnv(summary.SummaryEnv):

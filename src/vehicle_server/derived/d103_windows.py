@@ -156,8 +156,7 @@ def charging_plateau_voltage(at: At) -> float:
 def fuel_level_filtered(at: At) -> float:
     """Mean FUEL_LEVEL of the window without the samples where |vehicle_accel| (at the sample
     time) is above fuel_level_filtered_accel_max_mps2. A sample whose acceleration is not
-    available (stale or invalid) cannot be shown to be calm and is left out too. VEHICLE_SPEED
-    is declared, not used."""
+    available (stale or invalid) cannot be shown to be calm and is left out too."""
     limit = at.const("const.fuel_level_filtered_accel_max_mps2")
     values: list[float] = []
     for t, level in at.window(_FUEL_LEVEL):

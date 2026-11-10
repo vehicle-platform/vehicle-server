@@ -46,8 +46,7 @@ def clutch_state(at: At) -> float:
     slipping: the measured ratio is above its nearest gear (nearest by the same relative
     distance) by more than the tolerance and THROTTLE_POS > derived_throttle_load_min_pct.
     disengaged: farther than the tolerance from every gear otherwise.
-    ENGINE_SPEED is read (it must be fresh); derived_throttle_closed_max_pct is declared
-    but the rule does not use it."""
+    ENGINE_SPEED is read (it must be fresh)."""
     _require_moving(at)
     at.value(_RPM)
     measured = at.value(_RATIO)
@@ -67,7 +66,7 @@ def clutch_state(at: At) -> float:
 def clutch_slip_ratio(at: At) -> float:
     """Measured gearbox ratio over the nominal ratio of gear_estimate's gear (the current
     sample of the measured ratio; window_ms is not used). Invalid while gear_estimate is
-    invalid or 0 (no gear matches, flag no_gear). THROTTLE_POS is declared, not used."""
+    invalid or 0 (no gear matches, flag no_gear)."""
     gear = int(at.value(_GEAR))
     if gear == NO_GEAR:
         raise InputInvalid(FLAG_NO_GEAR)
@@ -136,8 +135,7 @@ def lugging(at: At) -> float:
 @_point("cold_engine_abuse")
 def cold_engine_abuse(at: At) -> float:
     """1 when COOLANT_TEMP < derived_operating_coolant_degc and (ENGINE_SPEED >
-    cold_engine_abuse_rpm_max or ENGINE_LOAD > cold_engine_abuse_load_max_pct). The oil
-    temperature is declared but the rule does not use it."""
+    cold_engine_abuse_rpm_max or ENGINE_LOAD > cold_engine_abuse_load_max_pct)."""
     coolant = at.value(_COOLANT)
     rpm = at.value(_RPM)
     load = at.value(_LOAD)

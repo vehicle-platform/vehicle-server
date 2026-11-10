@@ -78,7 +78,6 @@ def _thermal(coolant: list[float]) -> dict:
     return {
         "did.COOLANT_TEMP": (times, coolant),
         "did.ENGINE_SPEED": (times, [0.0] + [900.0] * (len(times) - 1)),  # starts at 1000 ms
-        "did.RUN_TIME_SINCE_START": (times, [0.0] * len(times)),  # declared, not used by the rule
     }
 
 
