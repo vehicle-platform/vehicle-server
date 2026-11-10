@@ -115,9 +115,6 @@ def _input_not_implemented(name: str) -> str:
 # Reason of every class-B signal that has no summary yet (the README lists them too).
 _COAST_DOWN_REASON = "definition: coast-down speed band not defined (D-103 gave none)"
 NOT_IMPLEMENTED_REASONS: dict[str, str] = {
-    "ride_tester_nrc78_count": (
-        "definition: the rule sums per rttDid, which is not a declared (sensor) input"
-    ),
     "coast_down_cda": _COAST_DOWN_REASON,
     "coast_down_rolling_resistance": _COAST_DOWN_REASON,
 }
