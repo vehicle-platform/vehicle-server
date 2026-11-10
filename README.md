@@ -15,7 +15,7 @@ organization; see `vehicle-defs/docs/ARCHITECTURE.md` for the platform picture.
 ## Setup
 
 ```bash
-git submodule update --init --recursive   # external/vehicle-defs, pinned to v0.24.0
+git submodule update --init --recursive   # external/vehicle-defs, pinned to v0.25.0
 uv sync                                    # installs runtime + dev dependencies
 ```
 

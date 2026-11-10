@@ -49,16 +49,11 @@ MG_PER_KG = 1.0e6
 G_PER_KG = 1000.0
 SECONDS_PER_MINUTE = 60.0
 SECONDS_PER_HOUR = 3600.0
-# One injection per two crankshaft revolutions (four-stroke, one injector; defs description).
-REVOLUTIONS_PER_INJECTION = 2.0
 # SAE J1349 reference conditions of the power correction: 99 kPa dry-air pressure, 25 degC.
 J1349_REFERENCE_PRESSURE_KPA = 99.0
 J1349_REFERENCE_TEMPERATURE_C = 25.0
 
 # --- tuning of the estimators (assumptions of this reference, documented in the README) -
-# A measured gearbox ratio matches a gear when it is within this relative distance of the
-# gear's ratio; the closest gear ratios (5th/6th) are 12 % apart, so 5 % cannot overlap.
-GEAR_MATCH_TOLERANCE = 0.05
 # Below this yaw rate the turn radius is not defined (going straight; gyro noise floor).
 TURN_RADIUS_MIN_YAW_RATE_DPS = 0.5
 
@@ -216,7 +211,7 @@ def gearbox_ratio_measured(at: At) -> float:
 @_point("gear_estimate")
 def gear_estimate(at: At) -> float:
     """The gear (1..n) whose ratio is nearest to the measured one, 0 when none is within
-    GEAR_MATCH_TOLERANCE (relative)."""
+    const.derived_gear_match_tolerance (relative; defs v0.25.0)."""
     measured = at.value(_RATIO)
     gears = {
         int(name.removeprefix(_GEAR_PREFIX)): at.const(name)
@@ -224,7 +219,8 @@ def gear_estimate(at: At) -> float:
         if name.startswith(_GEAR_PREFIX)
     }
     gear, ratio = min(gears.items(), key=lambda item: abs(measured / item[1] - 1.0))
-    return float(gear) if abs(measured / ratio - 1.0) <= GEAR_MATCH_TOLERANCE else 0.0
+    tolerance = at.const("const.derived_gear_match_tolerance")
+    return float(gear) if abs(measured / ratio - 1.0) <= tolerance else 0.0
 
 
 # --- class A: distance and time (integrals along the time axis) -----------------------------
@@ -445,12 +441,14 @@ def bsfc(at: At) -> float:
 @_point("fuel_per_stroke")
 def fuel_per_stroke(at: At) -> float:
     """mg per injection = fuel rate [L/h] * density [kg/L] * 1e6 mg/kg / injections per hour,
-    with one injection per two revolutions: RPM * 60 / 2 injections/h."""
+    with one injection per const.engine_revolutions_per_cycle revolutions (defs v0.25.0):
+    RPM * 60 / revolutions_per_cycle injections/h."""
     rpm = at.value(_RPM)
     if rpm <= 0:
         raise InputInvalid(FLAG_ENGINE_OFF)
     mg_per_hour = at.value(_FUEL_RATE) * at.const("const.fuel_density_kg_per_l") * MG_PER_KG
-    return mg_per_hour / (rpm * SECONDS_PER_MINUTE / REVOLUTIONS_PER_INJECTION)
+    revolutions = at.const("const.engine_revolutions_per_cycle")
+    return mg_per_hour / (rpm * SECONDS_PER_MINUTE / revolutions)
 
 
 @_point("total_fuel_trim")

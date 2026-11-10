@@ -73,8 +73,7 @@ _PA_PER_KPA = 1000.0
 _M3_PER_CM3 = 1.0e-6
 _G_PER_KG = 1000.0
 _MPS_TO_KMH = 3.6
-# One intake stroke per two crankshaft revolutions (four-stroke): rpm / 120 per second.
-_REVOLUTIONS_PER_INTAKE = 120.0
+_SECONDS_PER_MINUTE = 60.0
 
 
 @_series("idle_rpm_std")
@@ -284,8 +283,8 @@ def wheel_slip(at: At) -> float:
 
 
 def _theoretical_air_flow(at: At) -> float:
-    """rho x displacement x ENGINE_SPEED / 120, g/s: the full-cylinder air flow of a
-    four-stroke engine (one intake per two revolutions) at the manifold density
+    """rho x displacement x ENGINE_SPEED / (60 x engine_revolutions_per_cycle), g/s: the
+    full-cylinder air flow (one intake stroke per cycle, defs v0.25.0) at the manifold density
     rho = INTAKE_MAP / (R_air x INTAKE_AIR_TEMP) in kg/m3 (ideal gas, dry air)."""
     rpm = at.value(_RPM)
     if rpm <= 0:
@@ -296,7 +295,8 @@ def _theoretical_air_flow(at: At) -> float:
         / (SPECIFIC_GAS_CONSTANT_AIR_VE * (at.value(_IAT) + _KELVIN_OFFSET))
     )
     displacement_m3 = at.const("const.engine_displacement_cm3") * _M3_PER_CM3
-    return density * displacement_m3 * rpm / _REVOLUTIONS_PER_INTAKE * _G_PER_KG
+    revolutions = at.const("const.engine_revolutions_per_cycle")
+    return density * displacement_m3 * rpm / (_SECONDS_PER_MINUTE * revolutions) * _G_PER_KG
 
 
 @_point("volumetric_efficiency")
