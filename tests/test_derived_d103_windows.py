@@ -7,6 +7,8 @@ import statistics
 
 import pytest
 
+from vehicle_server.defs import vehicle_constants
+
 from .derived_helpers import const_series, outcome, patch_const, ramp, series_outcomes
 
 SPEED = "did.VEHICLE_SPEED"
@@ -272,7 +274,7 @@ def test_wheel_slip_stale_input_is_null():
 
 # --- volumetric_efficiency and intake_flow_residual -------------------------------------------
 
-R_AIR = 287.05
+R_AIR = vehicle_constants.CONSTANTS["dry_air_gas_constant_j_per_kg_k"][0]
 
 
 def _air(map_kpa=60.0, rpm=3000.0, iat=25.0, maf=3.5) -> dict:

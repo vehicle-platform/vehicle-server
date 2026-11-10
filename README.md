@@ -307,7 +307,7 @@ C across rides, D server only). Until rt-core exists the Python reference in
   integrate from the first common sample and hold a sample for at most its stale limit, so a
   gap adds nothing; `gear_estimate` matches within 5 % of a gear ratio (else 0);
   `turn_radius` is `v / |omega|` and null below 0.5 deg/s; `air_density` is the dry ideal-gas
-  density (R = 287.058 J/(kg K)) with the intake temperature; `power_correction_factor` is
+  density (R = the defs `dry_air_gas_constant_j_per_kg_k`, 287.05 J/(kg K)) with the intake temperature; `power_correction_factor` is
   rho_ref / rho with rho_ref at the SAE J1349 reference (99 kPa, 25 degC), the density-ratio
   form rather than the full standard; `air_fuel_ratio` and `fuel_rate_maf` use the commanded
   lambda and `stoichiometric_afr` / `fuel_density_kg_per_l`. Provisional vehicle constants
@@ -339,7 +339,7 @@ C across rides, D server only). Until rt-core exists the Python reference in
   `road_roughness` band-passes the IMU vertical acceleration with a first-order high-pass and
   low-pass (bilinear sections, pure Python). defs v0.24.0 completed the inputs and rules of
   `wheel_slip`, `launch_event` (measured ratio against `gear_ratio_1`), `volumetric_efficiency`
-  (R_air = 287.05 J/(kg K), a physical constant), `intake_flow_residual` (new constant
+  (R_air = the same defs constant), `intake_flow_residual` (new constant
   `intake_flow_residual_ve_reference_pct`) and the class-B summaries below. Only
   `data_quality_mask` stays `not_implemented` among class A (`NOT_IMPLEMENTED_REASONS_A` in
   `d103_common.py`: bit layout undefined).

@@ -65,9 +65,7 @@ def _window_slice(times: list[int], t: int, window_ms: int) -> tuple[int, int]:
     return bisect_right(times, t - window_ms), bisect_right(times, t)
 
 
-# Physical constant of the D-103 speed-density rule: specific gas constant of dry air,
-# J/(kg K), as the defs write it (R_air = 287.05; not a threshold). Unit conversions follow.
-SPECIFIC_GAS_CONSTANT_AIR_VE = 287.05
+# Unit conversions of the D-103 speed-density rule (the gas constant is a defs input).
 _KELVIN_OFFSET = 273.15
 _PA_PER_KPA = 1000.0
 _M3_PER_CM3 = 1.0e-6
@@ -284,14 +282,15 @@ def wheel_slip(at: At) -> float:
 def _theoretical_air_flow(at: At) -> float:
     """rho x displacement x ENGINE_SPEED / (60 x engine_revolutions_per_cycle), g/s: the
     full-cylinder air flow (one intake stroke per cycle, defs v0.25.0) at the manifold density
-    rho = INTAKE_MAP / (R_air x INTAKE_AIR_TEMP) in kg/m3 (ideal gas, dry air)."""
+    rho = INTAKE_MAP / (dry_air_gas_constant_j_per_kg_k x INTAKE_AIR_TEMP) in kg/m3 (ideal gas,
+    dry air)."""
     rpm = at.value(_RPM)
     if rpm <= 0:
         raise InputInvalid(FLAG_ENGINE_OFF)
     density = (
         at.value(_MAP)
         * _PA_PER_KPA
-        / (SPECIFIC_GAS_CONSTANT_AIR_VE * (at.value(_IAT) + _KELVIN_OFFSET))
+        / (at.const("const.dry_air_gas_constant_j_per_kg_k") * (at.value(_IAT) + _KELVIN_OFFSET))
     )
     displacement_m3 = at.const("const.engine_displacement_cm3") * _M3_PER_CM3
     revolutions = at.const("const.engine_revolutions_per_cycle")

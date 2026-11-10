@@ -38,8 +38,6 @@ from vehicle_server.derived.inputs import STANDARD_GRAVITY_MPS2, enum_code
 KMH_TO_MPS = 1.0 / 3.6
 RPM_TO_RAD_PER_S = 2.0 * math.pi / 60.0
 DEG_TO_RAD = math.pi / 180.0
-# Specific gas constant of dry air, J/(kg*K) (ideal-gas law rho = p / (R * T)).
-SPECIFIC_GAS_CONSTANT_DRY_AIR = 287.058
 KELVIN_OFFSET = 273.15
 # Standard gravity g0, m/s2 (hypsometric equation, lean cross-check); same value as the
 # g-to-m/s2 factor of the IMU columns.
@@ -143,9 +141,14 @@ def _event(name: str) -> Callable[[EventFn], EventFn]:
 # --- helpers -----------------------------------------------------------------------------
 
 
-def air_density_kg_m3(pressure_kpa: float, temperature_c: float) -> float:
+# The specific gas constant of dry air, J/(kg K): the defs constant (v0.26.0) that every rule
+# using the ideal-gas law declares as an input.
+_GAS_CONSTANT = "const.dry_air_gas_constant_j_per_kg_k"
+
+
+def air_density_kg_m3(pressure_kpa: float, temperature_c: float, gas_constant: float) -> float:
     """Ideal-gas density of dry air, rho = p / (R * T)."""
-    return pressure_kpa * 1000.0 / (SPECIFIC_GAS_CONSTANT_DRY_AIR * (temperature_c + KELVIN_OFFSET))
+    return pressure_kpa * 1000.0 / (gas_constant * (temperature_c + KELVIN_OFFSET))
 
 
 def slope_per_s(points: list[tuple[int, float]]) -> float:
@@ -361,7 +364,7 @@ def engine_power(at: At) -> float:
 def air_density(at: At) -> float:
     """rho = p / (R * T) from the barometric pressure and the intake air temperature
     (dry air; the intake temperature stands in for the ambient one, as the defs list)."""
-    return air_density_kg_m3(at.value(_BARO), at.value(_IAT))
+    return air_density_kg_m3(at.value(_BARO), at.value(_IAT), at.const(_GAS_CONSTANT))
 
 
 @_point("power_correction_factor")
@@ -373,6 +376,7 @@ def power_correction_factor(at: At) -> float:
     reference = air_density_kg_m3(
         at.const("const.j1349_reference_pressure_kpa"),
         at.const("const.j1349_reference_temperature_c"),
+        at.const(_GAS_CONSTANT),
     )
     return reference / at.value(_DENSITY)
 
@@ -487,10 +491,12 @@ def grip_channel_residual(at: At) -> float:
 
 @_series("altitude_change")
 def altitude_change(env: Env, grid: list[int]) -> list[Outcome]:
-    """Hypsometric equation dh = (R_dry * T / g0) * ln(p0 / p), m, with T the intake air
-    temperature in K at t, p the barometric pressure at t and p0 the first valid barometric
-    sample of the session (the key-on reference, "since key-on" in the catalog)."""
+    """Hypsometric equation dh = (R_dry * T / g0) * ln(p0 / p), m, with R_dry the defs dry-air
+    gas constant, T the intake air temperature in K at t, p the barometric pressure at t and p0
+    the first valid barometric sample of the session (the key-on reference, "since key-on" in
+    the catalog)."""
     feed = env.feed(_BARO)
+    gas_constant = env.const(_GAS_CONSTANT)
     reference = next((v for v in feed.values if v is not None and v > 0), None)
     out: list[Outcome] = []
     for t in grid:
@@ -503,7 +509,7 @@ def altitude_change(env: Env, grid: list[int]) -> list[Outcome]:
         except InputInvalid as exc:
             out.append((None, exc.flag))
             continue
-        scale_height = SPECIFIC_GAS_CONSTANT_DRY_AIR * temperature / STANDARD_GRAVITY
+        scale_height = gas_constant * temperature / STANDARD_GRAVITY
         out.append((scale_height * math.log(reference / pressure), None))
     return out
 
