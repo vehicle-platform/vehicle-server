@@ -409,9 +409,10 @@ D-087; sensors: `SENSORS` `stale_after_ms`), so a gap adds nothing. A value outs
   `kind: "per_gear"` in `/sessions/{id}/summary`; not a `/rides` scalar). Thresholds come from
   the constants file, as for class A.
 - `not_implemented` with a `reason`: `ride_tester_nrc78_count` (needs a per-rttDid sensor),
-  `coast_down_cda` and `coast_down_rolling_resistance` (no coast-down speed band), and the
-  two D-079 cruise residuals `window_cruise_final_drive_residual` and
-  `window_cruise_ve_residual` (see above). `ready_phase0: false` / `pending_inputs`
+  `coast_down_cda` and `coast_down_rolling_resistance` (no coast-down speed band).
+  `throttle_torque_lag` is invalid with flag `poll_too_slow` while a poll period of
+  THROTTLE_POS or ACTUAL_TORQUE_PCT exceeds `search_max_ms / min_samples` (D-106; always on the
+  CL250). `ready_phase0: false` / `pending_inputs`
   signals are `not_ready`; absent inputs are `missing_inputs` (with the list).
 
 #### D-079 health windows (provisional)
