@@ -95,7 +95,7 @@ def test_skipped_does_not_count():
 
 def test_record_after_the_sample_time_is_not_seen():
     did, _ = BY_PERIOD[110]
-    rows = [(T0, d, VALID, 0, 0) for d, _ in ALL_DIDS if d != did] + [(T0 + 50, did, VALID, 0)]
+    rows = [(T0, d, VALID, 0, 0) for d, _ in ALL_DIDS if d != did] + [(T0 + 50, did, VALID, 0, 0)]
     assert mask(TesterTable.from_rows(rows)) == BIT["poll_110ms"]
 
 
