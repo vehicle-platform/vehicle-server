@@ -21,13 +21,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import hmac
 import json
 import time
 from dataclasses import dataclass, field
 
 from fastapi import WebSocket, WebSocketDisconnect
 
+from vehicle_server.auth import auth_configured, resolve_token
 from vehicle_server.mock_stream import MockCanStreamer
 from vehicle_server.schemas.stream import StreamBatchDto, StreamMessageDto
 
@@ -119,20 +119,23 @@ def _heartbeat(hub: LiveHub, sub: Subscriber) -> str:
     return json.dumps({"type": "heartbeat", "payload": payload})
 
 
-async def serve_client(websocket: WebSocket, hub: LiveHub, api_token: str | None) -> None:
+async def serve_client(
+    websocket: WebSocket,
+    hub: LiveHub,
+    api_token: str | None,
+    device_tokens: tuple[tuple[str, str], ...] = (),
+) -> None:
     await websocket.accept()
-    if api_token is None:
-        await websocket.close(CLOSE_NOT_CONFIGURED, "VEHICLE_API_TOKEN is not configured")
+    if not auth_configured(api_token, device_tokens):
+        await websocket.close(CLOSE_NOT_CONFIGURED, "no API token is configured")
         return
     try:
         hello = json.loads(await asyncio.wait_for(websocket.receive_text(), HELLO_TIMEOUT_S))
         if not isinstance(hello, dict) or hello.get("type") != "hello":
             raise ValueError("first message must be a hello")
         token = hello.get("token")
-        # Constant-time comparison so response timing does not leak the token.
-        if not isinstance(token, str) or not hmac.compare_digest(
-            token.encode(), api_token.encode()
-        ):
+        # Constant-time comparison against every candidate (operator + device tokens).
+        if not isinstance(token, str) or resolve_token(token, api_token, device_tokens) is None:
             raise PermissionError("missing or invalid token")
         channels = _int_set(hello.get("channels"))
         ids = _int_set(hello.get("ids"))

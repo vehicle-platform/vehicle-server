@@ -1,14 +1,49 @@
+# D-077: one image, two deployments (edge on the Raspi, VPS-ready remote).
+#
+#   edge (default):  docker compose up -d --build
+#       the API on 127.0.0.1:8000 only (never on the LAN; put your own proxy/VPN in front).
+#   remote:          docker compose --profile remote up -d --build
+#       adds Caddy on 80/443 (TLS, automatic Let's Encrypt) in front of vehicle-server:8000
+#       over the compose network. The server's own port is bound to the host loopback only,
+#       so nothing but Caddy is reachable from outside.
+#
+# Configuration: environment or a .env file, see .env.example. Never commit real tokens.
 services:
   vehicle-server:
     build: .
-    ports:
-      - "8000:8000"
     environment:
-      VEHICLE_API_TOKEN: ${VEHICLE_API_TOKEN:?set VEHICLE_API_TOKEN in the environment or a .env file}
+      VEHICLE_API_TOKEN: ${VEHICLE_API_TOKEN:-}
+      VEHICLE_DEVICE_TOKENS_FILE: ${VEHICLE_DEVICE_TOKENS_FILE:+/run/secrets/device-tokens}
       VEHICLE_DATA_DIR: /data
       VEHICLE_MAX_UPLOAD_MB: ${VEHICLE_MAX_UPLOAD_MB:-100}
+      VEHICLE_LIVE_SOURCE: ${VEHICLE_LIVE_SOURCE:-none}
+      VEHICLE_CORS_ORIGINS: ${VEHICLE_CORS_ORIGINS:-}
+    ports:
+      - "127.0.0.1:8000:8000"
     volumes:
       - vehicle-server-data:/data
+      # Per-device tokens, read-only. Without VEHICLE_DEVICE_TOKENS_FILE the mount is /dev/null
+      # and the variable above stays empty, so the server ignores it.
+      - ${VEHICLE_DEVICE_TOKENS_FILE:-/dev/null}:/run/secrets/device-tokens:ro
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.8
+    profiles: ["remote"]
+    restart: unless-stopped
+    depends_on:
+      - vehicle-server
+    environment:
+      VEHICLE_PUBLIC_HOST: ${VEHICLE_PUBLIC_HOST:?set VEHICLE_PUBLIC_HOST for the remote profile}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
 
 volumes:
   vehicle-server-data:
+  caddy-data:
+  caddy-config:
