@@ -13,8 +13,9 @@ Protocol (JSON text messages):
   every HEARTBEAT_PERIOD_S {"type": "heartbeat", "payload": {"source", "dropped", ...}}.
 - Close codes: 1008 bad or missing hello/token, 1011 VEHICLE_API_TOKEN not configured.
 
-Live sources: "none" (default; heartbeats only) or "mock" (MockCanStreamer, synthetic
-data built from defs). The real source, rt-core via the Raspi (D-077), is still open.
+Live sources: "none" (default; heartbeats only), "mock" (MockCanStreamer, synthetic data
+built from defs) or "mqtt" (D-109: signals from the Raspi over MQTT 5, see mqtt_live.py; chosen
+automatically when VEHICLE_MQTT_URL is set). MQTT batches carry `signals` and `device_id`.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ from vehicle_server.auth import auth_configured, resolve_token
 from vehicle_server.mock_stream import MockCanStreamer
 from vehicle_server.schemas.stream import StreamBatchDto, StreamMessageDto
 
-LIVE_SOURCES = ("none", "mock")
+LIVE_SOURCES = ("none", "mock", "mqtt")
 QUEUE_BATCHES = 256  # ~5 s at the mock's 50 Hz
 HELLO_TIMEOUT_S = 5.0
 HEARTBEAT_PERIOD_S = 5.0

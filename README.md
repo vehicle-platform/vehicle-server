@@ -63,6 +63,17 @@ VPS-ready; there is no VPS yet). Configuration comes from the environment or a `
   header and the `/ws/live` hello. An upload records who sent it: `device_id` (a device id,
   or `operator`) is in the index, in `GET /sessions` items and in the session `report.json`;
   sessions imported through the CLI have none.
+- **Live MQTT (D-109, provisional).** Mosquitto 2 runs in the compose file (`--profile mqtt`, or
+  `remote`). First run `uv run vehicle-server mqtt-render` (writes `deploy/mosquitto/passwd.plain`
+  and `acl`, mode 0600, git-ignored, from `VEHICLE_API_TOKEN` and `VEHICLE_DEVICE_TOKENS_FILE`;
+  the container hashes the passwords at start; re-run and restart the broker after editing the
+  tokens). Each device logs in with its `device_id` + token and may only publish under
+  `vehicle/<device_id>/#`; the server logs in as `operator`. Local: plain `127.0.0.1:1883`.
+  Remote: set `VEHICLE_MQTT_TLS_CONF=./deploy/mosquitto/tls.conf`, `VEHICLE_MQTT_TLS_BIND=0.0.0.0`,
+  and put `fullchain.pem` / `privkey.pem` in `deploy/mosquitto/certs/` (Caddy cannot proxy raw
+  MQTT, so the broker has its own TLS listener on 8883). Set `VEHICLE_MQTT_URL=mqtt://mosquitto:1883`
+  to start the subscriber (off by default; feeds `/ws/live` with source `mqtt`). Topics and
+  payloads: `docs/mqtt-live.md`.
 - **Generate a token:** `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
 - **What the API does not do:** it still speaks plain HTTP with bearer auth only. TLS comes
   from the reverse proxy; never expose port 8000 directly outside a trusted network.
@@ -80,6 +91,7 @@ uv run vehicle-server derive --all                # ... of every stored session
 uv run vehicle-server export <session_id>         # write <session>/parquet/<session_id>.mf4
 uv run vehicle-server export <session_id> --include-position  # include GPS position columns (off by default, D-076)
 uv run vehicle-server serve [--host] [--port] [--reload]
+uv run vehicle-server mqtt-render [--out deploy/mosquitto]  # Mosquitto passwd.plain + acl from the tokens (D-109)
 ```
 
 `import` and `report` exit 0 for status `ok`/`warn`, 1 for `fail` or an
@@ -102,7 +114,7 @@ All endpoints except `GET /health` require `Authorization: Bearer <token>` (the 
 | `GET /rides` | Cross-session class-B scalar trend table. Query: `from`/`to` (optional ISO 8601 date or timestamp, inclusive, UTC; a date-only value covers the whole UTC day, a timestamp without an offset is UTC), `names` (optional comma-separated class-B scalars; default all, response order follows the query). Returns `{columns: [{name, unit}], rows: [{session_id, created_utc, values: {name: value|null}, flags: {name: flag|status|null}}], skipped}` sorted by `created_utc` ascending. Sessions inside the range without a stored summary block are skipped (`skipped`); a non-computed value is null with its status in `flags`. `422` unknown or non-class-B names; binned summaries are refused here and belong to `/summary`. Reads report blocks only, never every parquet file. Never contains a position. |
 | `GET /sessions/{id}/bringup` | Bring-up gate check of a stored session (see *Bring-up gate check*). Query: `gate` (`B0`, `V0` or `V1`, case-insensitive). Returns the same JSON as `vehicle-server bringup --json`. `404` unknown session, `422` missing or unknown gate. |
 | `GET /sessions/{id}/stats` | Exact statistics over full-resolution points. Query: `signals` (comma-separated `did.<NAME>`, `sensor.<name>`, `derived.<signal>`; default all available), `start_ms`/`end_ms` (inclusive window relative to `t0_device_ms`, the same axis as `/series`). Returns `{session_id, t0_device_ms, start_ms, end_ms, series: [{name, kind, unit, count, mean, std, min, max, p05, p50, p95, t_first_ms, t_last_ms}]}`. `std` is the population standard deviation and percentiles use linear interpolation, computed before any downsampling; an empty window has `count: 0` and null statistics/times. `404` unknown session or unknown/position-looking series name (listed). Never contains a GPS position. |
-| `GET /ws/live` (WebSocket) | Live stream for vehicle-analyzer (D-081). First message `{"type": "hello", "token": "<operator or device token>"}` within 5 s, optional frame filters `"channels": [1, 2]` and `"ids": [...]`; the token is never put in the URL. Then `{"type": "batch", "payload": StreamBatchDto}` messages and every 5 s `{"type": "heartbeat", "payload": {"source", "dropped", "timestamp_us"}}`. Close `1008` bad hello or token, `1011` no token configured. One bounded queue per client: a slow client loses its oldest batches (`dropped`), never blocks the others. |
+| `GET /ws/live` (WebSocket) | Live stream (sources: none, mock, or `mqtt` when `VEHICLE_MQTT_URL` is set, D-109) for vehicle-analyzer (D-081). First message `{"type": "hello", "token": "<operator or device token>"}` within 5 s, optional frame filters `"channels": [1, 2]` and `"ids": [...]`; the token is never put in the URL. Then `{"type": "batch", "payload": StreamBatchDto}` messages and every 5 s `{"type": "heartbeat", "payload": {"source", "dropped", "timestamp_us"}}`. Close `1008` bad hello or token, `1011` no token configured. One bounded queue per client: a slow client loses its oldest batches (`dropped`), never blocks the others. |
 
 A session upload is a zip with `meta.json`, `telemetry.csv`, `events.csv`,
 `summary.json` (and optional `imu.csv`, `gps.csv` and `signals.csv`) either at the zip root or inside one

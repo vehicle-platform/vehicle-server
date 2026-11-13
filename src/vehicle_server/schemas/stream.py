@@ -72,6 +72,9 @@ class StreamBatchDto(BaseModel):
     frames: list[CanFrameDto] = Field(default_factory=list)
     signals: list[DecodedSignalDto] = Field(default_factory=list)
     stats: BusStatsDto | None = Field(default=None)
+    device_id: str | None = Field(
+        default=None, description="Sending device of MQTT live signals (D-109), else null"
+    )
 
 
 class StreamMessageDto(BaseModel):
