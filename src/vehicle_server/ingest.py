@@ -130,7 +130,10 @@ def _load_meta(base: Path) -> dict[str, Any]:
 
 
 def ingest_path(
-    source: Path, settings: Settings, schema: dict[str, Any] | None = None
+    source: Path,
+    settings: Settings,
+    schema: dict[str, Any] | None = None,
+    device_id: str | None = None,
 ) -> IngestResult:
     """Ingests a session from a folder or a .zip file (files at the root or
     inside one top-level folder, per the session contract)."""
@@ -176,6 +179,9 @@ def ingest_path(
                 shutil.copy2(src_path, raw_dir / name)
 
         report_dict = report.build_report(raw_dir, session_id, meta, summary, schema)
+        if device_id is not None:
+            # Who uploaded it (D-077 item 3): a device id or "operator"; absent for the CLI.
+            report_dict["device_id"] = device_id
         (session_dir / "report.json").write_text(json.dumps(report_dict, indent=2) + "\n")
 
         parquet.write_session_parquet(session_dir, session_id, schema)
@@ -204,6 +210,7 @@ def ingest_path(
                 has_vehicle_signals=(raw_dir / "signals.csv").is_file(),
                 has_derived=has_derived,
                 defs_version=report_dict["defs_version"],
+                device_id=device_id,
             ),
         )
 

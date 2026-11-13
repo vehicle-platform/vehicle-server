@@ -13,3 +13,6 @@ __pycache__/
 
 # Local-only overrides
 .env
+
+# D-077 deployment secrets
+deploy/device-tokens

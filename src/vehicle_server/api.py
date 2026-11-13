@@ -1,16 +1,16 @@
 """FastAPI application: session ingestion + read API.
 
-Bearer token auth (VEHICLE_API_TOKEN) guards every endpoint except GET /health.
+Bearer token auth guards every endpoint except GET /health: VEHICLE_API_TOKEN (operator)
+and/or one token per device from VEHICLE_DEVICE_TOKENS_FILE (D-077).
 GET /ws/live (WebSocket) checks the same token in its first "hello" message
 (vehicle_server.stream); VEHICLE_LIVE_SOURCE picks its producer ("none" or "mock").
-If VEHICLE_API_TOKEN is not set, protected endpoints return 503 (the API does
+If neither token source is configured, protected endpoints return 503 (the API does
 not silently run open).
 """
 
 from __future__ import annotations
 
 import contextlib
-import hmac
 import json
 import tempfile
 from pathlib import Path
@@ -30,6 +30,7 @@ from vehicle_server import (
     series,
     stream,
 )
+from vehicle_server.auth import auth_configured, resolve_token
 from vehicle_server.config import Settings, load_settings
 from vehicle_server.ingest import (
     SESSION_ID_RE,
@@ -49,13 +50,23 @@ def get_settings(request: Request) -> Settings:
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 
-def require_token(request: Request, settings: SettingsDep) -> None:
-    if settings.api_token is None:
-        raise HTTPException(status_code=503, detail="VEHICLE_API_TOKEN is not configured")
-    auth = request.headers.get("authorization", "")
-    # Constant-time comparison so response timing does not leak the token.
-    if not hmac.compare_digest(auth.encode(), f"Bearer {settings.api_token}".encode()):
+def require_token(request: Request, settings: SettingsDep) -> str:
+    """Returns the resolved caller: "operator" or a device id (also stored on the request)."""
+    if not auth_configured(settings.api_token, settings.device_tokens):
+        raise HTTPException(
+            status_code=503,
+            detail="neither VEHICLE_API_TOKEN nor VEHICLE_DEVICE_TOKENS_FILE is configured",
+        )
+    scheme, _, presented = request.headers.get("authorization", "").partition(" ")
+    caller = (
+        resolve_token(presented, settings.api_token, settings.device_tokens)
+        if scheme == "Bearer"
+        else None
+    )
+    if caller is None:
         raise HTTPException(status_code=401, detail="missing or invalid bearer token")
+    request.state.caller = caller
+    return caller
 
 
 AuthDep = Depends(require_token)
@@ -90,7 +101,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ok"}
 
     @app.post("/sessions", dependencies=[AuthDep], status_code=201)
-    async def create_session(archive: UploadFile, settings: SettingsDep) -> JSONResponse:
+    async def create_session(
+        request: Request, archive: UploadFile, settings: SettingsDep
+    ) -> JSONResponse:
         with tempfile.TemporaryDirectory(prefix="vehicle-server-upload-") as tmp:
             tmp_zip = Path(tmp) / "upload.zip"
             total = 0
@@ -105,7 +118,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     out.write(chunk)
 
             try:
-                result = ingest_path(tmp_zip, settings)
+                result = ingest_path(tmp_zip, settings, device_id=request.state.caller)
             except InvalidSessionError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
             except SessionConflictError as exc:
@@ -322,7 +335,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.websocket("/ws/live")
     async def ws_live(websocket: WebSocket) -> None:
-        await stream.serve_client(websocket, hub, settings.api_token)
+        await stream.serve_client(websocket, hub, settings.api_token, settings.device_tokens)
 
     return app
 
