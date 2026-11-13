@@ -46,7 +46,7 @@ VPS-ready; there is no VPS yet). Configuration comes from the environment or a `
 
 - **Edge (Raspi, default):** `docker compose up -d --build`. The API listens on
   `127.0.0.1:8000` only; reach it from the LAN through your own proxy or VPN.
-- **Remote:** `docker compose --profile remote up -d --build`. A pinned `caddy:2.8` service
+- **Remote:** `docker compose --profile remote up -d --build` (set `VEHICLE_PUBLIC_HOST` first; Caddy refuses to start without a site address). A pinned `caddy:2.8` service
   terminates TLS on 80/443 and reverse-proxies (including `/ws/live`) to `vehicle-server:8000`
   over the compose network. Set `VEHICLE_PUBLIC_HOST` to a public DNS name pointing at the
   host: Caddy gets and renews a Let's Encrypt certificate itself. For a lab host without a

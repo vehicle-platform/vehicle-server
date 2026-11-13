@@ -34,7 +34,9 @@ services:
     depends_on:
       - vehicle-server
     environment:
-      VEHICLE_PUBLIC_HOST: ${VEHICLE_PUBLIC_HOST:?set VEHICLE_PUBLIC_HOST for the remote profile}
+      # Required by the remote profile: Caddy refuses to start with an empty site address.
+      # Not `:?` here, because compose interpolates it even when the profile is inactive.
+      VEHICLE_PUBLIC_HOST: ${VEHICLE_PUBLIC_HOST:-}
     ports:
       - "80:80"
       - "443:443"
