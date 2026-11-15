@@ -25,6 +25,7 @@ from vehicle_server import (
     bringup,
     gps_track,
     index,
+    mqtt_live,
     report,
     ride_summary,
     series,
@@ -74,16 +75,27 @@ AuthDep = Depends(require_token)
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
-    hub = stream.LiveHub(settings.live_source)
+    mqtt_on = settings.mqtt_url is not None
+    if mqtt_on and settings.live_source == "mock":
+        raise ValueError("VEHICLE_MQTT_URL and VEHICLE_LIVE_SOURCE=mock cannot be combined")
+    hub = stream.LiveHub("mqtt" if mqtt_on else settings.live_source)
+    live_cache = mqtt_live.LiveCache()
+    mqtt_factory = (
+        mqtt_live.aiomqtt_factory(settings.mqtt_url, settings.mqtt_username, settings.mqtt_password)
+        if settings.mqtt_url
+        else None
+    )
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
-        async with stream.running_source(hub):
+        ingest = mqtt_live.LiveIngest(live_cache, hub)
+        async with stream.running_source(hub), mqtt_live.running_mqtt(mqtt_factory, ingest):
             yield
 
     app = FastAPI(title="vehicle-server", version=__version__, lifespan=lifespan)
     app.state.settings = settings
     app.state.live_hub = hub
+    app.state.live_cache = live_cache
 
     if settings.cors_origins:
         # Opt-in (VEHICLE_CORS_ORIGINS) for the analyzer in a browser on another origin. The

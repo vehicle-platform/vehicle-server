@@ -1,5 +1,5 @@
 """Command-line entry point: `vehicle-server <command>` (import, serve, report, bringup, list,
-derive, golden, export)."""
+derive, golden, export, mqtt-render)."""
 
 from __future__ import annotations
 
@@ -46,6 +46,19 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
     uvicorn.run("vehicle_server.api:app", host=args.host, port=args.port, reload=args.reload)
     return 0
+
+
+def _cmd_mqtt_render(args: argparse.Namespace) -> int:
+    from vehicle_server.mqtt_auth import MqttAuthError, write_broker_files
+
+    settings = load_settings()
+    try:
+        passwd, acl = write_broker_files(Path(args.out), settings.api_token, settings.device_tokens)
+    except MqttAuthError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_FAIL_OR_ERROR
+    print(f"wrote {passwd} and {acl} (mode 0600)")
+    return EXIT_OK_OR_WARN
 
 
 def _cmd_report(args: argparse.Namespace) -> int:
@@ -167,6 +180,13 @@ def build_parser() -> argparse.ArgumentParser:
     serve_parser.add_argument("--port", type=int, default=8000)
     serve_parser.add_argument("--reload", action="store_true")
     serve_parser.set_defaults(func=_cmd_serve)
+
+    mqtt_parser = subparsers.add_parser(
+        "mqtt-render",
+        help="render the Mosquitto passwd.plain + acl from the tokens (D-109)",
+    )
+    mqtt_parser.add_argument("--out", default="deploy/mosquitto", help="output directory")
+    mqtt_parser.set_defaults(func=_cmd_mqtt_render)
 
     report_parser = subparsers.add_parser("report", help="print a session's report")
     report_parser.add_argument("session_id")
