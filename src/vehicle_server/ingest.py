@@ -20,7 +20,10 @@ import re
 import shutil
 import stat
 import tempfile
+import threading
+import uuid
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -32,6 +35,29 @@ SESSION_ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{4}$")
 REQUIRED_FILES = {"meta.json", "telemetry.csv", "events.csv", "summary.json"}
 OPTIONAL_FILES = {"imu.csv", "gps.csv", "signals.csv"}
 ALLOWED_FILES = REQUIRED_FILES | OPTIONAL_FILES
+
+# Zip-bomb limits (audit A-1). The total unpacked size is a multiple of VEHICLE_MAX_UPLOAD_MB;
+# a member or an archive that claims more, or that actually inflates past the cap while
+# streaming (the zip header can lie), is refused and the partial extraction is deleted.
+UNPACK_FACTOR = 8  # total unpacked bytes <= UNPACK_FACTOR * max_upload_bytes
+MAX_MEMBERS = 32  # the contract has at most 7 files (plus one top-level folder entry)
+MAX_RATIO = 100  # uncompressed / compressed, checked for members above RATIO_MIN_BYTES
+RATIO_MIN_BYTES = 1024 * 1024
+_COPY_CHUNK = 1024 * 1024
+
+# Free-text meta fields that reach the index, GET /sessions and the LLM through vehicle-mcp
+# (audit A-16) are restricted to a short, plain charset so they cannot carry instructions.
+_VERSION_RE = re.compile(r"^[A-Za-z0-9._+-]{1,64}$")
+_TIMESTAMP_RE = re.compile(r"^[0-9T:.+Z -]{1,40}$")
+
+_session_locks: dict[str, threading.Lock] = {}
+_session_locks_guard = threading.Lock()
+
+
+def _lock_for(session_id: str) -> threading.Lock:
+    """One in-process lock per session id (the server runs as one process)."""
+    with _session_locks_guard:
+        return _session_locks.setdefault(session_id, threading.Lock())
 
 
 class InvalidSessionError(ValueError):
@@ -60,19 +86,50 @@ def _reject_traversal(name: str) -> None:
         raise InvalidSessionError(f"unsafe path in archive: {name!r}")
 
 
-def _extract_zip_safely(zip_path: Path, dest: Path) -> None:
-    with zipfile.ZipFile(zip_path) as zf:
-        for info in zf.infolist():
-            if info.is_dir():
-                continue
-            _reject_traversal(info.filename)
-            mode = (info.external_attr >> 16) & 0xFFFF
-            if stat.S_ISLNK(mode):
-                raise InvalidSessionError(f"symlink in archive is not allowed: {info.filename!r}")
-            target = dest / info.filename
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(info) as src, target.open("wb") as out:
-                shutil.copyfileobj(src, out)
+def _extract_zip_safely(zip_path: Path, dest: Path, max_unpacked_bytes: int) -> None:
+    try:
+        zf = zipfile.ZipFile(zip_path)
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise InvalidSessionError(f"not a valid zip archive: {exc}") from exc
+    try:
+        with zf:
+            infos = zf.infolist()
+            if len(infos) > MAX_MEMBERS:
+                raise InvalidSessionError(f"archive has more than {MAX_MEMBERS} entries")
+            if sum(i.file_size for i in infos) > max_unpacked_bytes:
+                raise InvalidSessionError("archive unpacks to more than the allowed size")
+            written = 0
+            for info in infos:
+                if info.is_dir():
+                    continue
+                _reject_traversal(info.filename)
+                mode = (info.external_attr >> 16) & 0xFFFF
+                if stat.S_ISLNK(mode):
+                    raise InvalidSessionError(
+                        f"symlink in archive is not allowed: {info.filename!r}"
+                    )
+                if info.file_size > RATIO_MIN_BYTES and info.file_size > MAX_RATIO * max(
+                    info.compress_size, 1
+                ):
+                    raise InvalidSessionError(
+                        f"compression ratio of {info.filename!r} is implausibly high"
+                    )
+                target = dest / info.filename
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info) as src, target.open("wb") as out:
+                    while chunk := src.read(_COPY_CHUNK):
+                        written += len(chunk)
+                        if written > max_unpacked_bytes:
+                            raise InvalidSessionError(
+                                "archive unpacks to more than the allowed size"
+                            )
+                        out.write(chunk)
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as exc:
+        raise InvalidSessionError(f"corrupt zip archive: {exc}") from exc
+    except InvalidSessionError:
+        shutil.rmtree(dest, ignore_errors=True)
+        dest.mkdir(parents=True, exist_ok=True)
+        raise
 
 
 def _find_session_base(root: Path) -> Path:
@@ -119,13 +176,36 @@ def _content_hash(base: Path) -> str:
     return digest.hexdigest()
 
 
+def _read_json_object(path: Path, name: str) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as exc:  # JSONDecodeError and UnicodeDecodeError are ValueErrors
+        raise InvalidSessionError(f"{name} is not valid UTF-8 JSON") from exc
+    if not isinstance(data, dict):
+        raise InvalidSessionError(f"{name} must be a JSON object")
+    return data
+
+
 def _load_meta(base: Path) -> dict[str, Any]:
-    meta = json.loads((base / "meta.json").read_text())
+    meta = _read_json_object(base / "meta.json", "meta.json")
     session_id = meta.get("session_id")
     if not isinstance(session_id, str) or not SESSION_ID_RE.match(session_id):
         raise InvalidSessionError(
             f"meta.json session_id {session_id!r} does not match ^\\d{{8}}-\\d{{6}}-[0-9a-f]{{4}}$"
         )
+    app_version = meta.get("app_version")
+    if app_version is not None and not (
+        isinstance(app_version, str) and _VERSION_RE.match(app_version)
+    ):
+        raise InvalidSessionError("meta.json app_version must match ^[A-Za-z0-9._+-]{1,64}$")
+    created = meta.get("created_utc")
+    if created is not None and not (isinstance(created, str) and _TIMESTAMP_RE.match(created)):
+        raise InvalidSessionError("meta.json created_utc is not a plain ISO 8601 timestamp")
+    schema_version = meta.get("ble_schema_version")
+    if schema_version is not None and (
+        isinstance(schema_version, bool) or not isinstance(schema_version, int)
+    ):
+        raise InvalidSessionError("meta.json ble_schema_version must be an integer")
     return meta
 
 
@@ -136,7 +216,11 @@ def ingest_path(
     device_id: str | None = None,
 ) -> IngestResult:
     """Ingests a session from a folder or a .zip file (files at the root or
-    inside one top-level folder, per the session contract)."""
+    inside one top-level folder, per the session contract).
+
+    The session is built in a private staging directory next to its final place and moved
+    in with one atomic rename, under a per-session-id lock (audit A-6): a failure leaves
+    nothing behind and two concurrent uploads of one id cannot interleave."""
     schema = schema or ble_schema.load_default_schema()
 
     with tempfile.TemporaryDirectory(prefix="vehicle-server-ingest-") as tmp:
@@ -144,7 +228,7 @@ def ingest_path(
         if source.is_file() and source.suffix == ".zip":
             extract_dir = tmp_path / "extracted"
             extract_dir.mkdir()
-            _extract_zip_safely(source, extract_dir)
+            _extract_zip_safely(source, extract_dir, settings.max_upload_bytes * UNPACK_FACTOR)
             base = _find_session_base(extract_dir)
         elif source.is_dir():
             base = _find_session_base(source)
@@ -155,24 +239,41 @@ def ingest_path(
         meta = _load_meta(base)
         session_id = meta["session_id"]
         content_hash = _content_hash(base)
+        summary = _read_json_object(base / "summary.json", "summary.json")
 
-        existing = index.get_session(settings.index_db_path, session_id)
-        if existing is not None:
-            if existing.content_hash == content_hash:
-                existing_report_path = settings.sessions_dir / session_id / "report.json"
-                return IngestResult(
-                    session_id=session_id,
-                    created=False,
-                    report=json.loads(existing_report_path.read_text()),
-                    content_hash=content_hash,
-                )
-            raise SessionConflictError(session_id)
+        with _lock_for(session_id):
+            existing = index.get_session(settings.index_db_path, session_id)
+            if existing is not None:
+                if existing.content_hash == content_hash:
+                    existing_report_path = settings.sessions_dir / session_id / "report.json"
+                    return IngestResult(
+                        session_id=session_id,
+                        created=False,
+                        report=json.loads(existing_report_path.read_text()),
+                        content_hash=content_hash,
+                    )
+                raise SessionConflictError(session_id)
+            return _store_session(
+                settings, schema, base, meta, summary, session_id, content_hash, device_id
+            )
 
-        summary = json.loads((base / "summary.json").read_text())
 
-        session_dir = settings.sessions_dir / session_id
-        raw_dir = session_dir / "raw"
-        raw_dir.mkdir(parents=True, exist_ok=True)
+def _store_session(
+    settings: Settings,
+    schema: dict[str, Any],
+    base: Path,
+    meta: dict[str, Any],
+    summary: dict[str, Any],
+    session_id: str,
+    content_hash: str,
+    device_id: str | None,
+) -> IngestResult:
+    settings.sessions_dir.mkdir(parents=True, exist_ok=True)
+    staging = settings.sessions_dir / f".staging-{uuid.uuid4().hex}"
+    final_dir = settings.sessions_dir / session_id
+    try:
+        raw_dir = staging / "raw"
+        raw_dir.mkdir(parents=True)
         for name in ALLOWED_FILES:
             src_path = base / name
             if src_path.is_file():
@@ -182,16 +283,19 @@ def ingest_path(
         if device_id is not None:
             # Who uploaded it (D-077 item 3): a device id or "operator"; absent for the CLI.
             report_dict["device_id"] = device_id
-        (session_dir / "report.json").write_text(json.dumps(report_dict, indent=2) + "\n")
-
-        parquet.write_session_parquet(session_dir, session_id, schema)
+        parquet.write_session_parquet(staging, session_id, schema)
 
         # Derived signals and the class-B per-ride summaries never fail an ingest: an
         # exception is recorded as derived.error / derived_summary.error.
-        derived_block, has_derived, summary_block = derived.store_all(session_dir, session_id)
+        derived_block, has_derived, summary_block = derived.store_all(staging, session_id)
         report_dict["derived"] = derived_block
         report_dict["derived_summary"] = summary_block
-        (session_dir / "report.json").write_text(json.dumps(report_dict, indent=2) + "\n")
+        (staging / "report.json").write_text(json.dumps(report_dict, indent=2) + "\n")
+
+        # A directory without an index row is debris of a failed pre-A-6 ingest: replace it.
+        if final_dir.exists():
+            shutil.rmtree(final_dir)
+        staging.rename(final_dir)  # atomic on one filesystem: readers see all or nothing
 
         index.upsert_session(
             settings.index_db_path,
@@ -205,18 +309,21 @@ def ingest_path(
                 packet_count=report_dict["packet_count"],
                 loss_percent=report_dict["loss"]["loss_percent"],
                 status=report_dict["status"],
-                has_imu=(raw_dir / "imu.csv").is_file(),
-                has_gps=(raw_dir / "gps.csv").is_file(),
-                has_vehicle_signals=(raw_dir / "signals.csv").is_file(),
+                has_imu=(final_dir / "raw" / "imu.csv").is_file(),
+                has_gps=(final_dir / "raw" / "gps.csv").is_file(),
+                has_vehicle_signals=(final_dir / "raw" / "signals.csv").is_file(),
                 has_derived=has_derived,
                 defs_version=report_dict["defs_version"],
                 device_id=device_id,
             ),
         )
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
 
-        return IngestResult(
-            session_id=session_id, created=True, report=report_dict, content_hash=content_hash
-        )
+    return IngestResult(
+        session_id=session_id, created=True, report=report_dict, content_hash=content_hash
+    )
 
 
 def rederive_session(settings: Settings, session_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
