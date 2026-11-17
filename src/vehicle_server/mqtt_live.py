@@ -177,7 +177,9 @@ def aiomqtt_factory(url: str, username: str | None, password: str | None) -> Cli
             username=username,
             password=password,
             protocol=aiomqtt.ProtocolVersion.V5,
-            identifier="vehicle-server",
+            # The broker enforces client id == username (use_username_as_clientid), so a device
+            # cannot take this id over (audit A-7).
+            identifier=username or "vehicle-server",
             tls_params=aiomqtt.TLSParameters() if endpoint.tls else None,
             keepalive=30,
         )
