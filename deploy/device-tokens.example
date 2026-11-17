@@ -4,4 +4,6 @@
 # Generate: python -c "import secrets; print(secrets.token_urlsafe(32))"
 phone-1 = REPLACE_WITH_GENERATED_TOKEN
 raspi = REPLACE_WITH_GENERATED_TOKEN
-analyzer-host = REPLACE_WITH_GENERATED_TOKEN
+# A device token reads only the sessions it uploaded (and its own live data). Append the word
+# `reader` to let a host read every device's data (no uploads), e.g. the analyzer:
+analyzer-host = REPLACE_WITH_GENERATED_TOKEN reader

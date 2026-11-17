@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from vehicle_server.auth import OPERATOR, load_device_tokens
+from vehicle_server.auth import OPERATOR, load_device_entries
 
 
 @dataclass(frozen=True)
@@ -35,6 +35,8 @@ class Settings:
     cors_origins: tuple[str, ...] = ()
     # (device_id, token) pairs from VEHICLE_DEVICE_TOKENS_FILE, read once at startup (D-077).
     device_tokens: tuple[tuple[str, str], ...] = ()
+    # Device ids with the `reader` role (read every device's data, never upload).
+    reader_ids: frozenset[str] = frozenset()
     # D-109: live MQTT subscriber, off unless VEHICLE_MQTT_URL is set. The credential defaults
     # to the operator login (`operator` + VEHICLE_API_TOKEN) that mqtt-render puts in the ACL.
     mqtt_url: str | None = None
@@ -63,7 +65,9 @@ def load_settings() -> Settings:
         o.strip() for o in os.environ.get("VEHICLE_CORS_ORIGINS", "").split(",") if o.strip()
     )
     tokens_file = os.environ.get("VEHICLE_DEVICE_TOKENS_FILE") or None
-    device_tokens = load_device_tokens(Path(tokens_file)) if tokens_file else ()
+    device_tokens, reader_ids = (
+        load_device_entries(Path(tokens_file)) if tokens_file else ((), frozenset())
+    )
     mqtt_url = os.environ.get("VEHICLE_MQTT_URL") or None
     if mqtt_url is not None:
         parse_mqtt_url(mqtt_url)  # fail at startup on a malformed URL
@@ -76,6 +80,7 @@ def load_settings() -> Settings:
         live_source=live_source,
         cors_origins=cors_origins,
         device_tokens=device_tokens,
+        reader_ids=reader_ids,
         mqtt_url=mqtt_url,
         mqtt_username=mqtt_username,
         mqtt_password=mqtt_password,

@@ -44,7 +44,13 @@ def _cmd_import(args: argparse.Namespace) -> int:
 def _cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
-    uvicorn.run("vehicle_server.api:app", host=args.host, port=args.port, reload=args.reload)
+    uvicorn.run(
+        "vehicle_server.api:app",
+        host=args.host,
+        port=args.port,
+        reload=args.reload,
+        ws_max_size=64 * 1024,  # a live hello is ~100 bytes; refuse big frames (audit A-11)
+    )
     return 0
 
 

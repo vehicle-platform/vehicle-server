@@ -63,6 +63,26 @@ VPS-ready; there is no VPS yet). Configuration comes from the environment or a `
   header and the `/ws/live` hello. An upload records who sent it: `device_id` (a device id,
   or `operator`) is in the index, in `GET /sessions` items and in the session `report.json`;
   sessions imported through the CLI have none.
+- **Token scopes (least privilege).** A token is limited to what its holder needs:
+
+  | Token | `POST /sessions` | Read sessions, reports, series, rides | `GET /ws/live` |
+  |---|---|---|---|
+  | operator (`VEHICLE_API_TOKEN`) | yes (recorded as `operator`) | all devices | all devices |
+  | device (`id = token`) | yes (recorded as its id) | only sessions it uploaded | only batches of its own device |
+  | reader (`id = token reader`) | no (`403`) | all devices | all devices |
+
+  A device asking for another device's session gets the same `404 unknown session` as for a
+  missing id, `GET /sessions` and `GET /rides` list only its own rows, and sessions imported
+  by the CLI (no device id) are visible to the operator and readers only. The phone app
+  (upload + its own ride history) works with a plain device token; give the analyzer host the
+  `reader` word if it must browse every device. Upload limits: `VEHICLE_MAX_UPLOAD_MB` caps the
+  compressed upload (rejected from `Content-Length` before the body is read), and the unpacked
+  size is capped at 8 times that value, at most 32 members and a compression ratio of 100 (zip
+  bombs get `422`). Free-text meta fields (`app_version`, `created_utc`) must be plain
+  (`[A-Za-z0-9._+-]`, 64 characters). Ingest builds a session in a staging directory and moves
+  it in atomically under a per-id lock. `/ws/live` allows at most 32 not-yet-authenticated
+  sockets and a 4 KiB hello. The container runs as uid 10001: after upgrading an existing
+  deployment run `docker compose run --rm --user root --entrypoint chown vehicle-server -R 10001:10001 /data` once.
 - **Live MQTT (D-109, provisional).** Mosquitto 2 runs in the compose file (`--profile mqtt`, or
   `remote`). First run `uv run vehicle-server mqtt-render` (writes `deploy/mosquitto/passwd.plain`
   and `acl`, mode 0600, git-ignored, from `VEHICLE_API_TOKEN` and `VEHICLE_DEVICE_TOKENS_FILE`;
@@ -100,7 +120,7 @@ invalid session, 2 for a session-id conflict (same id, different content).
 
 ## HTTP API
 
-All endpoints except `GET /health` require `Authorization: Bearer <token>` (the operator token or a device token, see Deployment).
+All endpoints except `GET /health` require `Authorization: Bearer <token>` (the operator token or a device token, see Deployment; device tokens only see their own sessions).
 
 | Method & path | Description |
 |---|---|
