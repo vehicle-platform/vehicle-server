@@ -87,6 +87,16 @@ def _reject_traversal(name: str) -> None:
 
 
 def _extract_zip_safely(zip_path: Path, dest: Path, max_unpacked_bytes: int) -> None:
+    """Extracts into `dest`; on any refusal the partial extraction is deleted."""
+    try:
+        _extract_members(zip_path, dest, max_unpacked_bytes)
+    except BaseException:
+        shutil.rmtree(dest, ignore_errors=True)
+        dest.mkdir(parents=True, exist_ok=True)
+        raise
+
+
+def _extract_members(zip_path: Path, dest: Path, max_unpacked_bytes: int) -> None:
     try:
         zf = zipfile.ZipFile(zip_path)
     except (zipfile.BadZipFile, OSError) as exc:
@@ -126,10 +136,6 @@ def _extract_zip_safely(zip_path: Path, dest: Path, max_unpacked_bytes: int) -> 
                         out.write(chunk)
     except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as exc:
         raise InvalidSessionError(f"corrupt zip archive: {exc}") from exc
-    except InvalidSessionError:
-        shutil.rmtree(dest, ignore_errors=True)
-        dest.mkdir(parents=True, exist_ok=True)
-        raise
 
 
 def _find_session_base(root: Path) -> Path:

@@ -49,10 +49,14 @@ def parse_device_entries(
         where = f"{source}:{lineno}"
         device_id, sep, token = (part.strip() for part in line.partition("="))
         if not sep or not device_id or not token:
-            raise DeviceTokensError(f"{where}: expected 'device_id = token' (optionally followed by 'reader')")
+            raise DeviceTokensError(
+                f"{where}: expected 'device_id = token' (optionally followed by 'reader')"
+            )
         words = token.split()
         if len(words) > 2 or (len(words) == 2 and words[1] != READER_ROLE):
-            raise DeviceTokensError(f"{where}: expected 'device_id = token' (optionally followed by 'reader')")
+            raise DeviceTokensError(
+                f"{where}: expected 'device_id = token' (optionally followed by 'reader')"
+            )
         token = words[0]
         if len(words) == 2:
             readers.add(device_id)
