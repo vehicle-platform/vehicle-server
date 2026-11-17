@@ -79,9 +79,11 @@ AuthDep = Depends(require_token)
 _MULTIPART_SLACK_BYTES = 64 * 1024
 
 
-def session_access(
-    session_id: str, request: Request, settings: SettingsDep, caller: str = AuthDep
-) -> None:
+def _unknown_session(session_id: str) -> HTTPException:
+    return HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+
+
+def _check_session_access(session_id: str, settings: Settings, caller: str) -> None:
     """Least privilege (audit A-2): a device token reads only the sessions it uploaded.
 
     The operator and `reader` devices read everything. Anything else gets the same 404 as an
@@ -95,10 +97,38 @@ def session_access(
         else None
     )
     if row is None or not may_access(caller, row.device_id, settings.reader_ids):
-        raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+        raise _unknown_session(session_id)
 
 
-SessionDep = Depends(session_access)
+def resolve_session(session_id: str, settings: SettingsDep, caller: str = AuthDep) -> Path:
+    """Validate the id, enforce device scope and return the existing session directory.
+
+    Unknown, malformed and foreign ids all give the same 404.
+    """
+    _check_session_access(session_id, settings, caller)
+    session_dir = settings.sessions_dir / session_id
+    if not SESSION_ID_RE.match(session_id) or not session_dir.is_dir():
+        raise _unknown_session(session_id)
+    return session_dir
+
+
+SessionDirDep = Annotated[Path, Depends(resolve_session)]
+
+
+def _parse_signal_names(
+    signals: str | None, available: dict, *, error_status: int
+) -> list[str] | None:
+    """Split a comma-separated `signals` query into unique names, all of which must exist."""
+    if signals is None:
+        return None
+    names = list(dict.fromkeys(n.strip() for n in signals.split(",") if n.strip()))
+    bad = [n for n in names if n not in available]
+    if bad or not names:
+        raise HTTPException(
+            status_code=error_status,
+            detail=f"unknown or unavailable series: {', '.join(bad) or '(empty list)'}",
+        )
+    return names
 
 
 def _visible_rows(request: Request, settings: Settings) -> list[index.SessionIndexRow]:
@@ -219,23 +249,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         rows = _visible_rows(request, settings)
         return [index.as_dict(row) for row in rows]
 
-    @app.get("/sessions/{session_id}/report", dependencies=[AuthDep, SessionDep])
-    def get_session_report(session_id: str, settings: SettingsDep, format: str = "json"):
-        report_path = settings.sessions_dir / session_id / "report.json"
-        if not SESSION_ID_RE.match(session_id) or not report_path.is_file():
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+    @app.get("/sessions/{session_id}/report", dependencies=[AuthDep])
+    def get_session_report(session_id: str, session_dir: SessionDirDep, format: str = "json"):
+        report_path = session_dir / "report.json"
+        if not report_path.is_file():
+            raise _unknown_session(session_id)
 
         report_dict = json.loads(report_path.read_text())
         if format == "text":
             return PlainTextResponse(report.render_text(report_dict))
         return JSONResponse(content=report_dict)
 
-    @app.get("/sessions/{session_id}/bringup", dependencies=[AuthDep, SessionDep])
-    def get_session_bringup(session_id: str, settings: SettingsDep, gate: str | None = None):
-        session_dir = settings.sessions_dir / session_id
+    @app.get("/sessions/{session_id}/bringup", dependencies=[AuthDep])
+    def get_session_bringup(session_id: str, session_dir: SessionDirDep, gate: str | None = None):
         report_path = session_dir / "report.json"
-        if not SESSION_ID_RE.match(session_id) or not report_path.is_file():
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+        if not report_path.is_file():
+            raise _unknown_session(session_id)
         if gate is None or gate.upper() not in bringup.GATES:
             raise HTTPException(
                 status_code=422,
@@ -247,10 +276,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         return result.to_dict()
 
-    @app.get("/sessions/{session_id}/series", dependencies=[AuthDep, SessionDep])
+    @app.get("/sessions/{session_id}/series", dependencies=[AuthDep])
     def get_session_series(
         session_id: str,
-        settings: SettingsDep,
+        session_dir: SessionDirDep,
         signals: str | None = None,
         max_points: Annotated[
             int, Query(ge=series.MIN_MAX_POINTS, le=series.MAX_MAX_POINTS)
@@ -258,26 +287,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         from_ms: int | None = None,
         to_ms: int | None = None,
     ) -> dict:
-        session_dir = settings.sessions_dir / session_id
-        if not SESSION_ID_RE.match(session_id) or not session_dir.is_dir():
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
 
         available = series.load_all(session_dir)
-        names: list[str] | None = None
-        if signals is not None:
-            names = list(dict.fromkeys(n.strip() for n in signals.split(",") if n.strip()))
-            bad = [n for n in names if n not in available]
-            if bad or not names:
-                raise HTTPException(
-                    status_code=422,
-                    detail=f"unknown or unavailable series: {', '.join(bad) or '(empty list)'}",
-                )
+        names = _parse_signal_names(signals, available, error_status=422)
         return series.build_response(session_id, available, names, max_points, from_ms, to_ms)
 
-    @app.get("/sessions/{session_id}/track", dependencies=[AuthDep, SessionDep])
+    @app.get("/sessions/{session_id}/track", dependencies=[AuthDep])
     def get_session_track(
         session_id: str,
-        settings: SettingsDep,
+        session_dir: SessionDirDep,
         max_points: Annotated[
             int, Query(ge=gps_track.MIN_MAX_POINTS, le=gps_track.MAX_MAX_POINTS)
         ] = gps_track.DEFAULT_MAX_POINTS,
@@ -288,9 +306,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         from_ms: int | None = None,
         to_ms: int | None = None,
     ) -> dict:
-        session_dir = settings.sessions_dir / session_id
-        if not SESSION_ID_RE.match(session_id) or not session_dir.is_dir():
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
 
         available = series.load_all(session_dir)
         speed = available.get("sensor.gps_ground_speed")
@@ -360,11 +375,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "segments": segments,
         }
 
-    @app.get("/sessions/{session_id}/summary", dependencies=[AuthDep, SessionDep])
-    def get_session_summary(session_id: str, settings: SettingsDep) -> dict:
-        session_dir = settings.sessions_dir / session_id
-        if not SESSION_ID_RE.match(session_id) or not session_dir.is_dir():
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+    @app.get("/sessions/{session_id}/summary", dependencies=[AuthDep])
+    def get_session_summary(session_id: str, session_dir: SessionDirDep) -> dict:
         try:
             return ride_summary.load_ride_summary(session_dir, session_id)
         except ride_summary.NoRideSummary as exc:
@@ -397,28 +409,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         return ride_summary.build_rides(sessions, selected, start, end)
 
-    @app.get("/sessions/{session_id}/stats", dependencies=[AuthDep, SessionDep])
+    @app.get("/sessions/{session_id}/stats", dependencies=[AuthDep])
     def get_session_stats(
         session_id: str,
-        settings: SettingsDep,
+        session_dir: SessionDirDep,
         signals: str | None = None,
         start_ms: int | None = None,
         end_ms: int | None = None,
     ) -> dict:
-        session_dir = settings.sessions_dir / session_id
-        if not SESSION_ID_RE.match(session_id) or not session_dir.is_dir():
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
 
         available = series.load_all(session_dir)
-        names: list[str] | None = None
-        if signals is not None:
-            names = list(dict.fromkeys(n.strip() for n in signals.split(",") if n.strip()))
-            bad = [n for n in names if n not in available]
-            if bad or not names:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"unknown or unavailable series: {', '.join(bad) or '(empty list)'}",
-                )
+        names = _parse_signal_names(signals, available, error_status=404)
         return series.build_stats_response(session_id, available, names, start_ms, end_ms)
 
     @app.websocket("/ws/live")
