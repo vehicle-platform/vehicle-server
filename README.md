@@ -476,8 +476,11 @@ D-087; sensors: `SENSORS` `stale_after_ms`), so a gap adds nothing. A value outs
   (`per_gear`: one row per gear in `parquet/derived_summary.parquet`, `cell` = gear - 1, and
   `kind: "per_gear"` in `/sessions/{id}/summary`; not a `/rides` scalar). Thresholds come from
   the constants file, as for class A.
-- `not_implemented` with a `reason`: `ride_tester_nrc78_count` (needs a per-rttDid sensor),
-  `coast_down_cda` and `coast_down_rolling_resistance` (no coast-down speed band).
+- D-105 (`coast_down.py`): `coast_down_cda` and `coast_down_rolling_resistance`, one
+  least-squares fit per ride over the coast ticks of the `vehicle_accel` grid with a per-ride IMU
+  offset (rule in the defs descriptions; every threshold and mass from the constants). Not in
+  golden B (sensor input, no rt-core path yet).
+- `not_implemented` with a `reason`: `ride_tester_nrc78_count` (needs a per-rttDid sensor).
   `throttle_torque_lag` is invalid with flag `poll_too_slow` while a poll period of
   THROTTLE_POS or ACTUAL_TORQUE_PCT exceeds `search_max_ms / min_samples` (D-106; always on the
   CL250). `ready_phase0: false` / `pending_inputs`
