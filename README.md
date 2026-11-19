@@ -402,9 +402,15 @@ C across rides, D server only). Until rt-core exists the Python reference in
   low-pass (bilinear sections, pure Python). defs v0.24.0 completed the inputs and rules of
   `wheel_slip`, `launch_event` (measured ratio against `gear_ratio_1`), `volumetric_efficiency`
   (R_air = the same defs constant), `intake_flow_residual` (new constant
-  `intake_flow_residual_ve_reference_pct`) and the class-B summaries below. Only
-  `data_quality_mask` stays `not_implemented` among class A (`NOT_IMPLEMENTED_REASONS_A` in
-  `d103_common.py`: bit layout undefined).
+  `intake_flow_residual_ve_reference_pct`) and the class-B summaries below. `data_quality_mask` (D-104, defs v0.28.0) is a series formula (`d104_quality.py`): bit
+  positions from the signal's defs `bits`, poll periods and stale limits from the generated
+  tester table, the stall threshold from its `const.*`. It reads the per-DID record states
+  (valid / stale / NRC / skipped / never received, aged to the sample time) through
+  `SessionInputs.tester_table()` (`TesterTable`, built from `signals.parquet`) instead of value
+  feeds, so a stale DID sets a bit and never invalidates the signal; a session without
+  `signals.parquet` is `missing_inputs` (`tester_table`). A D-068 stopped DID is
+  taken as: `verified: false` in the generated table, current record NRC 0x31 and no valid/stale
+  record earlier in the session (plus every `skipped` one); these do not set a poll bit.
 - Not computed (`not_implemented`): the class-A signals without a formula (missing thresholds
   or constants or defs gaps), and class C/D; signals with `ready_phase0:
   false` or `pending_inputs` (`not_ready`, never evaluated).

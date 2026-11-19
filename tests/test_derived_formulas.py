@@ -10,7 +10,7 @@ from vehicle_server.defs import vehicle_catalog, vehicle_cl250, vehicle_constant
 from vehicle_server.derived import engine
 from vehicle_server.derived.context import InputInvalid
 from vehicle_server.derived.formulas import FORMULAS
-from vehicle_server.derived.inputs import STANDARD_GRAVITY_MPS2, resolve_sensor
+from vehicle_server.derived.inputs import STANDARD_GRAVITY_MPS2, TesterTable, resolve_sensor
 
 from .derived_helpers import FakeInputs, const_series, env_for, point_value, ramp
 
@@ -96,7 +96,8 @@ def test_every_formula_is_a_class_a_signal_with_resolvable_inputs():
                     assert resolve_sensor(key) is None
                 else:
                     assert resolve_sensor(key) is not None, f"{inp} has no parquet column"
-    assert len(FORMULAS) == 19 + len(PART2_SIGNALS) + len(D103_SIGNALS)
+    assert len(FORMULAS) == 19 + len(PART2_SIGNALS) + len(D103_SIGNALS) + 1  # + D-104 mask
+    assert "data_quality_mask" in FORMULAS
     assert set(D103_SIGNALS) <= set(FORMULAS)
     assert set(PART2_SIGNALS) <= set(FORMULAS)
     assert "did.VEHICLE_SPEED" in names
@@ -118,7 +119,10 @@ def test_formulas_only_read_declared_inputs():
             elif formula.kind == "event":
                 formula.fn(env_for(name, feeds))
             else:
-                formula.fn(env_for(name, feeds), [5000])
+                env = env_for(name, feeds)
+                if formula.needs_tester:
+                    env.tester = TesterTable.from_rows([])
+                formula.fn(env, [5000])
         except (InputInvalid, ArithmeticError):
             pass
 

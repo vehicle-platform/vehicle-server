@@ -109,6 +109,9 @@ EventFn = Callable[[Env], list[EventRow]]
 class Formula:
     kind: str  # "point" | "series" | "event"
     fn: Callable
+    # True: the formula reads Env.tester (the per-DID record states), so the engine needs the
+    # input source's tester_table(); only data_quality_mask (D-104).
+    needs_tester: bool = False
 
 
 FORMULAS: dict[str, Formula] = {}
@@ -122,9 +125,9 @@ def _point(name: str) -> Callable[[PointFn], PointFn]:
     return register
 
 
-def _series(name: str) -> Callable[[SeriesFn], SeriesFn]:
+def _series(name: str, needs_tester: bool = False) -> Callable[[SeriesFn], SeriesFn]:
     def register(fn: SeriesFn) -> SeriesFn:
-        FORMULAS[name] = Formula("series", fn)
+        FORMULAS[name] = Formula("series", fn, needs_tester)
         return fn
 
     return register
@@ -594,4 +597,9 @@ def stop_event(env: Env) -> list[EventRow]:
 
 
 # The D-103 signals register themselves in FORMULAS; the modules need the registries above.
-from vehicle_server.derived import d103_events, d103_states, d103_windows  # noqa: E402, F401
+from vehicle_server.derived import (  # noqa: E402, F401
+    d103_events,
+    d103_states,
+    d103_windows,
+    d104_quality,
+)

@@ -38,11 +38,7 @@ MOVING_NEUTRAL = enum_code("neutral_coasting_state", "neutral")
 MOVING_COASTING = enum_code("neutral_coasting_state", "coasting")
 
 # Class-A signals of the D-103 batch that stay not_implemented, with the reason.
-NOT_IMPLEMENTED_REASONS_A: dict[str, str] = {
-    "data_quality_mask": (
-        "definition: bit layout of the mask is not defined and the DID ages/states are not inputs"
-    ),
-}
+NOT_IMPLEMENTED_REASONS_A: dict[str, str] = {}
 
 _RPM = "did.ENGINE_SPEED"
 _SPEED = "did.VEHICLE_SPEED"
