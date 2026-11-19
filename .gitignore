@@ -13,3 +13,12 @@ __pycache__/
 
 # Local-only overrides
 .env
+
+# D-077 deployment secrets
+deploy/device-tokens
+
+# D-109 rendered Mosquitto credentials and TLS material
+deploy/mosquitto/passwd.plain
+deploy/mosquitto/acl
+deploy/mosquitto/certs/*
+!deploy/mosquitto/certs/.gitkeep

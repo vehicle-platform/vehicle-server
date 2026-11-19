@@ -1,14 +1,86 @@
+# D-077: one image, two deployments (edge on the Raspi, VPS-ready remote).
+#
+#   edge (default):  docker compose up -d --build
+#       the API on 127.0.0.1:8000 only (never on the LAN; put your own proxy/VPN in front).
+#   remote:          docker compose --profile remote up -d --build
+#       adds Caddy on 80/443 (TLS, automatic Let's Encrypt) in front of vehicle-server:8000
+#       over the compose network. The server's own port is bound to the host loopback only,
+#       so nothing but Caddy is reachable from outside.
+#
+#   MQTT (D-109): docker compose --profile mqtt up -d --build   (remote already includes it)
+#       Mosquitto beside the server; set VEHICLE_MQTT_URL=mqtt://mosquitto:1883.
+#
+# Configuration: environment or a .env file, see .env.example. Never commit real tokens.
 services:
   vehicle-server:
     build: .
-    ports:
-      - "8000:8000"
     environment:
-      VEHICLE_API_TOKEN: ${VEHICLE_API_TOKEN:?set VEHICLE_API_TOKEN in the environment or a .env file}
+      VEHICLE_API_TOKEN: ${VEHICLE_API_TOKEN:-}
+      VEHICLE_DEVICE_TOKENS_FILE: ${VEHICLE_DEVICE_TOKENS_FILE:+/run/secrets/device-tokens}
       VEHICLE_DATA_DIR: /data
       VEHICLE_MAX_UPLOAD_MB: ${VEHICLE_MAX_UPLOAD_MB:-100}
+      VEHICLE_LIVE_SOURCE: ${VEHICLE_LIVE_SOURCE:-none}
+      VEHICLE_CORS_ORIGINS: ${VEHICLE_CORS_ORIGINS:-}
+      # D-109: set VEHICLE_MQTT_URL=mqtt://mosquitto:1883 to enable the live subscriber.
+      VEHICLE_MQTT_URL: ${VEHICLE_MQTT_URL:-}
+      VEHICLE_MQTT_USERNAME: ${VEHICLE_MQTT_USERNAME:-}
+      VEHICLE_MQTT_PASSWORD: ${VEHICLE_MQTT_PASSWORD:-}
+    ports:
+      - "127.0.0.1:8000:8000"
     volumes:
       - vehicle-server-data:/data
+      # Per-device tokens, read-only. Without VEHICLE_DEVICE_TOKENS_FILE the mount is /dev/null
+      # and the variable above stays empty, so the server ignores it.
+      - ${VEHICLE_DEVICE_TOKENS_FILE:-/dev/null}:/run/secrets/device-tokens:ro
+    restart: unless-stopped
+
+  # D-109 live transport broker (MQTT 5). Local/edge: plain 1883 on the host loopback for the
+  # Raspi's own publisher. Remote: also a TLS listener on 8883 (deploy/mosquitto/tls.conf).
+  # Run `uv run vehicle-server mqtt-render` first: it writes deploy/mosquitto/passwd.plain + acl
+  # from VEHICLE_API_TOKEN and VEHICLE_DEVICE_TOKENS_FILE (restart the broker after editing).
+  mosquitto:
+    image: eclipse-mosquitto:2.0.20
+    profiles: ["mqtt", "remote"]
+    restart: unless-stopped
+    command:
+      - sh
+      - -c
+      - >-
+        cp /mosquitto/config/passwd.plain /mosquitto/passwd &&
+        mosquitto_passwd -U /mosquitto/passwd &&
+        chown mosquitto:mosquitto /mosquitto/passwd &&
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
+    ports:
+      - "127.0.0.1:1883:1883"
+      - "${VEHICLE_MQTT_TLS_BIND:-127.0.0.1}:8883:8883"
+    volumes:
+      - ./deploy/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./deploy/mosquitto/passwd.plain:/mosquitto/config/passwd.plain:ro
+      - ./deploy/mosquitto/acl:/mosquitto/config/acl:ro
+      - ${VEHICLE_MQTT_TLS_CONF:-/dev/null}:/mosquitto/config/conf.d/tls.conf:ro
+      - ./deploy/mosquitto/certs:/mosquitto/certs:ro
+      - mosquitto-data:/mosquitto/data
+
+  caddy:
+    image: caddy:2.8
+    profiles: ["remote"]
+    restart: unless-stopped
+    depends_on:
+      - vehicle-server
+    environment:
+      # Required by the remote profile: Caddy refuses to start with an empty site address.
+      # Not `:?` here, because compose interpolates it even when the profile is inactive.
+      VEHICLE_PUBLIC_HOST: ${VEHICLE_PUBLIC_HOST:-}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
 
 volumes:
   vehicle-server-data:
+  caddy-data:
+  caddy-config:
+  mosquitto-data:

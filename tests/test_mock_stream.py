@@ -208,8 +208,8 @@ def test_heartbeat_uses_encoder_fields() -> None:
     hb = msgs["HeartbeatRtCore"]
     frame = next(f for b in _run(5) for f in b.frames if f.id == hb.frame_id)
     raws = unpack_raw(hb, bytes(frame.bytes_list()))
-    assert raws["NODE_MODE"] == hb.signals["NODE_MODE"].choices["NORMAL"]
-    assert raws["ERROR_COUNT"] == 0
+    assert raws["RT_CORE_NODE_MODE"] == hb.signals["RT_CORE_NODE_MODE"].choices["NORMAL"]
+    assert raws["RT_CORE_ERROR_COUNT"] == 0
 
 
 def test_uds_response_uses_defs_did_scaling() -> None:

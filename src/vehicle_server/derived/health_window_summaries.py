@@ -9,9 +9,11 @@ machine itself is in health_windows.py.
 from __future__ import annotations
 
 import math
+from statistics import median
 
 from vehicle_server.derived.context import FLAG_INSUFFICIENT_SAMPLES, InputInvalid
-from vehicle_server.derived.d103_summaries import FLAG_NO_DATA
+from vehicle_server.derived.d103_common import NO_GEAR
+from vehicle_server.derived.d103_summaries import FLAG_NO_DATA, _Derived, _gear_ratios
 from vehicle_server.derived.formulas import Outcome
 from vehicle_server.derived.health_windows import (
     CLOSE_MAX_DURATION,
@@ -188,6 +190,44 @@ def window_warm_idle_count(env: SummaryEnv) -> Outcome:
 def window_cruise_count(env: SummaryEnv) -> Outcome:
     """Number of qualifying cruise windows in the ride (0 when none)."""
     return float(env.window().qualifying_count), None
+
+
+@_summary("window_cruise_final_drive_residual")
+def window_cruise_final_drive_residual(env: SummaryEnv) -> Outcome:
+    """Measured final drive in the first qualifying cruise window minus the defs constant
+    (D-106): the median over the valid gearbox_ratio_measured rows inside the instance that
+    have a valid gear_estimate n (not no_gear, within the stale limit) of
+    ratio x secondary_reduction_ratio / gear_ratio_n, minus secondary_reduction_ratio. No such
+    sample: invalid, flag no_data."""
+    instance = _instance(env)
+    secondary = env.const("const.secondary_reduction_ratio")
+    gear_ratios = _gear_ratios(env)
+    gear = _Derived(env, "derived.gear_estimate")
+    times, values = env.rows("derived.gearbox_ratio_measured")
+    estimates: list[float] = []
+    for t, measured in zip(times, values, strict=True):
+        if measured is None or not _inside(instance, t):
+            continue
+        g = gear.at(t)
+        if g is None or g == NO_GEAR or int(g) not in gear_ratios:
+            continue
+        estimates.append(measured * secondary / gear_ratios[int(g)])
+    if not estimates:
+        raise InputInvalid(FLAG_NO_DATA)
+    return float(median(estimates)) - secondary, None
+
+
+@_summary("window_cruise_ve_residual")
+def window_cruise_ve_residual(env: SummaryEnv) -> Outcome:
+    """Mean valid volumetric_efficiency inside the first qualifying cruise window minus
+    intake_flow_residual_ve_reference_pct (D-106, provisional), %. No valid sample: invalid,
+    flag no_data."""
+    instance = _instance(env)
+    times, values = env.rows("derived.volumetric_efficiency")
+    inside = [
+        v for t, v in zip(times, values, strict=True) if v is not None and _inside(instance, t)
+    ]
+    return _mean(inside) - env.const("const.intake_flow_residual_ve_reference_pct"), None
 
 
 # --- W5: post stop -----------------------------------------------------------------------------
