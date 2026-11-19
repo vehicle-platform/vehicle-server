@@ -28,7 +28,11 @@ IMPLEMENTED = [
 
 # Inputs the defs declare although the rule does not use them. Empty since defs v0.26.0 dropped
 # the last ones (D-095 item 1, ISSUES E-30 (8)); a new entry needs a defs fix, not a fake read.
-KNOWN_UNUSED: dict[str, set[str]] = {}
+# defs v0.28.0 (D-106) added const.throttle_torque_lag_min_samples to throttle_torque_lag; the
+# D-106 branch (claude/d106) reads it and must drop this entry.
+KNOWN_UNUSED: dict[str, set[str]] = {
+    "throttle_torque_lag": {"const.throttle_torque_lag_min_samples"},
+}
 
 
 class RecordingEnv(summary.SummaryEnv):
