@@ -12,7 +12,7 @@ from __future__ import annotations
 from bisect import bisect_right
 from dataclasses import dataclass
 
-from vehicle_server.derived.inputs import constant
+from vehicle_server.derived.inputs import TesterTable, constant
 
 FLAG_STALE_INPUT = "stale_input"
 FLAG_INVALID_INPUT = "invalid_input"
@@ -44,10 +44,17 @@ class Feed:
 class Env:
     """The declared inputs of one signal: feeds by input name, plus its window."""
 
-    def __init__(self, inputs: list[str], feeds: dict[str, Feed], window_ms: int | None):
+    def __init__(
+        self,
+        inputs: list[str],
+        feeds: dict[str, Feed],
+        window_ms: int | None,
+        tester: TesterTable | None = None,
+    ):
         self.inputs = inputs
         self.feeds = feeds
         self.window_ms = window_ms
+        self.tester = tester  # the per-DID record states; only data_quality_mask reads it
 
     def feed(self, name: str) -> Feed:
         if name not in self.inputs:

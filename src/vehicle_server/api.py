@@ -1,24 +1,26 @@
 """FastAPI application: session ingestion + read API.
 
-Bearer token auth (VEHICLE_API_TOKEN) guards every endpoint except GET /health.
+Bearer token auth guards every endpoint except GET /health: VEHICLE_API_TOKEN (operator)
+and/or one token per device from VEHICLE_DEVICE_TOKENS_FILE (D-077).
 GET /ws/live (WebSocket) checks the same token in its first "hello" message
 (vehicle_server.stream); VEHICLE_LIVE_SOURCE picks its producer ("none" or "mock").
-If VEHICLE_API_TOKEN is not set, protected endpoints return 503 (the API does
+If neither token source is configured, protected endpoints return 503 (the API does
 not silently run open).
 """
 
 from __future__ import annotations
 
 import contextlib
-import hmac
 import json
 import tempfile
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, UploadFile, WebSocket
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
+from starlette.datastructures import UploadFile
 
 from vehicle_server import (
     __version__,
@@ -26,11 +28,13 @@ from vehicle_server import (
     faults,
     gps_track,
     index,
+    mqtt_live,
     report,
     ride_summary,
     series,
     stream,
 )
+from vehicle_server.auth import auth_configured, can_read_all, can_upload, may_access, resolve_token
 from vehicle_server.config import Settings, load_settings
 from vehicle_server.defs import defs_version
 from vehicle_server.ingest import (
@@ -51,30 +55,116 @@ def get_settings(request: Request) -> Settings:
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 
-def require_token(request: Request, settings: SettingsDep) -> None:
-    if settings.api_token is None:
-        raise HTTPException(status_code=503, detail="VEHICLE_API_TOKEN is not configured")
-    auth = request.headers.get("authorization", "")
-    # Constant-time comparison so response timing does not leak the token.
-    if not hmac.compare_digest(auth.encode(), f"Bearer {settings.api_token}".encode()):
+def require_token(request: Request, settings: SettingsDep) -> str:
+    """Returns the resolved caller: "operator" or a device id (also stored on the request)."""
+    if not auth_configured(settings.api_token, settings.device_tokens):
+        raise HTTPException(
+            status_code=503,
+            detail="neither VEHICLE_API_TOKEN nor VEHICLE_DEVICE_TOKENS_FILE is configured",
+        )
+    scheme, _, presented = request.headers.get("authorization", "").partition(" ")
+    caller = (
+        resolve_token(presented, settings.api_token, settings.device_tokens)
+        if scheme == "Bearer"
+        else None
+    )
+    if caller is None:
         raise HTTPException(status_code=401, detail="missing or invalid bearer token")
+    request.state.caller = caller
+    return caller
 
 
 AuthDep = Depends(require_token)
 
+# Multipart framing overhead allowed on top of VEHICLE_MAX_UPLOAD_MB when the Content-Length
+# header is checked before the body is read.
+_MULTIPART_SLACK_BYTES = 64 * 1024
+
+
+def _unknown_session(session_id: str) -> HTTPException:
+    return HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+
+
+def _check_session_access(session_id: str, settings: Settings, caller: str) -> None:
+    """Least privilege (audit A-2): a device token reads only the sessions it uploaded.
+
+    The operator and `reader` devices read everything. Anything else gets the same 404 as an
+    unknown id, so a device cannot probe which ids exist.
+    """
+    if can_read_all(caller, settings.reader_ids):
+        return
+    row = (
+        index.get_session(settings.index_db_path, session_id)
+        if SESSION_ID_RE.match(session_id)
+        else None
+    )
+    if row is None or not may_access(caller, row.device_id, settings.reader_ids):
+        raise _unknown_session(session_id)
+
+
+def resolve_session(session_id: str, settings: SettingsDep, caller: str = AuthDep) -> Path:
+    """Validate the id, enforce device scope and return the existing session directory.
+
+    Unknown, malformed and foreign ids all give the same 404.
+    """
+    _check_session_access(session_id, settings, caller)
+    session_dir = settings.sessions_dir / session_id
+    if not SESSION_ID_RE.match(session_id) or not session_dir.is_dir():
+        raise _unknown_session(session_id)
+    return session_dir
+
+
+SessionDirDep = Annotated[Path, Depends(resolve_session)]
+
+
+def _parse_signal_names(
+    signals: str | None, available: dict, *, error_status: int
+) -> list[str] | None:
+    """Split a comma-separated `signals` query into unique names, all of which must exist."""
+    if signals is None:
+        return None
+    names = list(dict.fromkeys(n.strip() for n in signals.split(",") if n.strip()))
+    bad = [n for n in names if n not in available]
+    if bad or not names:
+        raise HTTPException(
+            status_code=error_status,
+            detail=f"unknown or unavailable series: {', '.join(bad) or '(empty list)'}",
+        )
+    return names
+
+
+def _visible_rows(request: Request, settings: Settings) -> list[index.SessionIndexRow]:
+    """Index rows the caller may read: all for the operator/readers, own uploads otherwise."""
+    rows = index.list_sessions(settings.index_db_path)
+    caller = request.state.caller
+    if can_read_all(caller, settings.reader_ids):
+        return rows
+    return [row for row in rows if row.device_id == caller]
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
-    hub = stream.LiveHub(settings.live_source)
+    mqtt_on = settings.mqtt_url is not None
+    if mqtt_on and settings.live_source == "mock":
+        raise ValueError("VEHICLE_MQTT_URL and VEHICLE_LIVE_SOURCE=mock cannot be combined")
+    hub = stream.LiveHub("mqtt" if mqtt_on else settings.live_source)
+    live_cache = mqtt_live.LiveCache()
+    mqtt_factory = (
+        mqtt_live.aiomqtt_factory(settings.mqtt_url, settings.mqtt_username, settings.mqtt_password)
+        if settings.mqtt_url
+        else None
+    )
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
-        async with stream.running_source(hub):
+        ingest = mqtt_live.LiveIngest(live_cache, hub)
+        async with stream.running_source(hub), mqtt_live.running_mqtt(mqtt_factory, ingest):
             yield
 
     app = FastAPI(title="vehicle-server", version=__version__, lifespan=lifespan)
     app.state.settings = settings
     app.state.live_hub = hub
+    app.state.live_cache = live_cache
 
     if settings.cors_origins:
         # Opt-in (VEHICLE_CORS_ORIGINS) for the analyzer in a browser on another origin. The
@@ -91,41 +181,81 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    @app.post("/sessions", dependencies=[AuthDep], status_code=201)
-    async def create_session(archive: UploadFile, settings: SettingsDep) -> JSONResponse:
-        with tempfile.TemporaryDirectory(prefix="vehicle-server-upload-") as tmp:
-            tmp_zip = Path(tmp) / "upload.zip"
-            total = 0
-            with tmp_zip.open("wb") as out:
-                while chunk := await archive.read(_UPLOAD_CHUNK_BYTES):
-                    total += len(chunk)
-                    if total > settings.max_upload_bytes:
-                        raise HTTPException(
-                            status_code=413,
-                            detail=f"upload exceeds VEHICLE_MAX_UPLOAD_MB={settings.max_upload_mb}",
-                        )
-                    out.write(chunk)
+    @app.post(
+        "/sessions",
+        dependencies=[AuthDep],
+        status_code=201,
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "multipart/form-data": {
+                        "schema": {
+                            "type": "object",
+                            "required": ["archive"],
+                            "properties": {"archive": {"type": "string", "format": "binary"}},
+                        }
+                    }
+                },
+            }
+        },
+    )
+    async def create_session(request: Request, settings: SettingsDep) -> JSONResponse:
+        # No `UploadFile` parameter on purpose: FastAPI would parse (and spool to disk) the
+        # multipart body before running the auth dependency. Here auth has already run, and
+        # the body is read only after the cheap header checks below (audit A-3).
+        if not can_upload(request.state.caller, settings.reader_ids):
+            raise HTTPException(status_code=403, detail="this token may not upload sessions")
+        declared = request.headers.get("content-length")
+        if declared is not None and declared.isdigit():
+            if int(declared) > settings.max_upload_bytes + _MULTIPART_SLACK_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"upload exceeds VEHICLE_MAX_UPLOAD_MB={settings.max_upload_mb}",
+                )
+        async with request.form() as form:
+            archive = form.get("archive")
+            if not isinstance(archive, UploadFile):
+                raise HTTPException(status_code=422, detail="multipart field 'archive' is required")
+            with tempfile.TemporaryDirectory(prefix="vehicle-server-upload-") as tmp:
+                tmp_zip = Path(tmp) / "upload.zip"
+                total = 0
+                with tmp_zip.open("wb") as out:
+                    while chunk := await archive.read(_UPLOAD_CHUNK_BYTES):
+                        total += len(chunk)
+                        if total > settings.max_upload_bytes:
+                            raise HTTPException(
+                                status_code=413,
+                                detail=(
+                                    f"upload exceeds VEHICLE_MAX_UPLOAD_MB={settings.max_upload_mb}"
+                                ),
+                            )
+                        out.write(chunk)
 
-            try:
-                result = ingest_path(tmp_zip, settings)
-            except InvalidSessionError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-            except SessionConflictError as exc:
-                raise HTTPException(status_code=409, detail=str(exc)) from exc
+                try:
+                    # Blocking work (unzip, parquet, derived signals): off the event loop so
+                    # /ws/live heartbeats and other requests keep running (audit A-4).
+                    result = await run_in_threadpool(
+                        ingest_path, tmp_zip, settings, device_id=request.state.caller
+                    )
+                except InvalidSessionError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from exc
+                except SessionConflictError as exc:
+                    raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-            status_code = 201 if result.created else 200
-            return JSONResponse(status_code=status_code, content=result.report)
+        status_code = 201 if result.created else 200
+        return JSONResponse(status_code=status_code, content=result.report)
 
     @app.get("/sessions", dependencies=[AuthDep])
-    def list_sessions(settings: SettingsDep) -> list[dict]:
-        rows = index.list_sessions(settings.index_db_path)
+    def list_sessions(request: Request, settings: SettingsDep) -> list[dict]:
+        rows = _visible_rows(request, settings)
         return [index.as_dict(row) for row in rows]
 
     @app.get("/sessions/{session_id}/report", dependencies=[AuthDep])
-    def get_session_report(session_id: str, settings: SettingsDep, format: str = "json"):
-        report_path = settings.sessions_dir / session_id / "report.json"
+    def get_session_report(session_id: str, session_dir: SessionDirDep, format: str = "json"):
+        report_path = session_dir / "report.json"
         if not report_path.is_file():
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+            raise _unknown_session(session_id)
 
         report_dict = json.loads(report_path.read_text())
         if format == "text":
@@ -133,11 +263,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return JSONResponse(content=report_dict)
 
     @app.get("/sessions/{session_id}/bringup", dependencies=[AuthDep])
-    def get_session_bringup(session_id: str, settings: SettingsDep, gate: str | None = None):
-        session_dir = settings.sessions_dir / session_id
+    def get_session_bringup(session_id: str, session_dir: SessionDirDep, gate: str | None = None):
         report_path = session_dir / "report.json"
-        if not SESSION_ID_RE.match(session_id) or not report_path.is_file():
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+        if not report_path.is_file():
+            raise _unknown_session(session_id)
         if gate is None or gate.upper() not in bringup.GATES:
             raise HTTPException(
                 status_code=422,
@@ -152,7 +281,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/sessions/{session_id}/series", dependencies=[AuthDep])
     def get_session_series(
         session_id: str,
-        settings: SettingsDep,
+        session_dir: SessionDirDep,
         signals: str | None = None,
         max_points: Annotated[
             int, Query(ge=series.MIN_MAX_POINTS, le=series.MAX_MAX_POINTS)
@@ -160,26 +289,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         from_ms: int | None = None,
         to_ms: int | None = None,
     ) -> dict:
-        session_dir = settings.sessions_dir / session_id
-        if not SESSION_ID_RE.match(session_id) or not session_dir.is_dir():
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
 
         available = series.load_all(session_dir)
-        names: list[str] | None = None
-        if signals is not None:
-            names = list(dict.fromkeys(n.strip() for n in signals.split(",") if n.strip()))
-            bad = [n for n in names if n not in available]
-            if bad or not names:
-                raise HTTPException(
-                    status_code=422,
-                    detail=f"unknown or unavailable series: {', '.join(bad) or '(empty list)'}",
-                )
+        names = _parse_signal_names(signals, available, error_status=422)
         return series.build_response(session_id, available, names, max_points, from_ms, to_ms)
 
     @app.get("/sessions/{session_id}/track", dependencies=[AuthDep])
     def get_session_track(
         session_id: str,
-        settings: SettingsDep,
+        session_dir: SessionDirDep,
         max_points: Annotated[
             int, Query(ge=gps_track.MIN_MAX_POINTS, le=gps_track.MAX_MAX_POINTS)
         ] = gps_track.DEFAULT_MAX_POINTS,
@@ -190,9 +308,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         from_ms: int | None = None,
         to_ms: int | None = None,
     ) -> dict:
-        session_dir = settings.sessions_dir / session_id
-        if not SESSION_ID_RE.match(session_id) or not session_dir.is_dir():
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
 
         available = series.load_all(session_dir)
         speed = available.get("sensor.gps_ground_speed")
@@ -263,10 +378,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     @app.get("/sessions/{session_id}/summary", dependencies=[AuthDep])
-    def get_session_summary(session_id: str, settings: SettingsDep) -> dict:
-        session_dir = settings.sessions_dir / session_id
-        if not SESSION_ID_RE.match(session_id) or not session_dir.is_dir():
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+    def get_session_summary(session_id: str, session_dir: SessionDirDep) -> dict:
         try:
             return ride_summary.load_ride_summary(session_dir, session_id)
         except ride_summary.NoRideSummary as exc:
@@ -274,6 +386,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/rides", dependencies=[AuthDep])
     def list_rides(
+        request: Request,
         settings: SettingsDep,
         from_: str | None = Query(None, alias="from"),
         to: str | None = None,
@@ -287,7 +400,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
         sessions: list[tuple[str, str | None, dict | None]] = []
-        for row in index.list_sessions(settings.index_db_path):
+        for row in _visible_rows(request, settings):
             session_dir = settings.sessions_dir / row.session_id
             sessions.append(
                 (
@@ -327,30 +440,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/sessions/{session_id}/stats", dependencies=[AuthDep])
     def get_session_stats(
         session_id: str,
-        settings: SettingsDep,
+        session_dir: SessionDirDep,
         signals: str | None = None,
         start_ms: int | None = None,
         end_ms: int | None = None,
     ) -> dict:
-        session_dir = settings.sessions_dir / session_id
-        if not SESSION_ID_RE.match(session_id) or not session_dir.is_dir():
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
 
         available = series.load_all(session_dir)
-        names: list[str] | None = None
-        if signals is not None:
-            names = list(dict.fromkeys(n.strip() for n in signals.split(",") if n.strip()))
-            bad = [n for n in names if n not in available]
-            if bad or not names:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"unknown or unavailable series: {', '.join(bad) or '(empty list)'}",
-                )
+        names = _parse_signal_names(signals, available, error_status=404)
         return series.build_stats_response(session_id, available, names, start_ms, end_ms)
 
     @app.websocket("/ws/live")
     async def ws_live(websocket: WebSocket) -> None:
-        await stream.serve_client(websocket, hub, settings.api_token)
+        await stream.serve_client(
+            websocket, hub, settings.api_token, settings.device_tokens, settings.reader_ids
+        )
 
     return app
 

@@ -12,7 +12,7 @@ import math
 from bisect import bisect_right
 from statistics import median
 
-from vehicle_server.defs import vehicle_derived
+from vehicle_server.defs import vehicle_cl250, vehicle_derived
 from vehicle_server.derived.context import FLAG_INVALID_INPUT, Feed, InputInvalid
 from vehicle_server.derived.formulas import Outcome
 from vehicle_server.derived.summary import PerGear, SummaryEnv, _summary
@@ -20,6 +20,7 @@ from vehicle_server.gps_fix import usable_fix_values
 
 FLAG_NO_DATA = "no_data"
 FLAG_NO_STEP = "no_step"
+FLAG_POLL_TOO_SLOW = "poll_too_slow"
 FLAG_STARTS_WARM = "starts_warm"
 FLAG_NEVER_WARM = "never_warm"
 FLAG_NO_STEADY_SAMPLES = "no_steady_samples"
@@ -32,6 +33,7 @@ _GEAR = "derived.gear_estimate"
 _RATIO = "derived.gearbox_ratio_measured"
 _THROTTLE = "did.THROTTLE_POS"
 _TORQUE_PCT = "did.ACTUAL_TORQUE_PCT"
+_POLL_PERIOD_INDEX = 8  # vehicle_cl250.DIDS[name][8]: the DID's poll period, ms
 _SPEED = "did.VEHICLE_SPEED"
 _GPS_SPEED = "sensor.gps_ground_speed"
 _GPS_ACCURACY = "sensor.gps_speed_accuracy"
@@ -40,6 +42,8 @@ _LEAN = "sensor.lean_angle"
 _TX_ERRORS = "sensor.can_tx_error_count"
 _RX_ERRORS = "sensor.can_rx_error_count"
 _UNANSWERED = "sensor.unanswered_did_count"
+_NRC78 = "sensor.tester_nrc78_count"
+_RTT_DID = "sensor.tester_rtt_did"
 
 # Unit conversion: GNSS speed is in m/s, the ECU speed in km/h.
 _MPS_TO_KMH = 3.6
@@ -260,6 +264,15 @@ def ride_fan_on_temperature(env: SummaryEnv) -> Outcome:
 # --- engine stress ------------------------------------------------------------------------------
 
 
+def lag_resolvable(search_max_ms: float, min_samples: float) -> bool:
+    """D-106 item 3: both lag DIDs are polled at least every search_max_ms / min_samples."""
+    slowest_poll = max(
+        vehicle_cl250.DIDS[name.removeprefix("did.")][_POLL_PERIOD_INDEX]
+        for name in (_THROTTLE, _TORQUE_PCT)
+    )
+    return slowest_poll <= search_max_ms / min_samples
+
+
 @_summary("throttle_torque_lag")
 def throttle_torque_lag(env: SummaryEnv) -> Outcome:
     """Median lag (ms) over the throttle steps of the ride.
@@ -274,6 +287,11 @@ def throttle_torque_lag(env: SummaryEnv) -> Outcome:
     the median of the lags (the mean of the two middle ones for an even count). No step:
     invalid, flag no_step.
 
+    Resolvable only (D-106 item 3): when the poll period of THROTTLE_POS or ACTUAL_TORQUE_PCT
+    is longer than throttle_torque_lag_search_max_ms / throttle_torque_lag_min_samples, fewer
+    samples than that fall in the search range: invalid, flag poll_too_slow (always so on the
+    CL250, whose ACTUAL_TORQUE_PCT is polled every 2000 ms).
+
     The tau grid uses the signal's defs resolution (10 ms), not the torque DID's poll period:
     the poll period (2 s on the CL250) is longer than the whole search range, so a grid at that
     period would only ever test tau = 0. With a held torque value the lag is therefore only as
@@ -284,6 +302,8 @@ def throttle_torque_lag(env: SummaryEnv) -> Outcome:
     search = env.const("const.throttle_torque_lag_search_max_ms")
     resolution = vehicle_derived.SIGNALS["throttle_torque_lag"]["resolution"]
     throttle, torque = env.feed(_THROTTLE), env.feed(_TORQUE_PCT)
+    if not lag_resolvable(search, env.const("const.throttle_torque_lag_min_samples")):
+        raise InputInvalid(FLAG_POLL_TOO_SLOW)
     points = [(t, v) for t, v in zip(throttle.times, throttle.values, strict=True) if v is not None]
 
     steps: list[int] = []
@@ -562,3 +582,28 @@ def ride_unanswered_did_count(env: SummaryEnv) -> Outcome:
     samples = env.samples(_UNANSWERED)
     total = sum(b - a for a, b in zip(samples, samples[1:], strict=False) if b >= a)
     return min(total, vehicle_derived.SIGNALS["ride_unanswered_did_count"]["range"][1]), None
+
+
+@_summary("ride_tester_nrc78_count")
+def ride_tester_nrc78_count(env: SummaryEnv) -> Outcome:
+    """NRC 0x78 answers in the ride: the counter is a since-boot count per rotating
+    tester_rtt_did (the DID of the same packet), so per DID the last minus first value is
+    summed; a decrease of a DID's counter is a reboot and restarts that DID's segment (the
+    previous segment's delta is kept). A sample with tester_rtt_did 0 has no record and is
+    skipped, as is one that has only one of the two values. Saturates at the defs range
+    maximum."""
+    counts = env.feed(_NRC78)
+    dids = dict(zip(env.feed(_RTT_DID).times, env.feed(_RTT_DID).values, strict=True))
+    total = 0.0
+    segment: dict[float, tuple[float, float]] = {}  # did -> (first, last) of the open segment
+    for t, count in zip(counts.times, counts.values, strict=True):
+        did = dids.get(t)
+        if did is None or count is None or did == 0:
+            continue
+        first, last = segment.get(did, (count, count))
+        if count < last:  # reboot: keep the closed segment, restart from this sample
+            total += last - first
+            first = count
+        segment[did] = (first, count)
+    total += sum(last - first for first, last in segment.values())
+    return min(total, vehicle_derived.SIGNALS["ride_tester_nrc78_count"]["range"][1]), None

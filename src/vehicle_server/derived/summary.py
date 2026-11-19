@@ -112,29 +112,9 @@ def _input_not_implemented(name: str) -> str:
     return f"input not implemented: derived.{name}"
 
 
-# Reason of every class-B signal that has no summary yet (the README lists them too).
-_COAST_DOWN_REASON = "definition: coast-down speed band not defined (D-103 gave none)"
-NOT_IMPLEMENTED_REASONS: dict[str, str] = {
-    "ride_tester_nrc78_count": (
-        "definition: the rule sums per rttDid, which is not a declared (sensor) input"
-    ),
-    "coast_down_cda": _COAST_DOWN_REASON,
-    "coast_down_rolling_resistance": _COAST_DOWN_REASON,
-}
-
-# D-079 health-window signals (defs v0.16.0): the ready ones are computed in
-# health_window_summaries.py; these two need a defs addition first.
-NOT_IMPLEMENTED_REASONS.update(
-    {
-        "window_cruise_final_drive_residual": (
-            "definition: declared inputs have no const.gear_ratio_<n>, so the measured final "
-            "drive cannot be separated from the gearbox ratio (compare ride_final_drive_ratio)"
-        ),
-        "window_cruise_ve_residual": (
-            "definition: defs has no expected-VE model at that gear and speed"
-        ),
-    }
-)
+# Reason of every class-B signal that has no summary yet (the README lists them too); empty
+# since D-105 and E-30 (1) implemented the last ones.
+NOT_IMPLEMENTED_REASONS: dict[str, str] = {}
 
 # D-069 item 3: the engine_start / engine_stop windows open on a transition of this DID.
 _ENGINE_SPEED = "ENGINE_SPEED"
@@ -649,6 +629,10 @@ def evaluate(
     return result
 
 
-# The D-103 and D-079 summaries register themselves in SUMMARIES; the module needs the
+# The D-103, D-105 and D-079 summaries register themselves in SUMMARIES; the module needs the
 # registry above.
-from vehicle_server.derived import d103_summaries, health_window_summaries  # noqa: E402, F401
+from vehicle_server.derived import (  # noqa: E402, F401
+    coast_down,
+    d103_summaries,
+    health_window_summaries,
+)

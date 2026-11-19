@@ -93,6 +93,7 @@ FLAG_ORDER = (
     "no_steady_samples",
     "no_fan_step",
     "no_window",
+    "poll_too_slow",
 )
 
 

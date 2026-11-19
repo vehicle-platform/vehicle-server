@@ -13,40 +13,51 @@ Protocol (JSON text messages):
   every HEARTBEAT_PERIOD_S {"type": "heartbeat", "payload": {"source", "dropped", ...}}.
 - Close codes: 1008 bad or missing hello/token, 1011 VEHICLE_API_TOKEN not configured.
 
-Live sources: "none" (default; heartbeats only) or "mock" (MockCanStreamer, synthetic
-data built from defs). The real source, rt-core via the Raspi (D-077), is still open.
+Live sources: "none" (default; heartbeats only), "mock" (MockCanStreamer, synthetic data
+built from defs) or "mqtt" (D-109: signals from the Raspi over MQTT 5, see mqtt_live.py; chosen
+automatically when VEHICLE_MQTT_URL is set). MQTT batches carry `signals` and `device_id`.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import hmac
 import json
 import time
 from dataclasses import dataclass, field
 
 from fastapi import WebSocket, WebSocketDisconnect
 
+from vehicle_server.auth import auth_configured, can_read_all, resolve_token
 from vehicle_server.mock_stream import MockCanStreamer
 from vehicle_server.schemas.stream import StreamBatchDto, StreamMessageDto
 
-LIVE_SOURCES = ("none", "mock")
+LIVE_SOURCES = ("none", "mock", "mqtt")
 QUEUE_BATCHES = 256  # ~5 s at the mock's 50 Hz
 HELLO_TIMEOUT_S = 5.0
 HEARTBEAT_PERIOD_S = 5.0
 CLOSE_POLICY = 1008
 CLOSE_NOT_CONFIGURED = 1011
+CLOSE_TRY_LATER = 1013
+MAX_HELLO_BYTES = 4096  # a hello is ~100 bytes; uvicorn's ws_max_size caps the frame itself
+MAX_UNAUTHENTICATED = 32  # sockets that are connected but have not sent a valid hello yet
+MAX_SUBSCRIBERS = 64
 
 
 @dataclass(eq=False)
 class Subscriber:
     channels: frozenset[int] | None = None
     ids: frozenset[int] | None = None
+    # Least privilege (audit A-2): a device token sees only the batches of its own device.
+    # None = sees everything (operator and `reader` devices).
+    device_id: str | None = None
     queue: asyncio.Queue[StreamBatchDto] = field(
         default_factory=lambda: asyncio.Queue(maxsize=QUEUE_BATCHES)
     )
     dropped: int = 0
+
+    def accepts(self, batch: StreamBatchDto) -> bool:
+        return self.device_id is None or getattr(batch, "device_id", None) == self.device_id
 
     def select(self, batch: StreamBatchDto) -> StreamBatchDto:
         if self.channels is None and self.ids is None:
@@ -68,15 +79,19 @@ class LiveHub:
             raise ValueError(f"unknown live source {source!r}, expected one of {LIVE_SOURCES}")
         self.source = source
         self._subscribers: set[Subscriber] = set()
+        self.unauthenticated = 0
 
     @property
     def subscriber_count(self) -> int:
         return len(self._subscribers)
 
     def subscribe(
-        self, channels: frozenset[int] | None = None, ids: frozenset[int] | None = None
+        self,
+        channels: frozenset[int] | None = None,
+        ids: frozenset[int] | None = None,
+        device_id: str | None = None,
     ) -> Subscriber:
-        sub = Subscriber(channels=channels, ids=ids)
+        sub = Subscriber(channels=channels, ids=ids, device_id=device_id)
         self._subscribers.add(sub)
         return sub
 
@@ -85,6 +100,8 @@ class LiveHub:
 
     def publish(self, batch: StreamBatchDto) -> None:
         for sub in self._subscribers:
+            if not sub.accepts(batch):
+                continue
             if sub.queue.full():
                 sub.queue.get_nowait()
                 sub.dropped += 1
@@ -119,20 +136,32 @@ def _heartbeat(hub: LiveHub, sub: Subscriber) -> str:
     return json.dumps({"type": "heartbeat", "payload": payload})
 
 
-async def serve_client(websocket: WebSocket, hub: LiveHub, api_token: str | None) -> None:
+async def serve_client(
+    websocket: WebSocket,
+    hub: LiveHub,
+    api_token: str | None,
+    device_tokens: tuple[tuple[str, str], ...] = (),
+    reader_ids: frozenset[str] = frozenset(),
+) -> None:
     await websocket.accept()
-    if api_token is None:
-        await websocket.close(CLOSE_NOT_CONFIGURED, "VEHICLE_API_TOKEN is not configured")
+    if not auth_configured(api_token, device_tokens):
+        await websocket.close(CLOSE_NOT_CONFIGURED, "no API token is configured")
         return
+    if hub.unauthenticated >= MAX_UNAUTHENTICATED or hub.subscriber_count >= MAX_SUBSCRIBERS:
+        await websocket.close(CLOSE_TRY_LATER, "too many connections")
+        return
+    hub.unauthenticated += 1
     try:
-        hello = json.loads(await asyncio.wait_for(websocket.receive_text(), HELLO_TIMEOUT_S))
+        raw = await asyncio.wait_for(websocket.receive_text(), HELLO_TIMEOUT_S)
+        if len(raw) > MAX_HELLO_BYTES:
+            raise ValueError("hello too large")
+        hello = json.loads(raw)
         if not isinstance(hello, dict) or hello.get("type") != "hello":
             raise ValueError("first message must be a hello")
         token = hello.get("token")
-        # Constant-time comparison so response timing does not leak the token.
-        if not isinstance(token, str) or not hmac.compare_digest(
-            token.encode(), api_token.encode()
-        ):
+        # Constant-time comparison against every candidate (operator + device tokens).
+        caller = resolve_token(token, api_token, device_tokens) if isinstance(token, str) else None
+        if caller is None:
             raise PermissionError("missing or invalid token")
         channels = _int_set(hello.get("channels"))
         ids = _int_set(hello.get("ids"))
@@ -141,8 +170,14 @@ async def serve_client(websocket: WebSocket, hub: LiveHub, api_token: str | None
         return
     except WebSocketDisconnect:
         return
+    finally:
+        hub.unauthenticated -= 1
 
-    sub = hub.subscribe(channels=channels, ids=ids)
+    sub = hub.subscribe(
+        channels=channels,
+        ids=ids,
+        device_id=None if can_read_all(caller, reader_ids) else caller,
+    )
     try:
         await websocket.send_text(_heartbeat(hub, sub))
         last_beat = time.monotonic()

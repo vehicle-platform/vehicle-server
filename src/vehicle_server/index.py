@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     defs_version TEXT,
     has_gps INTEGER NOT NULL DEFAULT 0,
     has_vehicle_signals INTEGER NOT NULL DEFAULT 0,
-    has_derived INTEGER NOT NULL DEFAULT 0
+    has_derived INTEGER NOT NULL DEFAULT 0,
+    device_id TEXT
 );
 """
 
@@ -34,6 +35,7 @@ _ADDED_COLUMNS = {
     "has_gps": "INTEGER NOT NULL DEFAULT 0",
     "has_vehicle_signals": "INTEGER NOT NULL DEFAULT 0",
     "has_derived": "INTEGER NOT NULL DEFAULT 0",
+    "device_id": "TEXT",
 }
 
 
@@ -53,6 +55,7 @@ class SessionIndexRow:
     has_gps: bool = False
     has_vehicle_signals: bool = False
     has_derived: bool = False
+    device_id: str | None = None
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> SessionIndexRow:
@@ -71,6 +74,7 @@ class SessionIndexRow:
             has_gps=bool(row["has_gps"]),
             has_vehicle_signals=bool(row["has_vehicle_signals"]),
             has_derived=bool(row["has_derived"]),
+            device_id=row["device_id"],
         )
 
 
@@ -102,8 +106,8 @@ def upsert_session(db_path: Path, row: SessionIndexRow) -> None:
             INSERT INTO sessions (
                 session_id, created_utc, imported_utc, content_hash, app_version,
                 ble_schema_version, packet_count, loss_percent, status, has_imu, defs_version,
-                has_gps, has_vehicle_signals, has_derived
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                has_gps, has_vehicle_signals, has_derived, device_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(session_id) DO UPDATE SET
                 created_utc=excluded.created_utc,
                 imported_utc=excluded.imported_utc,
@@ -117,7 +121,8 @@ def upsert_session(db_path: Path, row: SessionIndexRow) -> None:
                 defs_version=excluded.defs_version,
                 has_gps=excluded.has_gps,
                 has_vehicle_signals=excluded.has_vehicle_signals,
-                has_derived=excluded.has_derived
+                has_derived=excluded.has_derived,
+                device_id=excluded.device_id
             """,
             (
                 row.session_id,
@@ -134,6 +139,7 @@ def upsert_session(db_path: Path, row: SessionIndexRow) -> None:
                 int(row.has_gps),
                 int(row.has_vehicle_signals),
                 int(row.has_derived),
+                row.device_id,
             ),
         )
 
@@ -175,4 +181,5 @@ def as_dict(row: SessionIndexRow) -> dict[str, Any]:
         "has_gps": row.has_gps,
         "has_vehicle_signals": row.has_vehicle_signals,
         "has_derived": row.has_derived,
+        "device_id": row.device_id,
     }

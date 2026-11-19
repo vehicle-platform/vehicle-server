@@ -42,8 +42,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from vehicle_server.defs import vehicle_cl250, vehicle_derived
-from vehicle_server.derived import golden, summary
+from vehicle_server.defs import vehicle_cl250, vehicle_constants, vehicle_derived
+from vehicle_server.derived import d103_summaries, golden, summary
 from vehicle_server.derived.engine import COMPUTED, ERROR
 from vehicle_server.derived.engine import evaluate as evaluate_class_a
 from vehicle_server.derived.golden import Scenario
@@ -62,6 +62,7 @@ SKIP_PER_GEAR = "per gear (multi-element, 2a is scalar-only)"
 SKIP_SENSOR = "sensor input (vectors carry DIDs only)"
 SKIP_NO_SUMMARY = "no summary in the reference"
 SKIP_NOT_READY = "not ready_rt_core / ready_phase0 / pending inputs"
+SKIP_NEVER_VALID = "NA by the defs poll periods (D-106 resolvability rule), no valid vector"
 SKIP_HEALTH_WINDOW_NOT_IMPLEMENTED = "D-079 health window signal not implemented in the reference"
 
 # Gap between two rides of the two-ride scenario (no inputs at all), ms.
@@ -137,6 +138,11 @@ def classify() -> tuple[dict[str, Mapping[str, Any]], dict[str, str]]:
             skipped[name] = SKIP_SENSOR
         elif not spec.get("ready_rt_core", False):
             skipped[name] = SKIP_NOT_READY
+        elif name == "throttle_torque_lag" and not d103_summaries.lag_resolvable(
+            vehicle_constants.CONSTANTS["throttle_torque_lag_search_max_ms"][0],
+            vehicle_constants.CONSTANTS["throttle_torque_lag_min_samples"][0],
+        ):
+            skipped[name] = SKIP_NEVER_VALID
         elif spec.get("bins"):
             skipped[name] = SKIP_BINNED
         elif spec.get("per_gear"):
