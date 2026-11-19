@@ -25,6 +25,7 @@ from starlette.datastructures import UploadFile
 from vehicle_server import (
     __version__,
     bringup,
+    faults,
     gps_track,
     index,
     mqtt_live,
@@ -35,6 +36,7 @@ from vehicle_server import (
 )
 from vehicle_server.auth import auth_configured, can_read_all, can_upload, may_access, resolve_token
 from vehicle_server.config import Settings, load_settings
+from vehicle_server.defs import defs_version
 from vehicle_server.ingest import (
     SESSION_ID_RE,
     InvalidSessionError,
@@ -408,6 +410,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
             )
         return ride_summary.build_rides(sessions, selected, start, end)
+
+    @app.get("/faults", dependencies=[AuthDep], tags=["faults"])
+    def list_faults(subsystem: str | None = None, include_unconfirmed: bool = False) -> dict:
+        if subsystem is not None and subsystem not in faults.subsystems():
+            raise HTTPException(
+                status_code=422,
+                detail=f"unknown subsystem: {subsystem}; one of {faults.subsystems()}",
+            )
+        return {
+            "defs_version": defs_version(),
+            "vehicle": faults.VEHICLE,
+            "entries": faults.list_entries(subsystem, include_unconfirmed),
+        }
+
+    @app.get("/faults/{fault_id}", dependencies=[AuthDep], tags=["faults"])
+    def get_fault(fault_id: str, include_unconfirmed: bool = False) -> dict:
+        try:
+            entry = faults.get_entry(fault_id, include_unconfirmed)
+        except faults.UnconfirmedFault as exc:
+            raise HTTPException(
+                status_code=404,
+                detail=f"fault {fault_id} is unconfirmed; pass include_unconfirmed=true",
+            ) from exc
+        if entry is None:
+            raise HTTPException(status_code=404, detail=f"unknown fault: {fault_id}")
+        return {"defs_version": defs_version(), "vehicle": faults.VEHICLE, "entry": entry}
 
     @app.get("/sessions/{session_id}/stats", dependencies=[AuthDep])
     def get_session_stats(
