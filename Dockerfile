@@ -12,7 +12,8 @@ FROM python:3.11-slim AS base
 RUN apt-get update && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+# Pinned to the uv version CI uses (audit A-12); bump both together.
+COPY --from=ghcr.io/astral-sh/uv:0.8.17 /uv /uvx /usr/local/bin/
 
 WORKDIR /app
 
@@ -21,14 +22,18 @@ ENV UV_COMPILE_BYTECODE=1 \
     PATH="/app/.venv/bin:$PATH"
 
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-install-project --no-dev
+RUN uv sync --frozen --no-install-project --no-dev --extra mqtt
 
 COPY . .
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev --extra mqtt
 
-RUN mkdir -p /data
+# Run as an unprivileged user (audit A-12). An existing root-owned data volume needs a one-off
+# `chown -R 10001:10001` (see README Deployment).
+RUN useradd --system --uid 10001 --no-create-home vehicle \
+    && mkdir -p /data && chown vehicle:vehicle /data
 ENV VEHICLE_DATA_DIR=/data
 VOLUME ["/data"]
+USER vehicle
 
 EXPOSE 8000
 

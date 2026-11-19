@@ -16,6 +16,8 @@ dependencies = [
 # MDF4 export (mdf4.py). asammdf is LGPL-3.0+, so it stays out of the default
 # install and the Docker image (D-091).
 mdf4 = ["asammdf>=8.8.28"]
+# Live MQTT 5 subscriber (mqtt_live.py, D-109). Imported lazily, only when VEHICLE_MQTT_URL is set.
+mqtt = ["aiomqtt>=2.3"]
 
 [project.scripts]
 vehicle-server = "vehicle_server.cli:main"

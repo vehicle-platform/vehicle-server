@@ -18,6 +18,7 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DEFS_ROOT = _REPO_ROOT / "external" / "vehicle-defs"
 _DEFS_PYTHON = _DEFS_ROOT / "gen" / "python"
+DEFS_ROOT = _DEFS_ROOT  # the submodule checkout (gen/vss/vss_dbc.json is read from here)
 _FALLBACK_VERSION_FILE = Path(__file__).resolve().parent / "defs_pin.txt"
 
 if _DEFS_PYTHON.is_dir() and str(_DEFS_PYTHON) not in sys.path:

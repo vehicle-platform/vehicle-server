@@ -15,7 +15,7 @@ organization; see `vehicle-defs/docs/ARCHITECTURE.md` for the platform picture.
 ## Setup
 
 ```bash
-git submodule update --init --recursive   # external/vehicle-defs, pinned to v0.26.0
+git submodule update --init --recursive   # external/vehicle-defs, pinned to v0.29.0
 uv sync                                    # installs runtime + dev dependencies
 ```
 
@@ -26,7 +26,7 @@ default install and the Docker image leave it out (D-091).
 ## Run
 
 ```bash
-export VEHICLE_API_TOKEN=some-long-random-token   # required; the API refuses (503) without it
+export VEHICLE_API_TOKEN=some-long-random-token   # or VEHICLE_DEVICE_TOKENS_FILE; 503 without either
 uv run vehicle-server serve                       # http://0.0.0.0:8000
 ```
 
@@ -36,8 +36,67 @@ Or with Docker Compose (builds the image, mounts a named volume for `/data`):
 VEHICLE_API_TOKEN=some-long-random-token docker compose up --build
 ```
 
-A deployment exposed outside a trusted network needs TLS in front of it (e.g.
-a reverse proxy) -- the API itself only does bearer-token auth, not TLS.
+See "Deployment (D-077)" below for the edge and remote setups.
+
+## Deployment (D-077)
+
+One image, two deployments (D-077: a local server on the Raspi and a remote one built
+VPS-ready; there is no VPS yet). Configuration comes from the environment or a `.env` file
+(copy `.env.example`; `.env` and `deploy/device-tokens` are git-ignored, never commit tokens).
+
+- **Edge (Raspi, default):** `docker compose up -d --build`. The API listens on
+  `127.0.0.1:8000` only; reach it from the LAN through your own proxy or VPN.
+- **Remote:** `docker compose --profile remote up -d --build` (set `VEHICLE_PUBLIC_HOST` first; Caddy refuses to start without a site address). A pinned `caddy:2.8` service
+  terminates TLS on 80/443 and reverse-proxies (including `/ws/live`) to `vehicle-server:8000`
+  over the compose network. Set `VEHICLE_PUBLIC_HOST` to a public DNS name pointing at the
+  host: Caddy gets and renews a Let's Encrypt certificate itself. For a lab host without a
+  public name use `tls internal` (comment in `deploy/Caddyfile`). The server's own port stays
+  bound to the host loopback, so only Caddy is reachable from outside.
+- **Two token kinds.** `VEHICLE_API_TOKEN` is the operator token (admin, curl, CLI tools).
+  `VEHICLE_DEVICE_TOKENS_FILE` points to a file with one `device_id = token` per line (`#`
+  comments and blank lines ignored; see `deploy/device-tokens.example`), so the phone, the
+  Raspi and the analyzer host each carry their own token and one can be revoked without
+  touching the others. The file is read at startup only (restart after editing), a malformed
+  line stops startup with a clear error, and compose mounts it read-only into the container.
+  Either source alone is enough; `503` only when neither is configured, `401` for an unknown
+  token. The same resolver (constant-time comparison against every token) serves the HTTP
+  header and the `/ws/live` hello. An upload records who sent it: `device_id` (a device id,
+  or `operator`) is in the index, in `GET /sessions` items and in the session `report.json`;
+  sessions imported through the CLI have none.
+- **Token scopes (least privilege).** A token is limited to what its holder needs:
+
+  | Token | `POST /sessions` | Read sessions, reports, series, rides | `GET /ws/live` |
+  |---|---|---|---|
+  | operator (`VEHICLE_API_TOKEN`) | yes (recorded as `operator`) | all devices | all devices |
+  | device (`id = token`) | yes (recorded as its id) | only sessions it uploaded | only batches of its own device |
+  | reader (`id = token reader`) | no (`403`) | all devices | all devices |
+
+  A device asking for another device's session gets the same `404 unknown session` as for a
+  missing id, `GET /sessions` and `GET /rides` list only its own rows, and sessions imported
+  by the CLI (no device id) are visible to the operator and readers only. The phone app
+  (upload + its own ride history) works with a plain device token; give the analyzer host the
+  `reader` word if it must browse every device. Upload limits: `VEHICLE_MAX_UPLOAD_MB` caps the
+  compressed upload (rejected from `Content-Length` before the body is read), and the unpacked
+  size is capped at 8 times that value, at most 32 members and a compression ratio of 100 (zip
+  bombs get `422`). Free-text meta fields (`app_version`, `created_utc`) must be plain
+  (`[A-Za-z0-9._+-]`, 64 characters). Ingest builds a session in a staging directory and moves
+  it in atomically under a per-id lock. `/ws/live` allows at most 32 not-yet-authenticated
+  sockets and a 4 KiB hello. The container runs as uid 10001: after upgrading an existing
+  deployment run `docker compose run --rm --user root --entrypoint chown vehicle-server -R 10001:10001 /data` once.
+- **Live MQTT (D-109, provisional).** Mosquitto 2 runs in the compose file (`--profile mqtt`, or
+  `remote`). First run `uv run vehicle-server mqtt-render` (writes `deploy/mosquitto/passwd.plain`
+  and `acl`, mode 0600, git-ignored, from `VEHICLE_API_TOKEN` and `VEHICLE_DEVICE_TOKENS_FILE`;
+  the container hashes the passwords at start; re-run and restart the broker after editing the
+  tokens). Each device logs in with its `device_id` + token and may only publish under
+  `vehicle/<device_id>/#`; the server logs in as `operator`. Local: plain `127.0.0.1:1883`.
+  Remote: set `VEHICLE_MQTT_TLS_CONF=./deploy/mosquitto/tls.conf`, `VEHICLE_MQTT_TLS_BIND=0.0.0.0`,
+  and put `fullchain.pem` / `privkey.pem` in `deploy/mosquitto/certs/` (Caddy cannot proxy raw
+  MQTT, so the broker has its own TLS listener on 8883). Set `VEHICLE_MQTT_URL=mqtt://mosquitto:1883`
+  to start the subscriber (off by default; feeds `/ws/live` with source `mqtt`). Topics and
+  payloads: `docs/mqtt-live.md`.
+- **Generate a token:** `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+- **What the API does not do:** it still speaks plain HTTP with bearer auth only. TLS comes
+  from the reverse proxy; never expose port 8000 directly outside a trusted network.
 
 ## CLI
 
@@ -52,6 +111,7 @@ uv run vehicle-server derive --all                # ... of every stored session
 uv run vehicle-server export <session_id>         # write <session>/parquet/<session_id>.mf4
 uv run vehicle-server export <session_id> --include-position  # include GPS position columns (off by default, D-076)
 uv run vehicle-server serve [--host] [--port] [--reload]
+uv run vehicle-server mqtt-render [--out deploy/mosquitto]  # Mosquitto passwd.plain + acl from the tokens (D-109)
 ```
 
 `import` and `report` exit 0 for status `ok`/`warn`, 1 for `fail` or an
@@ -60,7 +120,7 @@ invalid session, 2 for a session-id conflict (same id, different content).
 
 ## HTTP API
 
-All endpoints except `GET /health` require `Authorization: Bearer $VEHICLE_API_TOKEN`.
+All endpoints except `GET /health` require `Authorization: Bearer <token>` (the operator token or a device token, see Deployment; device tokens only see their own sessions).
 
 | Method & path | Description |
 |---|---|
@@ -74,7 +134,7 @@ All endpoints except `GET /health` require `Authorization: Bearer $VEHICLE_API_T
 | `GET /rides` | Cross-session class-B scalar trend table. Query: `from`/`to` (optional ISO 8601 date or timestamp, inclusive, UTC; a date-only value covers the whole UTC day, a timestamp without an offset is UTC), `names` (optional comma-separated class-B scalars; default all, response order follows the query). Returns `{columns: [{name, unit}], rows: [{session_id, created_utc, values: {name: value|null}, flags: {name: flag|status|null}}], skipped}` sorted by `created_utc` ascending. Sessions inside the range without a stored summary block are skipped (`skipped`); a non-computed value is null with its status in `flags`. `422` unknown or non-class-B names; binned summaries are refused here and belong to `/summary`. Reads report blocks only, never every parquet file. Never contains a position. |
 | `GET /sessions/{id}/bringup` | Bring-up gate check of a stored session (see *Bring-up gate check*). Query: `gate` (`B0`, `V0` or `V1`, case-insensitive). Returns the same JSON as `vehicle-server bringup --json`. `404` unknown session, `422` missing or unknown gate. |
 | `GET /sessions/{id}/stats` | Exact statistics over full-resolution points. Query: `signals` (comma-separated `did.<NAME>`, `sensor.<name>`, `derived.<signal>`; default all available), `start_ms`/`end_ms` (inclusive window relative to `t0_device_ms`, the same axis as `/series`). Returns `{session_id, t0_device_ms, start_ms, end_ms, series: [{name, kind, unit, count, mean, std, min, max, p05, p50, p95, t_first_ms, t_last_ms}]}`. `std` is the population standard deviation and percentiles use linear interpolation, computed before any downsampling; an empty window has `count: 0` and null statistics/times. `404` unknown session or unknown/position-looking series name (listed). Never contains a GPS position. |
-| `GET /ws/live` (WebSocket) | Live stream for vehicle-analyzer (D-081). First message `{"type": "hello", "token": "<VEHICLE_API_TOKEN>"}` within 5 s, optional frame filters `"channels": [1, 2]` and `"ids": [...]`; the token is never put in the URL. Then `{"type": "batch", "payload": StreamBatchDto}` messages and every 5 s `{"type": "heartbeat", "payload": {"source", "dropped", "timestamp_us"}}`. Close `1008` bad hello or token, `1011` no `VEHICLE_API_TOKEN`. One bounded queue per client: a slow client loses its oldest batches (`dropped`), never blocks the others. |
+| `GET /ws/live` (WebSocket) | Live stream (sources: none, mock, or `mqtt` when `VEHICLE_MQTT_URL` is set, D-109) for vehicle-analyzer (D-081). First message `{"type": "hello", "token": "<operator or device token>"}` within 5 s, optional frame filters `"channels": [1, 2]` and `"ids": [...]`; the token is never put in the URL. Then `{"type": "batch", "payload": StreamBatchDto}` messages and every 5 s `{"type": "heartbeat", "payload": {"source", "dropped", "timestamp_us"}}`. Close `1008` bad hello or token, `1011` no token configured. One bounded queue per client: a slow client loses its oldest batches (`dropped`), never blocks the others. |
 
 A session upload is a zip with `meta.json`, `telemetry.csv`, `events.csv`,
 `summary.json` (and optional `imu.csv`, `gps.csv` and `signals.csv`) either at the zip root or inside one
@@ -194,7 +254,9 @@ Verdict: `fail` if any check fails, else `incomplete` if any is unknown, else `p
 | Variable | Default | Meaning |
 |---|---|---|
 | `VEHICLE_DATA_DIR` | `./data` | Root of all stored session data and the SQLite index. |
-| `VEHICLE_API_TOKEN` | *(none)* | Bearer token for every endpoint except `/health`. Protected endpoints return `503` if unset. |
+| `VEHICLE_API_TOKEN` | *(none)* | Operator bearer token for every endpoint except `/health`. Protected endpoints return `503` if neither this nor `VEHICLE_DEVICE_TOKENS_FILE` is set. |
+| `VEHICLE_DEVICE_TOKENS_FILE` | *(none)* | Path of a file of `device_id = token` lines, one token per device (D-077). Read at startup; malformed file = startup error. |
+| `VEHICLE_PUBLIC_HOST` | *(none)* | Compose `remote` profile only: public hostname Caddy serves with TLS. Not read by the server. |
 | `VEHICLE_MAX_UPLOAD_MB` | `100` | Maximum accepted `POST /sessions` upload size. |
 | `VEHICLE_CORS_ORIGINS` | *(empty)* | Comma-separated browser origins allowed to call the API (e.g. `http://localhost:5173` for vehicle-analyzer). Empty: no CORS middleware. Methods GET/POST, headers Authorization + Content-Type, no credentials. |
 | `VEHICLE_LIVE_SOURCE` | `none` | Producer of `/ws/live`: `none` (heartbeats only) or `mock` (synthetic frames built from defs by `mock_stream.py`; the heartbeat says `"source": "mock"`). The real source (rt-core via the Raspi, D-077) is not built yet. |
@@ -492,7 +554,7 @@ vehicle-rt-core host tests:
 uv run vehicle-server golden --out <vehicle-rt-core>/tests/host/vectors   # also python -m vehicle_server.derived.golden
 ```
 
-- Defs version: the headers record the defs version they were generated from (v0.26.0 now).
+- Defs version: the headers record the defs version they were generated from (v0.29.0 now).
   The expected outputs use that version's derived `stale_after_ms` (the age limit of a
   derived input; a DID input uses the DID's own limit, D-070), which changed in v0.14.0, so rt-core's derived-module test needs a
   defs pin with the same derived table (v0.14.0 or later); against v0.13.0 the torque and

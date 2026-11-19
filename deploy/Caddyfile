@@ -1,0 +1,14 @@
+# TLS reverse proxy for the remote profile (D-077). The API itself speaks plain HTTP and
+# bearer auth only; Caddy terminates TLS and also carries the /ws/live WebSocket.
+#
+# VEHICLE_PUBLIC_HOST is a public DNS name that points at this host (ports 80/443 open):
+# Caddy then obtains and renews a Let's Encrypt certificate automatically.
+# For a lab host without a public name, use Caddy's internal CA instead:
+#   {$VEHICLE_PUBLIC_HOST} {
+#       tls internal
+#       ...
+#   }
+{$VEHICLE_PUBLIC_HOST} {
+	encode zstd gzip
+	reverse_proxy vehicle-server:8000
+}
