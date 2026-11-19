@@ -146,8 +146,8 @@ class MockCanStreamer:
             hb = self._messages["HeartbeatRtCore"]
             hb_data = encode(
                 hb,
-                {"ERROR_COUNT": 0, "UPTIME": int(t_sec)},
-                {"NODE_MODE": "NORMAL"},
+                {"RT_CORE_ERROR_COUNT": 0, "RT_CORE_UPTIME": int(t_sec)},
+                {"RT_CORE_NODE_MODE": "NORMAL"},
                 self._tx["HeartbeatRtCore"],
             )
             frames.append(
