@@ -18,6 +18,7 @@ heading of motion and fix type are ever read, never a position (D-060, invariant
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,7 +26,13 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from vehicle_server import signals
-from vehicle_server.decode import GPS_RAW_COLUMNS, GPS_SCALED_COLUMNS, csv_column_for_field
+from vehicle_server.decode import (
+    GPS_RAW_COLUMNS,
+    GPS_SCALED_COLUMNS,
+    VSIG_STALE,
+    VSIG_VALID,
+    csv_column_for_field,
+)
 from vehicle_server.defs import vehicle_catalog, vehicle_cl250, vehicle_constants, vehicle_derived
 
 # Standard gravity (ISO 80000-3): the IMU parquet stores acceleration in g, the derived
@@ -144,6 +151,71 @@ def _to_series(times: list[int | None], values: list[float | None]) -> Series:
     return Series(list(pairs), list(pairs.values()))
 
 
+_POSITIVE_STATES = frozenset((VSIG_VALID, VSIG_STALE))
+
+
+@dataclass(frozen=True)
+class DidRecords:
+    """The vehicle-signal records of one DID, by block time (ascending, unique)."""
+
+    times: list[int]
+    states: list[int]  # decode.VSIG_* wire values
+    ages: list[int]  # age_ms the node reported with the record
+    raws: list[int]  # the data bytes, or the NRC for a negativeResponse record
+    first_positive: int | None  # block time of the first valid/stale record
+
+
+@dataclass(frozen=True)
+class DidView:
+    """A DID as the stored session shows it at one instant."""
+
+    state: int  # decode.VSIG_* wire value
+    age_ms: int  # age of the DID's last positive answer at that instant (valid/stale only)
+    raw: int  # the data bytes, or the NRC of a negativeResponse record
+    answered_before: bool  # a valid/stale record exists at or before that instant
+
+
+class TesterTable:
+    """Per-DID record states of a session (the "tester table" view; D-104).
+
+    Unlike a value series this keeps the records whose DID was NOT valid (stale, NRC,
+    skipped, never received), because data_quality_mask reports exactly those. Pure: built
+    from (device_time_ms, did, state, age_ms, raw) tuples, no file access."""
+
+    def __init__(self, records: dict[int, DidRecords]):
+        self._records = records
+
+    @classmethod
+    def from_rows(cls, rows: list[tuple[int, int, int, int, int]]) -> TesterTable:
+        """rows = (device_time_ms, did, state, age_ms, raw); the last of equal times wins."""
+        grouped: dict[int, dict[int, tuple[int, int, int]]] = {}
+        for t, did, state, age, raw in rows:
+            grouped.setdefault(did, {})[t] = (state, age, raw)
+        records = {}
+        for did, by_time in grouped.items():
+            times = sorted(by_time)
+            positive = [t for t in times if by_time[t][0] in _POSITIVE_STATES]
+            records[did] = DidRecords(
+                times,
+                [by_time[t][0] for t in times],
+                [by_time[t][1] for t in times],
+                [by_time[t][2] for t in times],
+                positive[0] if positive else None,
+            )
+        return cls(records)
+
+    def at(self, did: int, t: int) -> DidView | None:
+        """The newest record of `did` at or before t, aged to t; None when there is none."""
+        rec = self._records.get(did)
+        if rec is None:
+            return None
+        i = bisect_right(rec.times, t) - 1
+        if i < 0:
+            return None
+        answered = rec.first_positive is not None and rec.first_positive <= rec.times[i]
+        return DidView(rec.states[i], rec.ages[i] + (t - rec.times[i]), rec.raws[i], answered)
+
+
 class SessionInputs:
     """Lazy reader of the parquet files of one session (<session_dir>/parquet/)."""
 
@@ -170,6 +242,28 @@ class SessionInputs:
                 raise ValueError(f"not a series input: {input_name!r}")
             self._cache[input_name] = series if series is not None and len(series) else None
         return self._cache[input_name]
+
+    def tester_table(self) -> TesterTable | None:
+        """The per-DID record states from signals.parquet; None for a session without them
+        (the telemetry fallback carries only five valid-flagged DIDs, not enough to judge)."""
+        table = self._table("signals")
+        if table is None or not table.num_rows:
+            return None
+        rows = [
+            (t, did, state, age, raw)
+            for t, did, state, age, raw in zip(
+                table["device_time_ms"].to_pylist(),
+                table["did"].to_pylist(),
+                table["state"].to_pylist(),
+                table["age_ms"].to_pylist(),
+                table["raw"].to_pylist(),
+                strict=True,
+            )
+            if None not in (t, did, state, age, raw)
+        ]
+        # Same uint32 wraparound handling as the value series (file order, then re-keyed).
+        device = _unwrap([r[0] for r in rows])
+        return TesterTable.from_rows([(t, *r[1:]) for t, r in zip(device, rows, strict=True)])
 
     def _did_series(self, name: str) -> Series | None:
         if name not in vehicle_catalog.SIGNALS:

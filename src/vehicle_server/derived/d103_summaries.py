@@ -12,7 +12,7 @@ import math
 from bisect import bisect_right
 from statistics import median
 
-from vehicle_server.defs import vehicle_derived
+from vehicle_server.defs import vehicle_cl250, vehicle_derived
 from vehicle_server.derived.context import FLAG_INVALID_INPUT, Feed, InputInvalid
 from vehicle_server.derived.formulas import Outcome
 from vehicle_server.derived.summary import PerGear, SummaryEnv, _summary
@@ -20,6 +20,7 @@ from vehicle_server.gps_fix import usable_fix_values
 
 FLAG_NO_DATA = "no_data"
 FLAG_NO_STEP = "no_step"
+FLAG_POLL_TOO_SLOW = "poll_too_slow"
 FLAG_STARTS_WARM = "starts_warm"
 FLAG_NEVER_WARM = "never_warm"
 FLAG_NO_STEADY_SAMPLES = "no_steady_samples"
@@ -32,6 +33,7 @@ _GEAR = "derived.gear_estimate"
 _RATIO = "derived.gearbox_ratio_measured"
 _THROTTLE = "did.THROTTLE_POS"
 _TORQUE_PCT = "did.ACTUAL_TORQUE_PCT"
+_POLL_PERIOD_INDEX = 8  # vehicle_cl250.DIDS[name][8]: the DID's poll period, ms
 _SPEED = "did.VEHICLE_SPEED"
 _GPS_SPEED = "sensor.gps_ground_speed"
 _GPS_ACCURACY = "sensor.gps_speed_accuracy"
@@ -262,6 +264,15 @@ def ride_fan_on_temperature(env: SummaryEnv) -> Outcome:
 # --- engine stress ------------------------------------------------------------------------------
 
 
+def lag_resolvable(search_max_ms: float, min_samples: float) -> bool:
+    """D-106 item 3: both lag DIDs are polled at least every search_max_ms / min_samples."""
+    slowest_poll = max(
+        vehicle_cl250.DIDS[name.removeprefix("did.")][_POLL_PERIOD_INDEX]
+        for name in (_THROTTLE, _TORQUE_PCT)
+    )
+    return slowest_poll <= search_max_ms / min_samples
+
+
 @_summary("throttle_torque_lag")
 def throttle_torque_lag(env: SummaryEnv) -> Outcome:
     """Median lag (ms) over the throttle steps of the ride.
@@ -276,6 +287,11 @@ def throttle_torque_lag(env: SummaryEnv) -> Outcome:
     the median of the lags (the mean of the two middle ones for an even count). No step:
     invalid, flag no_step.
 
+    Resolvable only (D-106 item 3): when the poll period of THROTTLE_POS or ACTUAL_TORQUE_PCT
+    is longer than throttle_torque_lag_search_max_ms / throttle_torque_lag_min_samples, fewer
+    samples than that fall in the search range: invalid, flag poll_too_slow (always so on the
+    CL250, whose ACTUAL_TORQUE_PCT is polled every 2000 ms).
+
     The tau grid uses the signal's defs resolution (10 ms), not the torque DID's poll period:
     the poll period (2 s on the CL250) is longer than the whole search range, so a grid at that
     period would only ever test tau = 0. With a held torque value the lag is therefore only as
@@ -286,6 +302,8 @@ def throttle_torque_lag(env: SummaryEnv) -> Outcome:
     search = env.const("const.throttle_torque_lag_search_max_ms")
     resolution = vehicle_derived.SIGNALS["throttle_torque_lag"]["resolution"]
     throttle, torque = env.feed(_THROTTLE), env.feed(_TORQUE_PCT)
+    if not lag_resolvable(search, env.const("const.throttle_torque_lag_min_samples")):
+        raise InputInvalid(FLAG_POLL_TOO_SLOW)
     points = [(t, v) for t, v in zip(throttle.times, throttle.values, strict=True) if v is not None]
 
     steps: list[int] = []

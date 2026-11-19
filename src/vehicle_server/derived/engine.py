@@ -33,7 +33,7 @@ from vehicle_server.derived.context import (
 )
 from vehicle_server.derived.d103_common import NOT_IMPLEMENTED_REASONS_A
 from vehicle_server.derived.formulas import FORMULAS, Formula
-from vehicle_server.derived.inputs import Series
+from vehicle_server.derived.inputs import Series, TesterTable
 
 COMPUTED = "computed"
 NOT_IMPLEMENTED = "not_implemented"
@@ -46,6 +46,9 @@ FLAG_MATH_ERROR = "math_error"
 
 class InputSource(Protocol):
     def series(self, input_name: str) -> Series | None: ...
+
+    # Optional (looked up with getattr): the per-DID record states for data_quality_mask.
+    # def tester_table(self) -> TesterTable | None
 
 
 @dataclass
@@ -159,12 +162,18 @@ def _evaluate_one(
         else:  # D-070 item 2 / D-087: a DID input (event or not) is judged by its own limit
             stale = did_limits[key]
         feeds[inp] = Feed(series.times, list(series.values), stale)
+    tester: TesterTable | None = None
+    if formula.needs_tester:
+        provider = getattr(inputs, "tester_table", None)
+        tester = provider() if callable(provider) else None
+        if tester is None:
+            missing.append("tester_table")
     if missing:
         return None, {"status": MISSING_INPUTS, "missing": missing}
     if not feeds:
         return None, {"status": MISSING_INPUTS, "missing": [], "reason": "no series inputs"}
 
-    env = Env(list(spec["inputs"]), feeds, spec.get("window_ms"))
+    env = Env(list(spec["inputs"]), feeds, spec.get("window_ms"), tester)
     is_event = formula.kind == "event"
     if is_event:  # no grid: one row per event, at the event time
         events = formula.fn(env)

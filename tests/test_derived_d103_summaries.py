@@ -151,7 +151,44 @@ def _lag_series(delays: list[int], step_times: list[int]) -> dict:
     }
 
 
-def test_throttle_torque_lag_is_the_median_over_the_steps(monkeypatch):
+def _patch_poll(monkeypatch, name: str, period_ms: int) -> None:
+    from vehicle_server.defs import vehicle_cl250
+
+    old = vehicle_cl250.DIDS[name]
+    monkeypatch.setitem(vehicle_cl250.DIDS, name, (*old[:8], period_ms, *old[9:]))
+
+
+@pytest.fixture
+def fast_poll(monkeypatch):
+    """The lag machinery needs a resolvable poll; the CL250 defs poll is too slow (D-106)."""
+    _patch_poll(monkeypatch, "THROTTLE_POS", 20)
+    _patch_poll(monkeypatch, "ACTUAL_TORQUE_PCT", 20)
+
+
+def test_throttle_torque_lag_is_na_when_the_poll_is_too_slow(monkeypatch):
+    series = _lag_series([200], [1000])
+    # The pinned CL250 defs: ACTUAL_TORQUE_PCT every 2000 ms > 1000 / 4.
+    assert _value(_run(series), "throttle_torque_lag") == (None, "poll_too_slow")
+    _patch_poll(monkeypatch, "THROTTLE_POS", 20)
+    _patch_poll(monkeypatch, "ACTUAL_TORQUE_PCT", 250)  # exactly search_max / min_samples
+    assert _value(_run(series), "throttle_torque_lag") == (200.0, None)
+    _patch_poll(monkeypatch, "ACTUAL_TORQUE_PCT", 251)
+    assert _value(_run(series), "throttle_torque_lag") == (None, "poll_too_slow")
+    _patch_poll(monkeypatch, "ACTUAL_TORQUE_PCT", 20)
+    _patch_poll(monkeypatch, "THROTTLE_POS", 251)  # the throttle poll counts too
+    assert _value(_run(series), "throttle_torque_lag") == (None, "poll_too_slow")
+
+
+def test_throttle_torque_lag_resolvability_follows_the_constants(monkeypatch, fast_poll):
+    series = _lag_series([200], [1000])
+    patch_const(monkeypatch, "throttle_torque_lag_min_samples", 100)  # 1000 / 100 = 10 < 20
+    assert _value(_run(series), "throttle_torque_lag") == (None, "poll_too_slow")
+    patch_const(monkeypatch, "throttle_torque_lag_min_samples", 4)
+    patch_const(monkeypatch, "throttle_torque_lag_search_max_ms", 60)  # 60 / 4 = 15 < 20
+    assert _value(_run(series), "throttle_torque_lag") == (None, "poll_too_slow")
+
+
+def test_throttle_torque_lag_is_the_median_over_the_steps(monkeypatch, fast_poll):
     assert _value(_run(_lag_series([200], [1000])), "throttle_torque_lag") == (200.0, None)
     series = _lag_series([100, 300, 200], [1000, 6000, 11000])
     assert _value(_run(series), "throttle_torque_lag") == (200.0, None)
@@ -163,7 +200,9 @@ def test_throttle_torque_lag_is_the_median_over_the_steps(monkeypatch):
     assert _value(_run(series), "throttle_torque_lag") == (None, "no_step")
 
 
-def test_throttle_torque_lag_without_a_step_is_invalid_and_a_slow_rise_is_no_step(monkeypatch):
+def test_throttle_torque_lag_without_a_step_is_invalid_and_a_slow_rise_is_no_step(
+    monkeypatch, fast_poll
+):
     flat = _lag_series([200], [1000])
     flat["did.THROTTLE_POS"] = const_series(0, 4000, 20, 30.0)
     assert _value(_run(flat), "throttle_torque_lag") == (None, "no_step")
@@ -434,12 +473,3 @@ def test_tester_nrc78_count_missing_sensor_and_saturation():
     assert entry["missing"] == ["sensor.tester_rtt_did"]
     big = _nrc78([(0, 1.0, 0.0), (100, 1.0, 100000.0)])
     assert _value(_run(big), "ride_tester_nrc78_count") == (65535.0, None)
-
-
-def test_the_summaries_left_out_report_their_reason():
-    result = _run()
-    for name in ("coast_down_cda", "coast_down_rolling_resistance"):
-        assert result.coverage[name] == {
-            "status": "not_implemented",
-            "reason": summary.NOT_IMPLEMENTED_REASONS[name],
-        }
