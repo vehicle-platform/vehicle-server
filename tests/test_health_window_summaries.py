@@ -7,7 +7,7 @@ import math
 import pytest
 
 from vehicle_server.defs import vehicle_derived
-from vehicle_server.derived import engine, summary
+from vehicle_server.derived import engine, health_windows, summary
 from vehicle_server.derived.health_window_summaries import FLAG_NO_WINDOW
 from vehicle_server.derived.health_windows import WindowInstance
 
@@ -149,7 +149,7 @@ def test_every_ready_window_signal_is_computed_or_has_a_specific_reason():
     computed = {
         name for name, spec in SPECS.items() if spec.get("window") and name in summary.SUMMARIES
     }
-    assert len(computed) == 17
+    assert len(computed) == 19
     for name in computed:
         assert name not in summary.NOT_IMPLEMENTED_REASONS
 
@@ -164,7 +164,103 @@ def test_every_ready_window_signal_is_computed_or_has_a_specific_reason():
             assert summary.NOT_IMPLEMENTED_REASONS[name].startswith("definition:"), name
             not_computed.add(name)
 
-    assert not_computed == {
-        "window_cruise_final_drive_residual",
-        "window_cruise_ve_residual",
-    }
+    assert not_computed == set()
+
+
+# --- W4 cruise residuals (D-106) --------------------------------------------------------------
+
+SECONDARY = 2.642
+GEAR_RATIO = {1: 3.416, 2: 2.25, 3: 1.65, 4: 1.35, 5: 1.166, 6: 1.038}
+CRUISE = WindowInstance(10_000, 20_000, "condition", True)
+
+
+def _output(name: str, times: list[int], values: list[float | None]) -> engine.SignalOutput:
+    return engine.SignalOutput(name, SPECS[name]["unit"], times, values, [None] * len(times))
+
+
+def _cruise(monkeypatch, outputs, instance: WindowInstance | None = CRUISE):
+    result = health_windows.WindowResult((instance,), instance, 1) if instance else None
+    monkeypatch.setattr(
+        summary,
+        "_window_results",
+        lambda keys, *_: {k: result or health_windows.WindowResult.empty() for k in keys},
+    )
+    return _run({}, outputs)
+
+
+def _fd_outputs(times, gears, ratios):
+    return [
+        _output("gear_estimate", times, gears),
+        _output("gearbox_ratio_measured", times, ratios),
+    ]
+
+
+def test_cruise_final_drive_residual_is_the_median_of_the_in_window_estimates(monkeypatch):
+    times = [5_000, 11_000, 12_000, 13_000, 14_000, 20_000, 25_000]
+    gears = [3.0, 3.0, 4.0, 3.0, 4.0, 3.0, 3.0]
+    # Each in-window sample measures the final drive as secondary + offset (offset x factor).
+    offsets = {11_000: 0.02, 12_000: 0.10, 13_000: 0.04, 14_000: 0.06, 20_000: 9.0}
+    ratios = [
+        GEAR_RATIO[int(g)] * (SECONDARY + offsets.get(t, 0.3)) / SECONDARY
+        for t, g in zip(times, gears, strict=True)
+    ]
+    result = _cruise(monkeypatch, _fd_outputs(times, gears, ratios))
+    # 20_000 is the instance close by condition: excluded; 5_000 and 25_000 are outside.
+    assert _value(result, "window_cruise_final_drive_residual")[0] == pytest.approx(0.05)
+    assert _value(result, "window_cruise_final_drive_residual")[1] is None
+
+
+def test_cruise_final_drive_residual_skips_invalid_samples_and_no_gear(monkeypatch):
+    times = [11_000, 12_000, 13_000, 14_000]
+    gears = [0.0, 3.0, 3.0, None]  # no_gear, valid, valid, invalid gear
+    ratios = [1.0, GEAR_RATIO[3] * 1.01, None, 1.0]
+    result = _cruise(monkeypatch, _fd_outputs(times, gears, ratios))
+    assert _value(result, "window_cruise_final_drive_residual")[0] == pytest.approx(
+        SECONDARY * 0.01
+    )
+
+
+def test_cruise_final_drive_residual_without_samples_or_window(monkeypatch):
+    times = [11_000, 12_000]
+    none_valid = _fd_outputs(times, [0.0, 0.0], [1.0, 1.0])
+    result = _cruise(monkeypatch, none_valid)
+    assert _value(result, "window_cruise_final_drive_residual") == (None, "no_data")
+    stale_gear = _fd_outputs([5_000, 12_000], [3.0, 3.0], [1.0, 1.0])
+    stale_gear[0].times[:] = [1_000, 2_000]  # latest gear row is older than its stale limit
+    result = _cruise(monkeypatch, stale_gear)
+    assert _value(result, "window_cruise_final_drive_residual") == (None, "no_data")
+    result = _cruise(monkeypatch, none_valid, instance=None)
+    assert _value(result, "window_cruise_final_drive_residual") == (None, FLAG_NO_WINDOW)
+
+
+def test_cruise_final_drive_residual_close_by_max_duration_keeps_the_boundary(monkeypatch):
+    instance = WindowInstance(10_000, 20_000, "max_duration", True)
+    times = [10_000, 20_000]
+    ratios = [GEAR_RATIO[3] * 1.01, GEAR_RATIO[3] * 1.03]
+    result = _cruise(monkeypatch, _fd_outputs(times, [3.0, 3.0], ratios), instance)
+    assert _value(result, "window_cruise_final_drive_residual")[0] == pytest.approx(
+        SECONDARY * 0.02
+    )
+
+
+def test_cruise_ve_residual_is_the_in_window_mean_minus_the_reference(monkeypatch):
+    times = [5_000, 11_000, 12_000, 13_000, 20_000]
+    values = [10.0, 80.0, None, 90.0, 99.0]
+    outputs = [_output("volumetric_efficiency", times, values)]
+    result = _cruise(monkeypatch, outputs)
+    assert _value(result, "window_cruise_ve_residual")[0] == pytest.approx(0.0)  # 85 - 85
+    patch_const(monkeypatch, "intake_flow_residual_ve_reference_pct", 80.0)
+    result = _cruise(monkeypatch, outputs)
+    assert _value(result, "window_cruise_ve_residual")[0] == pytest.approx(5.0)
+
+
+def test_cruise_ve_residual_without_samples_or_window(monkeypatch):
+    outputs = [_output("volumetric_efficiency", [5_000, 12_000], [90.0, None])]
+    assert _value(_cruise(monkeypatch, outputs), "window_cruise_ve_residual") == (
+        None,
+        "no_data",
+    )
+    assert _value(_cruise(monkeypatch, outputs, instance=None), "window_cruise_ve_residual") == (
+        None,
+        FLAG_NO_WINDOW,
+    )

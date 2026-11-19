@@ -122,20 +122,6 @@ NOT_IMPLEMENTED_REASONS: dict[str, str] = {
     "coast_down_rolling_resistance": _COAST_DOWN_REASON,
 }
 
-# D-079 health-window signals (defs v0.16.0): the ready ones are computed in
-# health_window_summaries.py; these two need a defs addition first.
-NOT_IMPLEMENTED_REASONS.update(
-    {
-        "window_cruise_final_drive_residual": (
-            "definition: declared inputs have no const.gear_ratio_<n>, so the measured final "
-            "drive cannot be separated from the gearbox ratio (compare ride_final_drive_ratio)"
-        ),
-        "window_cruise_ve_residual": (
-            "definition: defs has no expected-VE model at that gear and speed"
-        ),
-    }
-)
-
 # D-069 item 3: the engine_start / engine_stop windows open on a transition of this DID.
 _ENGINE_SPEED = "ENGINE_SPEED"
 if _ENGINE_SPEED not in vehicle_cl250.DIDS:
