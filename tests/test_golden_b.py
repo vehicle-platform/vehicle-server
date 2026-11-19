@@ -71,7 +71,7 @@ def test_every_selected_window_signal_has_a_valid_value(class_b):
     from vehicle_server.defs import vehicle_derived
 
     selected = [n for n in class_b.selected if vehicle_derived.SIGNALS[n].get("window")]
-    assert len(selected) == 17
+    assert len(selected) == 19
     for name in selected:
         assert class_b.valid_rows[name] >= 1, name
     # the dedicated scenario opens every window: each count is at least 1 and every
@@ -121,7 +121,7 @@ def test_window_values_equal_the_summary_path(class_b):
             if row.value is not None:
                 assert got.value == golden.to_float32(row.value), row.signal
             checked += 1
-    assert checked == 17
+    assert checked == 19
 
 
 def test_no_gps_in_class_b_files(class_b):

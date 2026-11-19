@@ -1,0 +1,9 @@
+# One token per device: "device_id = token". Copy to deploy/device-tokens (git-ignored),
+# replace every value, chmod 600. Blank lines and # comments are ignored; the file is read
+# once at server startup, so restart after editing. "operator" is a reserved id.
+# Generate: python -c "import secrets; print(secrets.token_urlsafe(32))"
+phone-1 = REPLACE_WITH_GENERATED_TOKEN
+raspi = REPLACE_WITH_GENERATED_TOKEN
+# A device token reads only the sessions it uploaded (and its own live data). Append the word
+# `reader` to let a host read every device's data (no uploads), e.g. the analyzer:
+analyzer-host = REPLACE_WITH_GENERATED_TOKEN reader
