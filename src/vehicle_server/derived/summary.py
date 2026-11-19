@@ -112,12 +112,9 @@ def _input_not_implemented(name: str) -> str:
     return f"input not implemented: derived.{name}"
 
 
-# Reason of every class-B signal that has no summary yet (the README lists them too).
-NOT_IMPLEMENTED_REASONS: dict[str, str] = {
-    "ride_tester_nrc78_count": (
-        "definition: the rule sums per rttDid, which is not a declared (sensor) input"
-    ),
-}
+# Reason of every class-B signal that has no summary yet (the README lists them too); empty
+# since D-105 and E-30 (1) implemented the last ones.
+NOT_IMPLEMENTED_REASONS: dict[str, str] = {}
 
 # D-069 item 3: the engine_start / engine_stop windows open on a transition of this DID.
 _ENGINE_SPEED = "ENGINE_SPEED"

@@ -42,6 +42,8 @@ _LEAN = "sensor.lean_angle"
 _TX_ERRORS = "sensor.can_tx_error_count"
 _RX_ERRORS = "sensor.can_rx_error_count"
 _UNANSWERED = "sensor.unanswered_did_count"
+_NRC78 = "sensor.tester_nrc78_count"
+_RTT_DID = "sensor.tester_rtt_did"
 
 # Unit conversion: GNSS speed is in m/s, the ECU speed in km/h.
 _MPS_TO_KMH = 3.6
@@ -580,3 +582,28 @@ def ride_unanswered_did_count(env: SummaryEnv) -> Outcome:
     samples = env.samples(_UNANSWERED)
     total = sum(b - a for a, b in zip(samples, samples[1:], strict=False) if b >= a)
     return min(total, vehicle_derived.SIGNALS["ride_unanswered_did_count"]["range"][1]), None
+
+
+@_summary("ride_tester_nrc78_count")
+def ride_tester_nrc78_count(env: SummaryEnv) -> Outcome:
+    """NRC 0x78 answers in the ride: the counter is a since-boot count per rotating
+    tester_rtt_did (the DID of the same packet), so per DID the last minus first value is
+    summed; a decrease of a DID's counter is a reboot and restarts that DID's segment (the
+    previous segment's delta is kept). A sample with tester_rtt_did 0 has no record and is
+    skipped, as is one that has only one of the two values. Saturates at the defs range
+    maximum."""
+    counts = env.feed(_NRC78)
+    dids = dict(zip(env.feed(_RTT_DID).times, env.feed(_RTT_DID).values, strict=True))
+    total = 0.0
+    segment: dict[float, tuple[float, float]] = {}  # did -> (first, last) of the open segment
+    for t, count in zip(counts.times, counts.values, strict=True):
+        did = dids.get(t)
+        if did is None or count is None or did == 0:
+            continue
+        first, last = segment.get(did, (count, count))
+        if count < last:  # reboot: keep the closed segment, restart from this sample
+            total += last - first
+            first = count
+        segment[did] = (first, count)
+    total += sum(last - first for first, last in segment.values())
+    return min(total, vehicle_derived.SIGNALS["ride_tester_nrc78_count"]["range"][1]), None

@@ -125,9 +125,7 @@ def test_not_implemented_reasons_cover_every_ready_class_b_signal_without_a_summ
 
 def test_exact_reasons():
     reasons = NOT_IMPLEMENTED_REASONS
-    assert set(reasons) - {n for n in reasons if n.startswith("window_")} == {
-        "ride_tester_nrc78_count",
-    }
+    assert set(reasons) - {n for n in reasons if n.startswith("window_")} == set()
     assert all(reason.startswith("definition:") for reason in reasons.values())
 
 

@@ -61,6 +61,7 @@ GPS_ALLOWED_FIELDS = frozenset({"groundSpeed", "speedAccuracy", "headingOfMotion
 _TELEMETRY_SENSOR_COLUMNS = (
     "unanswered_did_count",
     "step_gap_max_ms",
+    "rtt_did",
     "rtt_max_ms",
     "rtt_nrc78_count",
     "can_tx_error_count",

@@ -469,7 +469,7 @@ D-087; sensors: `SENSORS` `stale_after_ms`), so a gap adds nothing. A value outs
 - D-103 summaries (`d103_summaries.py`): `ride_warmup_time`, `ride_thermal_cycle_count`,
   `throttle_torque_lag`, `speedometer_error`, `effective_tyre_radius`,
   `ride_aggressiveness_score`, `ride_cornering_aggressiveness`, `ride_can_error_count`,
-  `ride_unanswered_did_count` and the usage of the new class-A signals (`ride_heat_soak_max`,
+  `ride_unanswered_did_count`, `ride_tester_nrc78_count` (per `tester_rtt_did`: last minus first of each DID's counter, a decrease restarts that DID, DID 0 skipped) and the usage of the new class-A signals (`ride_heat_soak_max`,
   `ride_cranking_dip`, `ride_rest_voltage`, `ride_cold_abuse_time`, `ride_over_rev_time`,
   `ride_lugging_time`, `ride_idle_rpm_std`, `ride_idle_rpm_drift`, `ride_shift_count`,
   `ride_launch_count`), plus (v0.24.0) `ride_fan_on_temperature` and `ride_final_drive_ratio`
@@ -480,11 +480,10 @@ D-087; sensors: `SENSORS` `stale_after_ms`), so a gap adds nothing. A value outs
   least-squares fit per ride over the coast ticks of the `vehicle_accel` grid with a per-ride IMU
   offset (rule in the defs descriptions; every threshold and mass from the constants). Not in
   golden B (sensor input, no rt-core path yet).
-- `not_implemented` with a `reason`: `ride_tester_nrc78_count` (needs a per-rttDid sensor).
-  `throttle_torque_lag` is invalid with flag `poll_too_slow` while a poll period of
+- `throttle_torque_lag` is invalid with flag `poll_too_slow` while a poll period of
   THROTTLE_POS or ACTUAL_TORQUE_PCT exceeds `search_max_ms / min_samples` (D-106; always on the
-  CL250). `ready_phase0: false` / `pending_inputs`
-  signals are `not_ready`; absent inputs are `missing_inputs` (with the list).
+  CL250).
+- `ready_phase0: false` / `pending_inputs` signals are `not_ready`; absent inputs are `missing_inputs` (with the list).
 
 #### D-079 health windows (provisional)
 

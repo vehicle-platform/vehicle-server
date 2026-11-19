@@ -263,10 +263,8 @@ def test_ingest_writes_the_ride_summary_parquet_and_report_block(
     assert "value" not in binned and "values" not in binned
     thermal = block["records"]["RIDE_THERMAL"]["signals"]
     health = block["records"]["RIDE_ECU_HEALTH"]["signals"]
-    assert health["ride_tester_nrc78_count"] == {
-        "status": "not_implemented",
-        "reason": NOT_IMPLEMENTED_REASONS["ride_tester_nrc78_count"],
-    }
+    assert "ride_tester_nrc78_count" not in NOT_IMPLEMENTED_REASONS
+    assert health["ride_tester_nrc78_count"]["status"] in {"computed", "missing_inputs"}
     assert thermal["ride_warmup_time"] == {
         "status": "computed",
         "value": None,

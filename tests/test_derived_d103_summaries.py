@@ -430,10 +430,46 @@ def test_unanswered_did_count_restarts_its_baseline_after_a_reboot_and_saturates
     assert _value(_run(big), "ride_unanswered_did_count") == (255.0, None)
 
 
-def test_the_summaries_left_out_report_their_reason():
-    result = _run()
-    for name in ("ride_tester_nrc78_count",):
-        assert result.coverage[name] == {
-            "status": "not_implemented",
-            "reason": summary.NOT_IMPLEMENTED_REASONS[name],
-        }
+def _nrc78(rows: list[tuple[int, float, float]]) -> dict:
+    times = [t for t, _, _ in rows]
+    return {
+        "sensor.tester_rtt_did": (times, [d for _, d, _ in rows]),
+        "sensor.tester_nrc78_count": (times, [c for _, _, c in rows]),
+    }
+
+
+def test_tester_nrc78_count_sums_the_per_did_deltas_of_the_rotation():
+    rows = [
+        (0, 0xF40C, 1.0),
+        (100, 0xF40D, 10.0),
+        (200, 0xF40C, 3.0),
+        (300, 0xF40D, 14.0),
+        (400, 0xF40C, 4.0),
+    ]
+    assert _value(_run(_nrc78(rows)), "ride_tester_nrc78_count") == (7.0, None)  # 3 + 4
+
+
+def test_tester_nrc78_count_restarts_a_did_after_a_reboot_and_skips_did_zero():
+    rows = [
+        (0, 1.0, 5.0),
+        (100, 0.0, 99.0),  # no record: skipped
+        (200, 1.0, 9.0),
+        (300, 1.0, 2.0),  # reboot: 4 kept, restart at 2
+        (400, 2.0, 7.0),
+        (500, 1.0, 6.0),  # (6 - 2) + 4
+        (600, 0.0, 0.0),
+    ]
+    assert _value(_run(_nrc78(rows)), "ride_tester_nrc78_count") == (8.0, None)
+    assert _value(_run(_nrc78([(0, 0.0, 3.0), (100, 0.0, 9.0)])), "ride_tester_nrc78_count") == (
+        0.0,
+        None,
+    )
+
+
+def test_tester_nrc78_count_missing_sensor_and_saturation():
+    only_counts = {"sensor.tester_nrc78_count": ([0, 100], [0.0, 1.0])}
+    entry = _run(only_counts).coverage["ride_tester_nrc78_count"]
+    assert entry["status"] == "missing_inputs"
+    assert entry["missing"] == ["sensor.tester_rtt_did"]
+    big = _nrc78([(0, 1.0, 0.0), (100, 1.0, 100000.0)])
+    assert _value(_run(big), "ride_tester_nrc78_count") == (65535.0, None)
