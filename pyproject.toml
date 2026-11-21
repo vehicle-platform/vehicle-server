@@ -32,6 +32,8 @@ dev = [
     "httpx>=0.27",
     "ruff>=0.6",
     "asammdf>=8.8.28",  # same pin as the mdf4 extra, so tests cover the export
+    "mypy>=2.4.1",
+    "pytest-cov>=7.1.0",
 ]
 
 [tool.ruff]
@@ -40,7 +42,71 @@ target-version = "py311"
 extend-exclude = ["external"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "I", "UP", "B", "C90", "PLR0912", "PLR0913", "PLR0915"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.pylint]
+max-branches = 15
+max-statements = 60
+max-args = 10
+
+# TODO(PY-4): split these functions, then drop the ignores (ratchet, do not add entries).
+[tool.ruff.lint.per-file-ignores]
+"src/vehicle_server/api.py" = ["C901", "PLR0915"]
+"src/vehicle_server/derived/engine.py" = ["C901", "PLR0912", "PLR0915"]
+"src/vehicle_server/derived/health_windows.py" = ["C901", "PLR0912", "PLR0915"]
+"src/vehicle_server/report.py" = ["C901", "PLR0912", "PLR0915"]
+"tests/make_fixtures.py" = ["PLR0913"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src"]
+
+# Baseline (PY-1): modules with pre-existing strict errors; new modules are strict.
+# TODO(PY-1): shrink to zero, do not add entries.
+[[tool.mypy.overrides]]
+module = [
+    "vehicle_server.api",
+    "vehicle_server.ble_schema",
+    "vehicle_server.bringup",
+    "vehicle_server.can_codec",
+    "vehicle_server.decode",
+    "vehicle_server.defs",
+    "vehicle_server.derived",
+    "vehicle_server.derived.context",
+    "vehicle_server.derived.d103_summaries",
+    "vehicle_server.derived.formulas",
+    "vehicle_server.derived.golden_records",
+    "vehicle_server.derived.golden",
+    "vehicle_server.derived.health_windows",
+    "vehicle_server.derived.inputs",
+    "vehicle_server.derived.summary",
+    "vehicle_server.faults",
+    "vehicle_server.mdf4",
+    "vehicle_server.mock_stream",
+    "vehicle_server.mqtt_live",
+    "vehicle_server.parquet",
+    "vehicle_server.report",
+    "vehicle_server.ride_record",
+    "vehicle_server.ride_summary",
+    "vehicle_server.series",
+    "vehicle_server.signals",
+    "vehicle_server.stream",
+]
+ignore_errors = true
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 0
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]

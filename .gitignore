@@ -22,3 +22,6 @@ deploy/mosquitto/passwd.plain
 deploy/mosquitto/acl
 deploy/mosquitto/certs/*
 !deploy/mosquitto/certs/.gitkeep
+.coverage
+coverage.xml
+.mypy_cache/
