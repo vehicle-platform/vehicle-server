@@ -109,7 +109,7 @@ def _load_object(payload: bytes) -> dict[str, Any]:
         raise PayloadError("payload too large")
     try:
         data = json.loads(payload)
-    except (ValueError, UnicodeDecodeError) as exc:
+    except (ValueError, RecursionError) as exc:  # RecursionError: deeply nested input
         raise PayloadError("payload is not JSON") from exc
     if not isinstance(data, dict):
         raise PayloadError("payload must be a JSON object")
