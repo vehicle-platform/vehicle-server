@@ -1,0 +1,82 @@
+"""PY-3 / T31: Schemathesis against the app's own OpenAPI schema, in-process (ASGI, no network).
+
+Checks: no 5xx, 2xx bodies conform to the schema (status-code conformance is off: the
+routes do not declare their 401/404/413/422 responses in OpenAPI), and an anonymous request is
+never accepted. Authenticated with the operator token; the run is bounded for PR CI
+(`max_examples=25`) and `HYPOTHESIS_PROFILE=deep` raises it for the nightly-size run.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+import schemathesis
+from hypothesis import HealthCheck, settings
+from schemathesis.checks import not_a_server_error
+from schemathesis.specs.openapi.checks import response_schema_conformance
+
+from vehicle_server.api import create_app
+from vehicle_server.config import Settings
+
+from .conftest import zip_fixture
+
+pytestmark = pytest.mark.fuzz
+
+TOKEN = "schemathesis-operator-token"
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+EXAMPLES = 250 if os.environ.get("HYPOTHESIS_PROFILE") == "deep" else 25
+
+
+def _build_app():
+    import tempfile
+
+    root = Path(tempfile.mkdtemp(prefix="vehicle-server-st-"))
+    app = create_app(Settings(data_dir=root / "data", api_token=TOKEN, max_upload_mb=2))
+    # one real session so the per-session routes are reachable, not only their 404 branch
+    from fastapi.testclient import TestClient
+
+    fixtures = Path(__file__).parent / "fixtures"
+    blob = zip_fixture(fixtures / "v4_gps_session", root / "s.zip").read_bytes()
+    resp = TestClient(app).post("/sessions", headers=AUTH, files={"archive": ("s.zip", blob)})
+    assert resp.status_code == 201
+    return app, resp.json()["session_id"]
+
+
+APP, SESSION_ID = _build_app()
+schema = schemathesis.openapi.from_asgi("/openapi.json", APP)
+
+
+def success_body_conforms(ctx, response, case):
+    """2xx bodies must match the schema. Error bodies are not checked: the routes raise
+    `HTTPException(422, detail="<message>")`, a string where FastAPI's generated
+    HTTPValidationError schema declares an array (documentation drift, not a defect)."""
+    if 200 <= response.status_code < 300:
+        response_schema_conformance(ctx, response, case)
+
+
+@schema.parametrize()
+@settings(
+    max_examples=EXAMPLES,
+    deadline=None,
+    suppress_health_check=list(HealthCheck),
+)
+def test_openapi_conformance(case):
+    """Bounded fuzz of every operation: never 5xx, responses match the declared schema."""
+    case.call_and_validate(
+        headers=AUTH,
+        checks=[not_a_server_error, success_body_conforms],
+    )
+
+
+@schema.parametrize()
+@settings(
+    max_examples=max(5, EXAMPLES // 5), deadline=None, suppress_health_check=list(HealthCheck)
+)
+def test_anonymous_requests_are_never_accepted(case):
+    """No Authorization header: every operation but /health must refuse."""
+    if case.path == "/health":
+        return
+    response = case.call()
+    assert response.status_code in (401, 404, 405, 422), (case.method, case.path)

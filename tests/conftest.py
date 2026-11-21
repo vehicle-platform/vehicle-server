@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import os
 import shutil
 import zipfile
 from pathlib import Path
 
 import pytest
+from hypothesis import HealthCheck
+from hypothesis import settings as _hyp_settings
 
 from vehicle_server.config import Settings
 
@@ -41,3 +44,13 @@ def zip_fixture(src_dir: Path, dest_zip: Path, wrap_in_folder: bool = False) -> 
 def copy_fixture(src_dir: Path, dest_dir: Path) -> Path:
     shutil.copytree(src_dir, dest_dir)
     return dest_dir
+
+
+# Hypothesis profiles (T31): bounded for PR CI; HYPOTHESIS_PROFILE=deep for the deep run.
+_hyp_settings.register_profile(
+    "ci", max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow]
+)
+_hyp_settings.register_profile(
+    "deep", max_examples=1000, deadline=None, suppress_health_check=[HealthCheck.too_slow]
+)
+_hyp_settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "ci"))

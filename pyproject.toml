@@ -34,6 +34,8 @@ dev = [
     "asammdf>=8.8.28",  # same pin as the mdf4 extra, so tests cover the export
     "mypy>=2.4.1",
     "pytest-cov>=7.1.0",
+    "hypothesis>=6.120",
+    "schemathesis>=4.1",
 ]
 
 [tool.ruff]
@@ -46,7 +48,10 @@ select = ["E", "F", "I", "UP", "B", "C90", "PLR0912", "PLR0913", "PLR0915"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["position_vectors: the defs position-rule golden vectors (T22)"]
+markers = [
+    "position_vectors: the defs position-rule golden vectors (T22)",
+    "fuzz: Hypothesis / Schemathesis tests (bounded in PR CI; HYPOTHESIS_PROFILE=deep for the deep run)",
+]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 15

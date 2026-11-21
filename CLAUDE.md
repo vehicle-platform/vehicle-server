@@ -34,6 +34,10 @@ The server side (Python, D-010): receives, stores, and serves ride data coming f
 - Signal names/scales come from `vehicle_defs` (the pinned defs submodule), never hand-written. The report records the defs version used to decode. (Planned with the rt-core binary log: pick the decoder by the defs version in the log header.)
 - Location history is stored encrypted at the disk/DB level. Externally exposed endpoints require TLS + authentication.
 
+## Adversarial tests (PY-3, T31)
+
+`tests/test_adversarial_auth.py` derives its matrix from `app.openapi()`, so a new HTTP route is covered for 401/503/revoked-token automatically; a route with per-session or per-device scope also needs a case in its scope section. Upload surface: `tests/test_adversarial_upload.py`; Hypothesis properties: `tests/test_adversarial_properties.py`; Schemathesis: `tests/test_schemathesis.py`. These carry the `fuzz` marker and are bounded in PR CI (`HYPOTHESIS_PROFILE=ci`, 40 examples); `HYPOTHESIS_PROFILE=deep uv run pytest -m fuzz` (or the opt-in `fuzz-deep` workflow) runs the deep version.
+
 ## Dependencies
 
 `external/vehicle-defs` (tagged).

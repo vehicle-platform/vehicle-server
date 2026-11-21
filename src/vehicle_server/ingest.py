@@ -13,6 +13,7 @@ Storage layout under $VEHICLE_DATA_DIR/sessions/<session_id>/:
 
 from __future__ import annotations
 
+import csv
 import datetime
 import hashlib
 import json
@@ -30,8 +31,10 @@ from typing import Any
 
 from vehicle_server import ble_schema, derived, index, parquet, report
 from vehicle_server.config import Settings
+from vehicle_server.decode import ContractError
 
-SESSION_ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{4}$")
+# ASCII digits only and \Z (not $): `$` would accept a trailing newline and `\d` Unicode digits.
+SESSION_ID_RE = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}\Z")
 REQUIRED_FILES = {"meta.json", "telemetry.csv", "events.csv", "summary.json"}
 OPTIONAL_FILES = {"imu.csv", "gps.csv", "signals.csv"}
 ALLOWED_FILES = REQUIRED_FILES | OPTIONAL_FILES
@@ -47,8 +50,8 @@ _COPY_CHUNK = 1024 * 1024
 
 # Free-text meta fields that reach the index, GET /sessions and the LLM through vehicle-mcp
 # (audit A-16) are restricted to a short, plain charset so they cannot carry instructions.
-_VERSION_RE = re.compile(r"^[A-Za-z0-9._+-]{1,64}$")
-_TIMESTAMP_RE = re.compile(r"^[0-9T:.+Z -]{1,40}$")
+_VERSION_RE = re.compile(r"^[A-Za-z0-9._+-]{1,64}\Z")
+_TIMESTAMP_RE = re.compile(r"^[0-9T:.+Z -]{1,40}\Z")
 
 _session_locks: dict[str, threading.Lock] = {}
 _session_locks_guard = threading.Lock()
@@ -99,7 +102,8 @@ def _extract_zip_safely(zip_path: Path, dest: Path, max_unpacked_bytes: int) -> 
 def _extract_members(zip_path: Path, dest: Path, max_unpacked_bytes: int) -> None:
     try:
         zf = zipfile.ZipFile(zip_path)
-    except (zipfile.BadZipFile, OSError) as exc:
+    except (zipfile.BadZipFile, OSError, NotImplementedError, EOFError, ValueError) as exc:
+        # NotImplementedError: a central-directory entry claims an unsupported zip version.
         raise InvalidSessionError(f"not a valid zip archive: {exc}") from exc
     try:
         with zf:
@@ -185,7 +189,9 @@ def _content_hash(base: Path) -> str:
 def _read_json_object(path: Path, name: str) -> dict[str, Any]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (ValueError, OSError) as exc:  # JSONDecodeError and UnicodeDecodeError are ValueErrors
+    except (ValueError, RecursionError, OSError) as exc:
+        # JSONDecodeError and UnicodeDecodeError are ValueErrors; deeply nested input
+        # raises RecursionError.
         raise InvalidSessionError(f"{name} is not valid UTF-8 JSON") from exc
     if not isinstance(data, dict):
         raise InvalidSessionError(f"{name} must be a JSON object")
@@ -285,7 +291,16 @@ def _store_session(
             if src_path.is_file():
                 shutil.copy2(src_path, raw_dir / name)
 
-        report_dict = report.build_report(raw_dir, session_id, meta, summary, schema)
+        try:
+            report_dict = report.build_report(raw_dir, session_id, meta, summary, schema)
+        except ContractError:
+            raise  # a clear contract message; the API maps it to 422
+        except (ValueError, KeyError, IndexError, csv.Error) as exc:
+            # A CSV that cannot be parsed (binary data, ragged rows) is an invalid session,
+            # not a server error; the staging directory is removed below.
+            raise InvalidSessionError(
+                f"a session file could not be parsed ({type(exc).__name__})"
+            ) from exc
         if device_id is not None:
             # Who uploaded it (D-077 item 3): a device id or "operator"; absent for the CLI.
             report_dict["device_id"] = device_id

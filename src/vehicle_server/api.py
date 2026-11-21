@@ -36,6 +36,7 @@ from vehicle_server import (
 )
 from vehicle_server.auth import auth_configured, can_read_all, can_upload, may_access, resolve_token
 from vehicle_server.config import Settings, load_settings
+from vehicle_server.decode import ContractError
 from vehicle_server.defs import defs_version
 from vehicle_server.ingest import (
     SESSION_ID_RE,
@@ -238,7 +239,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     result = await run_in_threadpool(
                         ingest_path, tmp_zip, settings, device_id=request.state.caller
                     )
-                except InvalidSessionError as exc:
+                except (InvalidSessionError, ContractError) as exc:
                     raise HTTPException(status_code=422, detail=str(exc)) from exc
                 except SessionConflictError as exc:
                     raise HTTPException(status_code=409, detail=str(exc)) from exc
