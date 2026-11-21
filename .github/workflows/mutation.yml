@@ -1,0 +1,41 @@
+# Opt-in mutation testing (QUALITY X-1 / T31). Weekly schedule and manual dispatch only:
+# NOT part of `ci-ok`, never blocks a PR. Mutates the security-relevant modules listed in
+# [tool.mutmut] (auth.py, ingest.py) against their own test files and publishes the results.
+name: mutation
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mutmut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3.2.4
+        with:
+          version: "0.8.17"
+      - run: uv sync --locked --all-extras
+      - name: Run mutmut
+        continue-on-error: true
+        run: uv run mutmut run --max-children 4
+      - name: Report (killed / survived per module)
+        run: |
+          uv run mutmut results --all true | sed -E 's/^ *vehicle_server\.([a-z_]+)\..*: (.*)$/\1 \2/' | sort | uniq -c | tee "$RUNNER_TEMP/score.txt"
+          cp "$RUNNER_TEMP/score.txt" mutation-score.txt
+          uv run mutmut results > survivors.txt || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutmut-results
+          path: |
+            mutation-score.txt
+            survivors.txt

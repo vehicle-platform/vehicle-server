@@ -14,6 +14,8 @@ import importlib
 from dataclasses import dataclass, field
 from functools import cache
 
+from vehicle_server import defs as _defs  # noqa: F401  (puts vehicle_defs on sys.path)
+
 # Submodules are not imported by ``vehicle_defs/__init__``; load them explicitly.
 platform = importlib.import_module("vehicle_defs.platform")
 e2e = importlib.import_module("vehicle_defs.e2e")

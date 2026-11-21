@@ -25,3 +25,4 @@ deploy/mosquitto/certs/*
 .coverage
 coverage.xml
 .mypy_cache/
+mutants/
