@@ -36,12 +36,13 @@ dev = [
     "pytest-cov>=7.1.0",
     "hypothesis>=6.120",
     "schemathesis>=4.1",
+    "mutmut>=3",
 ]
 
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-extend-exclude = ["external"]
+extend-exclude = ["external", "mutants"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "C90", "PLR0912", "PLR0913", "PLR0915"]
@@ -116,3 +117,16 @@ fail_under = 0
 show_missing = true
 skip_covered = true
 exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]
+
+# X-1: opt-in mutation testing (.github/workflows/mutation.yml). Security-relevant modules only.
+[tool.mutmut]
+source_paths = ["src/vehicle_server/auth.py", "src/vehicle_server/ingest.py"]
+also_copy = ["external/", "tests/", "src/"]
+pytest_add_cli_args = ["-m", "not fuzz", "-p", "no:cacheprovider"]
+pytest_add_cli_args_test_selection = [
+    "tests/test_auth.py",
+    "tests/test_audit_a.py",
+    "tests/test_ingest.py",
+    "tests/test_adversarial_auth.py",
+    "tests/test_adversarial_upload.py",
+]
