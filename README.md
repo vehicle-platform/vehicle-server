@@ -136,6 +136,7 @@ All endpoints except `GET /health` require `Authorization: Bearer <token>` (the 
 | `GET /faults/{fault_id}` | One catalog entry as `{defs_version, vehicle, entry}`. `404` if unknown or not applied to the CL250; an unconfirmed entry is `404` (message says unconfirmed) unless `include_unconfirmed=true`. |
 | `GET /sessions/{id}/bringup` | Bring-up gate check of a stored session (see *Bring-up gate check*). Query: `gate` (`B0`, `V0` or `V1`, case-insensitive). Returns the same JSON as `vehicle-server bringup --json`. `404` unknown session, `422` missing or unknown gate. |
 | `GET /sessions/{id}/stats` | Exact statistics over full-resolution points. Query: `signals` (comma-separated `did.<NAME>`, `sensor.<name>`, `derived.<signal>`; default all available), `start_ms`/`end_ms` (inclusive window relative to `t0_device_ms`, the same axis as `/series`). Returns `{session_id, t0_device_ms, start_ms, end_ms, series: [{name, kind, unit, count, mean, std, min, max, p05, p50, p95, t_first_ms, t_last_ms}]}`. `std` is the population standard deviation and percentiles use linear interpolation, computed before any downsampling; an empty window has `count: 0` and null statistics/times. `404` unknown session or unknown/position-looking series name (listed). Never contains a GPS position. |
+| `POST /chat` | Rider assistant (D-121, off unless `VEHICLE_CHAT_ENABLED=1`, needs the `chat` extra). Body `{"message": 1..500 chars, "session_id": optional, "locale": "tr"|"en" (default "tr")}`. Pipeline: the local LLM (llama.cpp `llama-server`) picks one read-only vehicle-mcp tool (JSON-schema output; Turkish/English keyword matcher when the LLM fails), vehicle-mcp runs it over stdio with the caller's token, the LLM phrases the result in short Turkish, and a number guard falls back to a fixed template if any number in the answer is not in the tool result. `200 {"answer", "source": "llm"|"template"|"unsupported"|"error", "tool": {"name","arguments"}|null, "result", "elapsed_ms"}`; `401`, `422`, `429` (`Retry-After`, per-token sliding window), `503 {"detail": "chat disabled"}`. |
 | `GET /ws/live` (WebSocket) | Live stream (sources: none, mock, or `mqtt` when `VEHICLE_MQTT_URL` is set, D-109) for vehicle-analyzer (D-081). First message `{"type": "hello", "token": "<operator or device token>"}` within 5 s, optional frame filters `"channels": [1, 2]` and `"ids": [...]`; the token is never put in the URL. Then `{"type": "batch", "payload": StreamBatchDto}` messages and every 5 s `{"type": "heartbeat", "payload": {"source", "dropped", "timestamp_us"}}`. Close `1008` bad hello or token, `1011` no token configured. One bounded queue per client: a slow client loses its oldest batches (`dropped`), never blocks the others. |
 
 A session upload is a zip with `meta.json`, `telemetry.csv`, `events.csv`,
@@ -251,6 +252,18 @@ Verdict: `fail` if any check fails, else `incomplete` if any is unknown, else `p
 (the text form adds "pending N manual check(s)"). The check only reads `report.json`,
 `telemetry.parquet` and `signals.parquet`; it never reads GPS data and never rewrites a report.
 
+## Rider assistant (`POST /chat`, D-121)
+
+```bash
+uv sync --extra chat                      # mcp + httpx (optional extra)
+pip install vehicle-mcp                   # or any command in VEHICLE_MCP_COMMAND
+llama-server -m <model>.gguf --port 8081  # llama.cpp, OpenAI-compatible, on localhost
+VEHICLE_CHAT_ENABLED=1 VEHICLE_API_TOKEN=... uv run vehicle-server serve
+```
+
+The LLM only phrases tool results; it never computes. If `llama-server` is down, `/chat` still
+answers from the keyword matcher and templates. Code: `src/vehicle_server/chat/`.
+
 ## Environment variables
 
 | Variable | Default | Meaning |
@@ -262,6 +275,15 @@ Verdict: `fail` if any check fails, else `incomplete` if any is unknown, else `p
 | `VEHICLE_MAX_UPLOAD_MB` | `100` | Maximum accepted `POST /sessions` upload size. |
 | `VEHICLE_CORS_ORIGINS` | *(empty)* | Comma-separated browser origins allowed to call the API (e.g. `http://localhost:5173` for vehicle-analyzer). Empty: no CORS middleware. Methods GET/POST, headers Authorization + Content-Type, no credentials. |
 | `VEHICLE_LIVE_SOURCE` | `none` | Producer of `/ws/live`: `none` (heartbeats only) or `mock` (synthetic frames built from defs by `mock_stream.py`; the heartbeat says `"source": "mock"`). The real source (rt-core via the Raspi, D-077) is not built yet. |
+| `VEHICLE_CHAT_ENABLED` | *(off)* | `1` turns on `POST /chat` (D-121). Needs `uv sync --extra chat` (`mcp`, `httpx`); otherwise the endpoint answers `503 chat disabled`. |
+| `VEHICLE_LLM_URL` | `http://127.0.0.1:8081/v1` | OpenAI-compatible base URL of the local LLM (llama.cpp `llama-server`). https, or plain http on loopback only; startup error otherwise. |
+| `VEHICLE_LLM_ALLOW_INSECURE_HTTP` | *(off)* | `1` allows plain http to a non-loopback LLM host (trusted network only). |
+| `VEHICLE_LLM_MODEL` | `local` | Model name sent in the request (llama-server ignores it). |
+| `VEHICLE_LLM_TIMEOUT_S` | `20` | Per-request LLM timeout; on timeout the keyword matcher and templates answer. |
+| `VEHICLE_MCP_COMMAND` | `vehicle-mcp` | Command (shlex-split) spawned per chat request; it gets `VEHICLE_SERVER_URL` and the caller's token in its environment. |
+| `VEHICLE_CHAT_SELF_URL` | `http://127.0.0.1:8000` | This server's own base URL, passed to vehicle-mcp. |
+| `VEHICLE_CHAT_RATE_PER_MIN` | `10` | `/chat` requests per token per 60 s (sliding window, in memory). |
+| `VEHICLE_WEB_APP_DIR` | *(none)* | Directory of the Flutter web build; served without auth at `/app` (static files hold no data). |
 
 ## BLE schema
 

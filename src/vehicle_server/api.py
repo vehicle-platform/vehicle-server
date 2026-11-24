@@ -12,15 +12,17 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import tempfile
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.datastructures import UploadFile
+from starlette.staticfiles import StaticFiles
 
 from vehicle_server import (
     __version__,
@@ -35,6 +37,9 @@ from vehicle_server import (
     stream,
 )
 from vehicle_server.auth import auth_configured, can_read_all, can_upload, may_access, resolve_token
+from vehicle_server.chat import chat_available
+from vehicle_server.chat.models import ChatRequest, ChatResponse
+from vehicle_server.chat.ratelimit import SlidingWindowLimiter
 from vehicle_server.config import Settings, load_settings
 from vehicle_server.decode import ContractError
 from vehicle_server.defs import defs_version
@@ -143,8 +148,18 @@ def _visible_rows(request: Request, settings: Settings) -> list[index.SessionInd
     return [row for row in rows if row.device_id == caller]
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def _bearer_token(request: Request) -> str:
+    return request.headers.get("authorization", "").partition(" ")[2]
+
+
+def create_app(settings: Settings | None = None, chat_service: Any = None) -> FastAPI:
+    """`chat_service` replaces the production ChatService (tests inject fakes, D-121)."""
     settings = settings or load_settings()
+    if settings.chat_enabled and chat_service is None and chat_available():
+        from vehicle_server.chat.wiring import build_chat_service  # lazy: needs the `chat` extra
+
+        chat_service = build_chat_service(settings)
+    chat_limiter = SlidingWindowLimiter(settings.chat_rate_per_min)
     mqtt_on = settings.mqtt_url is not None
     if mqtt_on and settings.live_source == "mock":
         raise ValueError("VEHICLE_MQTT_URL and VEHICLE_LIVE_SOURCE=mock cannot be combined")
@@ -161,6 +176,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ingest = mqtt_live.LiveIngest(live_cache, hub)
         async with stream.running_source(hub), mqtt_live.running_mqtt(mqtt_factory, ingest):
             yield
+        if chat_service is not None:
+            await chat_service.aclose()
 
     app = FastAPI(title="vehicle-server", version=__version__, lifespan=lifespan)
     app.state.settings = settings
@@ -412,6 +429,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         return ride_summary.build_rides(sessions, selected, start, end)
 
+    @app.post(
+        "/chat",
+        dependencies=[AuthDep],
+        tags=["chat"],
+        response_model=ChatResponse,
+        responses={
+            429: {"description": "rate limited (Retry-After header)"},
+            503: {"description": "chat disabled or the `chat` extra is not installed"},
+        },
+    )
+    async def chat(body: ChatRequest, request: Request) -> ChatResponse | JSONResponse:
+        """Rider assistant (D-121): the local LLM only phrases a vehicle-mcp tool result."""
+        if not settings.chat_enabled or chat_service is None:
+            return JSONResponse(status_code=503, content={"detail": "chat disabled"})
+        token = _bearer_token(request)
+        retry_after = chat_limiter.check(token)
+        if retry_after is not None:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "rate limited"},
+                headers={"Retry-After": str(max(1, math.ceil(retry_after)))},
+            )
+        return await chat_service.answer(body, token)
+
     @app.get("/faults", dependencies=[AuthDep], tags=["faults"])
     def list_faults(subsystem: str | None = None, include_unconfirmed: bool = False) -> dict:
         if subsystem is not None and subsystem not in faults.subsystems():
@@ -456,6 +497,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await stream.serve_client(
             websocket, hub, settings.api_token, settings.device_tokens, settings.reader_ids
         )
+
+    if settings.web_app_dir is not None and settings.web_app_dir.is_dir():
+        # The Flutter web build (D-121 item 3). Static files hold no data; the app asks for
+        # the token itself, so this mount carries no auth.
+        app.mount("/app", StaticFiles(directory=settings.web_app_dir, html=True), name="web-app")
 
     return app
 

@@ -18,6 +18,7 @@ from schemathesis.checks import not_a_server_error
 from schemathesis.specs.openapi.checks import response_schema_conformance
 
 from vehicle_server.api import create_app
+from vehicle_server.chat.llm import LlmError
 from vehicle_server.config import Settings
 
 from .conftest import zip_fixture
@@ -33,7 +34,22 @@ def _build_app():
     import tempfile
 
     root = Path(tempfile.mkdtemp(prefix="vehicle-server-st-"))
-    app = create_app(Settings(data_dir=root / "data", api_token=TOKEN, max_upload_mb=2))
+    # Chat is on with scripted fakes so /chat is fuzzed through its real pipeline (D-121).
+    from vehicle_server.chat.service import ChatService
+
+    from .test_chat import FakeLlm, FakeRunner
+
+    service = ChatService(FakeLlm(LlmError("down"), LlmError("down")), lambda _t: FakeRunner())
+    app = create_app(
+        Settings(
+            data_dir=root / "data",
+            api_token=TOKEN,
+            max_upload_mb=2,
+            chat_enabled=True,
+            chat_rate_per_min=100000,
+        ),
+        chat_service=service,
+    )
     # one real session so the per-session routes are reachable, not only their 404 branch
     from fastapi.testclient import TestClient
 
@@ -79,4 +95,5 @@ def test_anonymous_requests_are_never_accepted(case):
     if case.path == "/health":
         return
     response = case.call()
-    assert response.status_code in (401, 404, 405, 422), (case.method, case.path)
+    # 400 = a malformed JSON body, which FastAPI rejects before it runs the auth dependency
+    assert response.status_code in (400, 401, 404, 405, 422), (case.method, case.path)
