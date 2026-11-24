@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +27,32 @@ def parse_mqtt_url(url: str) -> MqttEndpoint:
     return MqttEndpoint(parts.hostname, parts.port or (8883 if tls else 1883), tls)
 
 
+def check_llm_url(url: str, allow_insecure_http: bool = False) -> str:
+    """The LLM base URL: https, or plain http only to a loopback host (D-121).
+
+    Mirrors vehicle-mcp's insecure-http rule. Plain http to another host needs the explicit
+    `VEHICLE_LLM_ALLOW_INSECURE_HTTP=1`, because the ride questions and results travel in it.
+    """
+    parts = urlsplit(url.strip())
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("VEHICLE_LLM_URL must be a valid http:// or https:// URL")
+    if parts.scheme == "http" and not allow_insecure_http and not _is_loopback(parts.hostname):
+        raise ValueError(
+            "VEHICLE_LLM_URL uses plain http:// to a non-loopback host; use https://, or set "
+            "VEHICLE_LLM_ALLOW_INSECURE_HTTP=1 if the network path is trusted"
+        )
+    return url.strip().rstrip("/")
+
+
+def _is_loopback(host: str) -> bool:
+    if host.lower() in {"localhost", "localhost."}:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path
@@ -42,6 +69,17 @@ class Settings:
     mqtt_url: str | None = None
     mqtt_username: str | None = None
     mqtt_password: str | None = None
+    # D-121: rider assistant POST /chat, off unless VEHICLE_CHAT_ENABLED=1 (needs the `chat` extra).
+    chat_enabled: bool = False
+    llm_url: str = "http://127.0.0.1:8081/v1"
+    llm_model: str = "local"
+    llm_timeout_s: float = 20.0
+    llm_allow_insecure_http: bool = False
+    mcp_command: str = "vehicle-mcp"
+    chat_self_url: str = "http://127.0.0.1:8000"
+    chat_rate_per_min: int = 10
+    # Flutter web build served read-only at /app (no auth: static files hold no data).
+    web_app_dir: Path | None = None
 
     @property
     def max_upload_bytes(self) -> int:
@@ -73,6 +111,15 @@ def load_settings() -> Settings:
         parse_mqtt_url(mqtt_url)  # fail at startup on a malformed URL
     mqtt_username = os.environ.get("VEHICLE_MQTT_USERNAME") or (OPERATOR if mqtt_url else None)
     mqtt_password = os.environ.get("VEHICLE_MQTT_PASSWORD") or (api_token if mqtt_url else None)
+    chat_enabled = os.environ.get("VEHICLE_CHAT_ENABLED") == "1"
+    allow_insecure = os.environ.get("VEHICLE_LLM_ALLOW_INSECURE_HTTP") == "1"
+    llm_url = os.environ.get("VEHICLE_LLM_URL") or Settings.llm_url
+    if chat_enabled:
+        llm_url = check_llm_url(llm_url, allow_insecure)  # fail at startup on an unsafe URL
+    rate = int(os.environ.get("VEHICLE_CHAT_RATE_PER_MIN", Settings.chat_rate_per_min))
+    if rate < 1:
+        raise ValueError("VEHICLE_CHAT_RATE_PER_MIN must be at least 1")
+    web_dir = os.environ.get("VEHICLE_WEB_APP_DIR")
     return Settings(
         data_dir=data_dir,
         api_token=api_token,
@@ -84,4 +131,13 @@ def load_settings() -> Settings:
         mqtt_url=mqtt_url,
         mqtt_username=mqtt_username,
         mqtt_password=mqtt_password,
+        chat_enabled=chat_enabled,
+        llm_url=llm_url,
+        llm_model=os.environ.get("VEHICLE_LLM_MODEL") or Settings.llm_model,
+        llm_timeout_s=float(os.environ.get("VEHICLE_LLM_TIMEOUT_S", Settings.llm_timeout_s)),
+        llm_allow_insecure_http=allow_insecure,
+        mcp_command=os.environ.get("VEHICLE_MCP_COMMAND") or Settings.mcp_command,
+        chat_self_url=os.environ.get("VEHICLE_CHAT_SELF_URL") or Settings.chat_self_url,
+        chat_rate_per_min=rate,
+        web_app_dir=Path(web_dir) if web_dir else None,
     )

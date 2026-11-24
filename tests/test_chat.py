@@ -1,0 +1,578 @@
+"""D-121 rider assistant: POST /chat with a fake LLM (httpx.MockTransport) and a fake runner."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from vehicle_server.api import create_app
+from vehicle_server.chat import numbers, templates
+from vehicle_server.chat.keywords import match_keywords, normalize
+from vehicle_server.chat.llm import LlmError, OpenAiCompatLlm
+from vehicle_server.chat.ratelimit import SlidingWindowLimiter
+from vehicle_server.chat.runner import McpToolRunner, ToolError, ToolSpec, parse_tool_result
+from vehicle_server.chat.service import ChatService
+from vehicle_server.config import Settings, check_llm_url, load_settings
+
+TOKEN = "test-token"
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+SID = "20260101-120000-abcd"
+
+SESSION_PROPS = {"session_id": {"type": "string"}}
+TOOLS = [
+    ToolSpec("list_sessions", "List sessions.", {"properties": {"limit": {"type": "integer"}}}),
+    ToolSpec(
+        "get_ride_summary",
+        "Read the ride summary.",
+        {"properties": SESSION_PROPS, "required": ["session_id"]},
+    ),
+    ToolSpec(
+        "list_fault_catalog", "Fault catalog.", {"properties": {"subsystem": {"type": "string"}}}
+    ),
+    ToolSpec(
+        "get_fault",
+        "One fault.",
+        {"properties": {"fault_id": {"type": "string"}}, "required": ["fault_id"]},
+    ),
+]
+
+SUMMARY = {
+    "session_id": SID,
+    "signals": [
+        {"name": "ride_distance", "kind": "scalar", "unit": "km", "value": 12.3456},
+        {"name": "ride_time", "kind": "scalar", "unit": "s", "value": 900},
+    ],
+}
+SESSIONS = {
+    "sessions": [
+        {"session_id": SID, "created_utc": "2026-01-01T12:00:00+00:00", "loss_percent": 0.5}
+    ],
+    "total": 1,
+    "truncated": False,
+}
+FAULTS = {
+    "available": True,
+    "count": 1,
+    "entries": [{"id": "F-001", "root_cause": "weak battery", "advise_stop": True}],
+}
+
+
+class FakeRunner:
+    def __init__(self, results: dict[str, Any] | None = None, fail: bool = False) -> None:
+        self.results = results or {
+            "get_ride_summary": SUMMARY,
+            "list_sessions": SESSIONS,
+            "list_fault_catalog": FAULTS,
+        }
+        self.fail = fail
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.closed = False
+
+    async def list_tools(self) -> list[ToolSpec]:
+        if self.fail:
+            raise ToolError("boom with secret test-token")
+        return TOOLS
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        self.calls.append((name, arguments))
+        if self.fail:
+            raise ToolError("boom")
+        return self.results[name]
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+class FakeLlm:
+    """Scripted LLM: `choice` for the schema call, `phrase` for the free-text call."""
+
+    def __init__(self, choice: str | Exception, phrase: str | Exception = "") -> None:
+        self.choice, self.phrase = choice, phrase
+        self.calls: list[dict[str, Any]] = []
+
+    async def complete(self, messages, *, schema=None, max_tokens=300) -> str:  # type: ignore[no-untyped-def]
+        self.calls.append({"messages": messages, "schema": schema})
+        out = self.choice if schema is not None else self.phrase
+        if isinstance(out, Exception):
+            raise out
+        return out
+
+    async def aclose(self) -> None:
+        pass
+
+
+def make_client(
+    tmp_path: Path, llm: FakeLlm, runner: FakeRunner | None = None, **kw: Any
+) -> tuple[TestClient, FakeRunner]:
+    runner = runner or FakeRunner()
+    settings = Settings(
+        data_dir=tmp_path / "data", api_token=TOKEN, max_upload_mb=1, chat_enabled=True, **kw
+    )
+    service = ChatService(llm, lambda _token: runner)
+    return TestClient(create_app(settings, chat_service=service)), runner
+
+
+def ask(client: TestClient, message: str = "son sürüş özeti", **extra: Any):
+    return client.post("/chat", json={"message": message, **extra}, headers=AUTH)
+
+
+def choice(tool: str | None, **arguments: Any) -> str:
+    return json.dumps({"tool": tool, "arguments": arguments})
+
+
+# --- pipeline ----------------------------------------------------------------------------
+
+
+def test_llm_choice_and_phrasing(tmp_path: Path) -> None:
+    llm = FakeLlm(choice("get_ride_summary", session_id=SID), "Sürüş yaklaşık 12,3 km sürdü.")
+    client, runner = make_client(tmp_path, llm)
+    body = ask(client).json()
+    assert body["source"] == "llm"
+    assert body["answer"] == "Sürüş yaklaşık 12,3 km sürdü."
+    assert body["tool"] == {"name": "get_ride_summary", "arguments": {"session_id": SID}}
+    assert body["result"] == SUMMARY
+    assert body["elapsed_ms"] >= 0
+    assert runner.calls == [("get_ride_summary", {"session_id": SID})]
+    assert runner.closed
+    schema = llm.calls[0]["schema"]
+    assert schema["properties"]["tool"]["enum"][:-1] == sorted(t.name for t in TOOLS)
+    assert None in schema["properties"]["tool"]["enum"]
+
+
+def test_request_session_id_overrides_llm_and_unknown_keys_dropped(tmp_path: Path) -> None:
+    other = "20260102-130000-ffff"
+    llm = FakeLlm(choice("get_ride_summary", session_id=other, evil="x"), "Sürüş 900 saniye sürdü.")
+    client, runner = make_client(tmp_path, llm)
+    assert ask(client, session_id=SID).json()["source"] == "llm"
+    assert runner.calls == [("get_ride_summary", {"session_id": SID})]
+
+
+def test_missing_session_uses_newest_session(tmp_path: Path) -> None:
+    llm = FakeLlm(choice("get_ride_summary"), "x")
+    client, runner = make_client(tmp_path, llm)
+    ask(client)
+    assert runner.calls[0] == ("list_sessions", {"limit": 1})
+    assert runner.calls[1] == ("get_ride_summary", {"session_id": SID})
+
+
+def test_no_sessions_at_all(tmp_path: Path) -> None:
+    runner = FakeRunner({"list_sessions": {"sessions": [], "total": 0, "truncated": False}})
+    client, _ = make_client(tmp_path, FakeLlm("not json"), runner)
+    body = ask(client, "son sürüş özeti").json()
+    assert body["source"] == "template"
+    assert body["answer"] == templates.NO_SESSIONS["tr"]
+
+
+def test_invalid_llm_json_falls_back_to_keywords(tmp_path: Path) -> None:
+    client, runner = make_client(tmp_path, FakeLlm("{nope", "Toplam 1 sürüş var."))
+    body = ask(client, "Arıza var mı?").json()
+    assert body["tool"]["name"] == "list_fault_catalog"
+    assert body["source"] == "llm"
+    assert runner.calls == [("list_fault_catalog", {})]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        choice("rm_rf"),
+        '["x"]',
+        json.dumps({"tool": "get_fault", "arguments": {}}),  # required fault_id missing
+        json.dumps({"tool": "get_ride_summary", "arguments": "x"}),
+    ],
+)
+def test_bad_choices_do_not_crash(tmp_path: Path, bad: str) -> None:
+    client, _ = make_client(tmp_path, FakeLlm(bad, ""))
+    assert ask(client, "hava nasıl").status_code == 200
+
+
+def test_llm_down_uses_keywords_and_template(tmp_path: Path) -> None:
+    llm = FakeLlm(LlmError("down"), LlmError("down"))
+    client, runner = make_client(tmp_path, llm)
+    body = ask(client, "oturumlar", session_id=None).json()
+    assert body["source"] == "template"
+    assert runner.calls == [("list_sessions", {"limit": 5})]
+    assert SID in body["answer"]
+    assert "1" in body["answer"]
+
+
+def test_template_for_summary_and_faults(tmp_path: Path) -> None:
+    llm = FakeLlm(LlmError("down"), LlmError("down"))
+    client, _ = make_client(tmp_path, llm)
+    summary = ask(client, "last ride summary", session_id=SID, locale="en").json()
+    assert "ride_distance: 12.35 km" in summary["answer"]
+    faults = ask(client, "arıza").json()
+    assert "F-001: weak battery" in faults["answer"]
+    assert "durup" in faults["answer"]
+
+
+def test_number_guard_rejects_invented_number(tmp_path: Path) -> None:
+    llm = FakeLlm(choice("get_ride_summary", session_id=SID), "Sürüş 99 km sürdü.")
+    client, _ = make_client(tmp_path, llm)
+    body = ask(client).json()
+    assert body["source"] == "template"
+    assert "99" not in body["answer"]
+    assert "12,35" in body["answer"]
+
+
+def test_number_guard_rejects_unit_conversion(tmp_path: Path) -> None:
+    llm = FakeLlm(choice("get_ride_summary", session_id=SID), "Sürüş 15 dakika sürdü.")
+    client, _ = make_client(tmp_path, llm)
+    assert ask(client).json()["source"] == "template"
+
+
+def test_unsupported(tmp_path: Path) -> None:
+    client, runner = make_client(tmp_path, FakeLlm(choice(None)))
+    body = ask(client, "yarın hava nasıl olacak").json()
+    assert body["source"] == "unsupported"
+    assert body["answer"] == "Bunu motorun verilerinden cevaplayamıyorum."
+    assert body["tool"] is None and body["result"] is None
+    assert runner.calls == []
+
+
+def test_tool_error_hides_details(tmp_path: Path) -> None:
+    client, _ = make_client(tmp_path, FakeLlm(choice("list_sessions")), FakeRunner(fail=True))
+    response = ask(client)
+    body = response.json()
+    assert body["source"] == "error"
+    assert body["answer"] == templates.ERROR["tr"]
+    assert TOKEN not in response.text and "Traceback" not in response.text
+    assert "boom" not in response.text
+
+
+# --- HTTP contract -----------------------------------------------------------------------
+
+
+def test_auth_422_and_openapi(tmp_path: Path) -> None:
+    client, _ = make_client(tmp_path, FakeLlm(choice(None)))
+    assert client.post("/chat", json={"message": "x"}).status_code == 401
+    assert (
+        client.post(
+            "/chat", json={"message": "x"}, headers={"Authorization": "Bearer no"}
+        ).status_code
+        == 401
+    )
+    for bad in ({"message": ""}, {"message": "   "}, {"message": "a" * 501}, {}):
+        assert client.post("/chat", json=bad, headers=AUTH).status_code == 422
+    assert ask(client, session_id="../etc").status_code == 422
+    assert ask(client, locale="de").status_code == 422
+    assert ask(client, "  " + "a" * 500 + "  ").status_code == 200  # stripped before the cap
+    spec = client.get("/openapi.json").json()
+    op = spec["paths"]["/chat"]["post"]
+    assert op["tags"] == ["chat"]
+    assert {"ChatRequest", "ChatResponse"} <= set(spec["components"]["schemas"])
+
+
+def test_rate_limit(tmp_path: Path) -> None:
+    client, _ = make_client(tmp_path, FakeLlm(choice(None)), chat_rate_per_min=2)
+    assert ask(client).status_code == 200
+    assert ask(client).status_code == 200
+    third = ask(client)
+    assert third.status_code == 429
+    assert third.json() == {"detail": "rate limited"}
+    assert 1 <= int(third.headers["Retry-After"]) <= 60
+
+
+def test_sliding_window_expires() -> None:
+    now = [0.0]
+    limiter = SlidingWindowLimiter(1, 60.0, lambda: now[0])
+    assert limiter.check("t") is None
+    assert limiter.check("t") == 60.0
+    assert limiter.check("other") is None
+    now[0] = 61.0
+    assert limiter.check("t") is None
+
+
+def test_disabled_and_missing_extra(tmp_path: Path) -> None:
+    off = Settings(data_dir=tmp_path / "d", api_token=TOKEN, max_upload_mb=1)
+    response = TestClient(create_app(off)).post("/chat", json={"message": "x"}, headers=AUTH)
+    assert response.status_code == 503
+    assert response.json() == {"detail": "chat disabled"}
+    on_without_service = Settings(
+        data_dir=tmp_path / "d", api_token=TOKEN, max_upload_mb=1, chat_enabled=True
+    )
+    app = create_app(on_without_service, chat_service=None)
+    app.state.settings  # noqa: B018 - app builds without the service when the extra is absent
+
+
+def test_enabled_builds_real_service(tmp_path: Path) -> None:
+    settings = Settings(
+        data_dir=tmp_path / "d", api_token=TOKEN, max_upload_mb=1, chat_enabled=True
+    )
+    with TestClient(create_app(settings)):
+        pass  # lifespan closes the httpx client without a request
+
+
+# --- config ------------------------------------------------------------------------------
+
+
+def test_llm_url_rules() -> None:
+    assert check_llm_url("http://127.0.0.1:8081/v1/") == "http://127.0.0.1:8081/v1"
+    assert check_llm_url("http://localhost:8081/v1")
+    assert check_llm_url("http://[::1]:8081/v1")
+    assert check_llm_url("https://llm.example.com/v1")
+    for bad in ("http://192.168.1.5/v1", "http://llm.example.com/v1", "ftp://x/v1", "nonsense"):
+        with pytest.raises(ValueError):
+            check_llm_url(bad)
+    assert check_llm_url("http://192.168.1.5/v1", allow_insecure_http=True)
+
+
+def test_load_settings_chat_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VEHICLE_CHAT_ENABLED", "1")
+    monkeypatch.setenv("VEHICLE_LLM_URL", "http://10.0.0.5:8081/v1")
+    with pytest.raises(ValueError, match="non-loopback"):
+        load_settings()
+    monkeypatch.setenv("VEHICLE_LLM_ALLOW_INSECURE_HTTP", "1")
+    monkeypatch.setenv("VEHICLE_LLM_MODEL", "qwen")
+    monkeypatch.setenv("VEHICLE_CHAT_RATE_PER_MIN", "3")
+    monkeypatch.setenv("VEHICLE_MCP_COMMAND", "uvx vehicle-mcp")
+    s = load_settings()
+    assert (s.chat_enabled, s.llm_model, s.chat_rate_per_min, s.mcp_command) == (
+        True,
+        "qwen",
+        3,
+        "uvx vehicle-mcp",
+    )
+    monkeypatch.setenv("VEHICLE_CHAT_RATE_PER_MIN", "0")
+    with pytest.raises(ValueError):
+        load_settings()
+
+
+def test_defaults_are_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("VEHICLE_CHAT_ENABLED", "VEHICLE_WEB_APP_DIR", "VEHICLE_CHAT_RATE_PER_MIN"):
+        monkeypatch.delenv(name, raising=False)
+    s = load_settings()
+    assert not s.chat_enabled and s.web_app_dir is None and s.chat_rate_per_min == 10
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+# --- static web client -------------------------------------------------------------------
+
+
+def test_static_mount(tmp_path: Path) -> None:
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text("<html>app</html>")
+    on = Settings(data_dir=tmp_path / "d", api_token=TOKEN, max_upload_mb=1, web_app_dir=web)
+    client = TestClient(create_app(on))
+    assert client.get("/app/").text == "<html>app</html>"  # no auth on static files
+    assert client.get("/app/missing.js").status_code == 404
+    off = Settings(data_dir=tmp_path / "d", api_token=TOKEN, max_upload_mb=1)
+    assert TestClient(create_app(off)).get("/app/").status_code == 404
+    gone = Settings(
+        data_dir=tmp_path / "d", api_token=TOKEN, max_upload_mb=1, web_app_dir=tmp_path / "nope"
+    )
+    assert TestClient(create_app(gone)).get("/app/").status_code == 404
+
+
+# --- units -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("answer", "ok"),
+    [
+        ("12,3 km", True),  # rounding, Turkish comma
+        ("12.35 km", True),
+        ("12,3456 km", True),
+        ("yaklaşık 12 km", True),
+        ("%85", True),
+        ("85%", True),
+        ("1.234,5 km", True),
+        ("-3,2 derece", True),
+        ("3,2 derece", False),  # sign dropped
+        ("13 km", False),
+        ("12,9 km", False),
+        ("sürüş 2026-01-01 tarihinde", True),
+        ("20 Ocak", False),
+        ("sürüş yok", True),
+        ("Toplam 3 sürüş", False),
+        ("12km", True),
+    ],
+)
+def test_number_guard_cases(answer: str, ok: bool) -> None:
+    result = {"a": 12.3456, "b": "85", "c": 1234.5, "d": -3.2, "when": "2026-01-01T10:00"}
+    assert numbers.numbers_grounded(answer, result) is ok
+
+
+def test_number_guard_ids_and_bools() -> None:
+    assert numbers.numbers_grounded(f"Oturum {SID}", {"session_id": SID})
+    assert not numbers.numbers_grounded("1", {"flag": True})
+    assert numbers.numbers_grounded("1.234 km", {"v": 1234})
+    assert numbers.numbers_grounded("1.234 km", {"v": 1.234})
+    assert numbers.numbers_grounded("1,234 km", {"v": 1.234})
+    assert not numbers.numbers_grounded("1.2.3,4,5", {"v": 1})
+
+
+def test_keywords() -> None:
+    assert normalize("SÜRÜŞ ARIZA İstatistik") == "surus ariza istatistik"
+    names = {"list_sessions", "get_ride_summary", "list_fault_catalog"}
+    assert match_keywords("Motor ARIZASI var mı", names) == ("list_fault_catalog", {})
+    assert match_keywords("last ride", names) == ("get_ride_summary", {})
+    assert match_keywords("oturumlar", names) == ("list_sessions", {"limit": 5})
+    assert match_keywords("merhaba", names) is None
+    assert match_keywords("arıza", {"list_sessions"}) is None
+
+
+def test_templates_generic_and_truncation() -> None:
+    big = {f"k{i}": i for i in range(20)}
+    text = templates.render("compare_sessions", big)
+    assert len(text.splitlines()) == templates.MAX_LINES
+    assert templates.render("x", "a\nb") == "a\nb"
+    assert templates.render("x", [1, 2]) == "2 kayıt"
+    assert templates.render("x", {}) == "Sonuç boş."
+    assert templates.render(
+        "x", {"note": "n", "t": {"untrusted_text": "hi"}, "n": [1], "o": {"a": 1}}
+    ) == ("t: hi\nn: 1 kayıt\no: ...")
+    assert templates.render("list_fault_catalog", {"available": False, "reason": "nope"}) == "nope"
+    assert templates.fmt_number(3.0) == "3" and templates.fmt_number(3.5, "en") == "3.5"
+    assert templates._scalar(True, "tr") == "evet" and templates._scalar(False, "en") == "false"
+
+
+def test_parse_tool_result() -> None:
+    assert parse_tool_result({"a": 1}, ["x"]) == {"a": 1}
+    assert parse_tool_result(None, ['{"a": 1}']) == {"a": 1}
+    assert parse_tool_result(None, ["plain", "text"]) == "plain\ntext"
+
+
+# --- real clients against fakes ----------------------------------------------------------
+
+
+def _llm(handler: Any) -> OpenAiCompatLlm:
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return OpenAiCompatLlm("http://127.0.0.1:8081/v1", "local", 5, client)
+
+
+@pytest.mark.anyio
+async def test_openai_compat_llm_request_and_errors() -> None:
+    seen: list[httpx.Request] = []
+
+    def ok(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"choices": [{"message": {"content": " merhaba "}}]})
+
+    llm = _llm(ok)
+    assert (
+        await llm.complete([{"role": "user", "content": "x"}], schema={"type": "object"})
+        == "merhaba"
+    )
+    sent = json.loads(seen[0].content)
+    assert str(seen[0].url) == "http://127.0.0.1:8081/v1/chat/completions"
+    assert sent["response_format"]["json_schema"]["schema"] == {"type": "object"}
+    assert sent["model"] == "local" and sent["temperature"] == 0
+    await llm.aclose()
+
+    def refuse(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    for handler in (
+        refuse,
+        lambda r: httpx.Response(500),
+        lambda r: httpx.Response(200, text="not json"),
+        lambda r: httpx.Response(200, json={"choices": []}),
+        lambda r: httpx.Response(200, json={"choices": [{"message": {"content": "  "}}]}),
+    ):
+        with pytest.raises(LlmError):
+            await _llm(handler).complete([])
+
+
+@pytest.mark.anyio
+async def test_service_with_http_mock_llm() -> None:
+    """End to end over the real OpenAI-compatible client: schema call, then phrasing call."""
+    replies = [choice("list_sessions", limit=3), "Toplam 1 sürüş kayıtlı."]
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": replies.pop(0)}}]})
+
+    runner = FakeRunner()
+    service = ChatService(_llm(handler), lambda _t: runner)
+    from vehicle_server.chat.models import ChatRequest
+
+    response = await service.answer(ChatRequest(message="kaç sürüş var"), TOKEN)
+    assert response.source == "llm" and runner.calls == [("list_sessions", {"limit": 3})]
+    assert "response_format" in bodies[0] and "response_format" not in bodies[1]
+    await service.aclose()
+
+
+class _Result:
+    def __init__(self, structured: Any = None, texts: tuple[str, ...] = (), error: bool = False):
+        self.structured_content = structured
+        self.content = [type("T", (), {"type": "text", "text": t})() for t in texts]
+        self.is_error = error
+
+
+class _Session:
+    def __init__(self, result: _Result) -> None:
+        self.result = result
+
+    async def list_tools(self) -> Any:
+        tool = type("Tool", (), {"name": "x", "description": None, "input_schema": {"a": 1}})()
+        return type("L", (), {"tools": [tool]})()
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> _Result:
+        return self.result
+
+
+@pytest.mark.anyio
+async def test_mcp_runner_parsing_and_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = McpToolRunner("vehicle-mcp --flag", "http://127.0.0.1:8000", "tok")
+    params = runner._params
+    assert (params.command, params.args) == ("vehicle-mcp", ["--flag"])
+    assert params.env == {"VEHICLE_SERVER_URL": "http://127.0.0.1:8000", "VEHICLE_API_TOKEN": "tok"}
+    with pytest.raises(ValueError):
+        McpToolRunner("  ", "u", "t")
+
+    async def open_with(result: _Result) -> McpToolRunner:
+        r = McpToolRunner("vehicle-mcp", "u", "t")
+
+        async def fake_open() -> Any:
+            return _Session(result)
+
+        monkeypatch.setattr(r, "_open", fake_open)
+        return r
+
+    r = await open_with(_Result(structured={"v": 1}))
+    assert await r.call_tool("x", {}) == {"v": 1}
+    assert [t.name for t in await r.list_tools()] == ["x"]
+    r = await open_with(_Result(texts=('{"v": 2}',)))
+    assert await r.call_tool("x", {}) == {"v": 2}
+    r = await open_with(_Result(texts=("boom secret",), error=True))
+    with pytest.raises(ToolError) as info:
+        await r.call_tool("x", {})
+    assert "secret" not in str(info.value)
+    await r.aclose()
+
+
+@pytest.mark.anyio
+async def test_mcp_runner_spawn_failure_is_a_tool_error() -> None:
+    runner = McpToolRunner("/nonexistent/vehicle-mcp-binary", "u", "t")
+    with pytest.raises(ToolError, match="unavailable"):
+        await runner.list_tools()
+    await runner.aclose()
+
+
+@pytest.mark.anyio
+async def test_mcp_runner_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    monkeypatch.setattr("vehicle_server.chat.runner.TOOL_TIMEOUT_S", 0.05)
+    runner = McpToolRunner("vehicle-mcp", "u", "t")
+
+    async def slow() -> Any:
+        await asyncio.sleep(1)
+
+    monkeypatch.setattr(runner, "_open", slow)
+    t0 = time.monotonic()
+    with pytest.raises(ToolError):
+        await runner.list_tools()
+    assert time.monotonic() - t0 < 0.9

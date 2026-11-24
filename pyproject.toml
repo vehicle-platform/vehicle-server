@@ -18,6 +18,9 @@ dependencies = [
 mdf4 = ["asammdf>=8.8.28"]
 # Live MQTT 5 subscriber (mqtt_live.py, D-109). Imported lazily, only when VEHICLE_MQTT_URL is set.
 mqtt = ["aiomqtt>=2.3"]
+# Rider assistant POST /chat (chat/, D-121): mcp (MIT) spawns vehicle-mcp over stdio, httpx (BSD-3)
+# calls the local llama.cpp server. Imported lazily, only when VEHICLE_CHAT_ENABLED=1.
+chat = ["mcp>=2.3,<3", "httpx>=0.28"]
 
 [project.scripts]
 vehicle-server = "vehicle_server.cli:main"
