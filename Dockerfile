@@ -21,11 +21,19 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     PATH="/app/.venv/bin:$PATH"
 
+# vehicle-mcp (POST /chat spawns it over stdio, D-121) lives in its own uv tool venv so its
+# dependencies never clash with the server's; the entry point is linked into /usr/local/bin.
+# Pinned to a release tag (bump deliberately; tag v0.2.0 = commit 4ae4f3b).
+ARG VEHICLE_MCP_TAG=v0.2.0
+RUN UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin UV_PYTHON_DOWNLOADS=never \
+    uv tool install "vehicle-mcp @ git+https://github.com/vehicle-platform/vehicle-mcp@${VEHICLE_MCP_TAG}" \
+    && test -x /usr/local/bin/vehicle-mcp
+
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-install-project --no-dev --extra mqtt
+RUN uv sync --frozen --no-install-project --no-dev --extra mqtt --extra chat
 
 COPY . .
-RUN uv sync --frozen --no-dev --extra mqtt
+RUN uv sync --frozen --no-dev --extra mqtt --extra chat
 
 # Run as an unprivileged user (audit A-12). An existing root-owned data volume needs a one-off
 # `chown -R 10001:10001` (see README Deployment).

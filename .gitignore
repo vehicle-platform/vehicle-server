@@ -26,3 +26,6 @@ deploy/mosquitto/certs/*
 coverage.xml
 .mypy_cache/
 mutants/
+
+# Local LLM models for the optional llama service (never commit)
+/models/
