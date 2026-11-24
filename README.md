@@ -264,6 +264,20 @@ VEHICLE_CHAT_ENABLED=1 VEHICLE_API_TOKEN=... uv run vehicle-server serve
 The LLM only phrases tool results; it never computes. If `llama-server` is down, `/chat` still
 answers from the keyword matcher and templates. Code: `src/vehicle_server/chat/`.
 
+### Chat in Docker
+
+The image installs the `chat` extra and `vehicle-mcp` (own uv tool venv, pinned release tag
+`v0.2.0`, build arg `VEHICLE_MCP_TAG`), so the default `VEHICLE_MCP_COMMAND` works. Chat stays off
+unless `VEHICLE_CHAT_ENABLED=1`; without an LLM it answers from the keyword matcher.
+
+For the local LLM, uncomment the `llama` service in `docker-compose.yml` (official llama.cpp
+server image, no published port, model mounted read-only from `VEHICLE_LLM_MODEL_DIR`, default
+`./models`, never committed) and set in `.env`: `VEHICLE_CHAT_ENABLED=1`,
+`VEHICLE_LLM_URL=http://llama:8081/v1`, `VEHICLE_LLM_ALLOW_INSECURE_HTTP=1`. The flag is needed
+because `llama` is not a loopback host; it is acceptable only here, where the traffic never leaves
+the compose-internal network. Set `VEHICLE_WEB_APP_DIR` to the Flutter web build directory to
+serve it at `/app` (mounted read-only). Start with `docker compose --profile chat up -d --build`.
+
 ## Environment variables
 
 | Variable | Default | Meaning |

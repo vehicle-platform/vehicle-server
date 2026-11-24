@@ -10,6 +10,9 @@
 #   MQTT (D-109): docker compose --profile mqtt up -d --build   (remote already includes it)
 #       Mosquitto beside the server; set VEHICLE_MQTT_URL=mqtt://mosquitto:1883.
 #
+#   Chat (D-121): the image already carries the `chat` extra and vehicle-mcp; chat stays off
+#       unless VEHICLE_CHAT_ENABLED=1. See the commented `llama` service and README "Chat in Docker".
+#
 # Configuration: environment or a .env file, see .env.example. Never commit real tokens.
 services:
   vehicle-server:
@@ -25,6 +28,13 @@ services:
       VEHICLE_MQTT_URL: ${VEHICLE_MQTT_URL:-}
       VEHICLE_MQTT_USERNAME: ${VEHICLE_MQTT_USERNAME:-}
       VEHICLE_MQTT_PASSWORD: ${VEHICLE_MQTT_PASSWORD:-}
+      # D-121 rider assistant, off by default. Empty values fall back to the server defaults.
+      VEHICLE_CHAT_ENABLED: ${VEHICLE_CHAT_ENABLED:-}
+      VEHICLE_LLM_URL: ${VEHICLE_LLM_URL:-}
+      # Plain http to a non-loopback host is refused unless this is 1. Acceptable only for the
+      # compose-internal network to the `llama` service below (never published to the host).
+      VEHICLE_LLM_ALLOW_INSECURE_HTTP: ${VEHICLE_LLM_ALLOW_INSECURE_HTTP:-}
+      VEHICLE_WEB_APP_DIR: ${VEHICLE_WEB_APP_DIR:+/web-app}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -32,6 +42,9 @@ services:
       # Per-device tokens, read-only. Without VEHICLE_DEVICE_TOKENS_FILE the mount is /dev/null
       # and the variable above stays empty, so the server ignores it.
       - ${VEHICLE_DEVICE_TOKENS_FILE:-/dev/null}:/run/secrets/device-tokens:ro
+      # Flutter web build, read-only, served at /app. Set VEHICLE_WEB_APP_DIR to the host
+      # directory (the variable inside the container is then /web-app). Without it: /dev/null.
+      - ${VEHICLE_WEB_APP_DIR:-/dev/null}:/web-app:ro
     restart: unless-stopped
 
   # D-109 live transport broker (MQTT 5). Local/edge: plain 1883 on the host loopback for the
@@ -60,6 +73,23 @@ services:
       - ${VEHICLE_MQTT_TLS_CONF:-/dev/null}:/mosquitto/config/conf.d/tls.conf:ro
       - ./deploy/mosquitto/certs:/mosquitto/certs:ro
       - mosquitto-data:/mosquitto/data
+
+  # Optional local LLM for POST /chat (D-121). Uncomment, put a GGUF model in ./models (never
+  # committed; ./models is git-ignored), then in .env set VEHICLE_CHAT_ENABLED=1,
+  # VEHICLE_LLM_URL=http://llama:8081/v1 and VEHICLE_LLM_ALLOW_INSECURE_HTTP=1. The service has
+  # no `ports:`, so it is reachable only on the compose network, never from the host or LAN.
+  # TODO: pin the image by digest (`docker buildx imagetools inspect ghcr.io/ggml-org/llama.cpp:server`)
+  # once resolved; the other images here are pinned by tag.
+  #
+  # llama:
+  #   image: ghcr.io/ggml-org/llama.cpp:server
+  #   profiles: ["chat"]
+  #   restart: unless-stopped
+  #   command: ["-m", "/models/model.gguf", "--host", "0.0.0.0", "--port", "8081"]
+  #   volumes:
+  #     - ${VEHICLE_LLM_MODEL_DIR:-./models}:/models:ro
+  #   expose:
+  #     - "8081"
 
   caddy:
     image: caddy:2.8
