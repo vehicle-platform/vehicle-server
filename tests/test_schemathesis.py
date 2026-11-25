@@ -92,7 +92,7 @@ def test_openapi_conformance(case):
 )
 def test_anonymous_requests_are_never_accepted(case):
     """No Authorization header: every operation but /health must refuse."""
-    if case.path == "/health":
+    if case.path in ("/health", "/auth/register", "/auth/login"):
         return
     response = case.call()
     # 400 = a malformed JSON body, which FastAPI rejects before it runs the auth dependency

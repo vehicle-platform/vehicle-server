@@ -7,16 +7,22 @@ presented token to `OPERATOR`, a device id, or None. Token values are never logg
 Scopes (least privilege): the operator reads everything and may upload; a device token may
 upload and read only the sessions (and live batches) whose `device_id` is its own; a device
 line ending in the word `reader` (`analyzer-host = <token> reader`) may read everything but
-never upload. `can_read_all` / `can_upload` are the one place these rules live.
+never upload. A user token (D-122, `accounts.py`) reads only the devices bound to its vehicles
+and never uploads. `can_read_all` / `can_upload` are the one place these rules live.
 """
 
 from __future__ import annotations
 
 import re
 import secrets
+from collections.abc import Callable
 from pathlib import Path
 
 OPERATOR = "operator"
+# A user principal (D-122) is `user:<username>`; no device id can contain ':' (see the regex).
+USER_PREFIX = "user:"
+UserResolver = Callable[[str], str | None]
+MAX_TOKEN_CHARS = 256
 _DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
@@ -88,16 +94,32 @@ def load_device_tokens(path: Path) -> tuple[tuple[str, str], ...]:
     return load_device_entries(path)[0]
 
 
-def auth_configured(api_token: str | None, device_tokens: tuple[tuple[str, str], ...]) -> bool:
-    return api_token is not None or bool(device_tokens)
+def is_user(caller: str | None) -> bool:
+    return caller is not None and caller.startswith(USER_PREFIX)
+
+
+def username_of(caller: str) -> str:
+    return caller[len(USER_PREFIX) :]
+
+
+def auth_configured(
+    api_token: str | None,
+    device_tokens: tuple[tuple[str, str], ...],
+    accounts_active: bool = False,
+) -> bool:
+    return api_token is not None or bool(device_tokens) or accounts_active
 
 
 def resolve_token(
     token: str | None,
     api_token: str | None,
     device_tokens: tuple[tuple[str, str], ...] = (),
+    user_resolver: UserResolver | None = None,
 ) -> str | None:
-    """Returns OPERATOR, the device id, or None for an unknown or missing token.
+    """Returns OPERATOR, the device id, `user:<name>` or None for an unknown or missing token.
+
+    Static tokens are tried first; only an unmatched token is looked up (by its SHA-256) among
+    the user session tokens of D-122.
 
     Every candidate is compared in constant time and the loop never exits early, so
     timing does not reveal which (or whether a) token matched.
@@ -109,6 +131,10 @@ def resolve_token(
     for device_id, device_token in device_tokens:
         if secrets.compare_digest(presented, device_token.encode()) and found is None:
             found = device_id
+    if found is None and token and len(token) <= MAX_TOKEN_CHARS and user_resolver is not None:
+        username = user_resolver(token)
+        if username is not None:
+            found = USER_PREFIX + username
     return found if token else None
 
 
@@ -119,11 +145,21 @@ def can_read_all(caller: str | None, reader_ids: frozenset[str] = frozenset()) -
 
 def can_upload(caller: str | None, reader_ids: frozenset[str] = frozenset()) -> bool:
     """Everyone but a `reader` device may upload (the device id is recorded with it)."""
-    return caller is not None and caller not in reader_ids
+    return caller is not None and caller not in reader_ids and not is_user(caller)
 
 
 def may_access(
-    caller: str | None, owner_device_id: str | None, reader_ids: frozenset[str] = frozenset()
+    caller: str | None,
+    owner_device_id: str | None,
+    reader_ids: frozenset[str] = frozenset(),
+    user_devices: frozenset[str] = frozenset(),
 ) -> bool:
-    """Whether `caller` may read a session uploaded by `owner_device_id` (None = CLI import)."""
-    return can_read_all(caller, reader_ids) or (caller is not None and caller == owner_device_id)
+    """Whether `caller` may read a session uploaded by `owner_device_id` (None = CLI import).
+
+    A user reads only sessions of the devices bound to the vehicles it owns (D-122).
+    """
+    if can_read_all(caller, reader_ids):
+        return True
+    if is_user(caller):
+        return owner_device_id is not None and owner_device_id in user_devices
+    return caller is not None and caller == owner_device_id

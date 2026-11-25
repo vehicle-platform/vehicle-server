@@ -1,14 +1,15 @@
 """Command-line entry point: `vehicle-server <command>` (import, serve, report, bringup, list,
-derive, golden, export, mqtt-render)."""
+derive, golden, export, mqtt-render, vehicle, user)."""
 
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import sys
 from pathlib import Path
 
-from vehicle_server import bringup, index, report
+from vehicle_server import accounts, bringup, index, report
 from vehicle_server.config import load_settings
 from vehicle_server.ingest import (
     InvalidSessionError,
@@ -173,6 +174,65 @@ def _cmd_export(args: argparse.Namespace) -> int:
     return EXIT_OK_OR_WARN
 
 
+def _accounts() -> accounts.AccountStore:
+    return accounts.AccountStore(load_settings().auth_db_path)
+
+
+def _cmd_vehicle(args: argparse.Namespace) -> int:
+    store = _accounts()
+    try:
+        if args.vehicle_command == "add":
+            vehicle_id, code = store.create_vehicle(args.name, tuple(args.device or ()))
+            print(f"vehicle_id: {vehicle_id}")
+            print(f"claim code: {code}  (valid 24 h, single use, shown only now)")
+        elif args.vehicle_command == "bind":
+            store.bind_device(args.vehicle_id, args.device_id)
+            print(f"bound {args.device_id} to {args.vehicle_id}")
+        elif args.vehicle_command == "claim-code":
+            code = store.new_claim_code(args.vehicle_id)
+            print(f"claim code: {code}  (valid 24 h, single use, shown only now)")
+        else:
+            for info in store.list_vehicles():
+                devices = ",".join(info.devices) or "-"
+                print(f"{info.vehicle_id}  {info.name}  devices={devices}  owners={info.owners}")
+    except accounts.AccountError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_FAIL_OR_ERROR
+    return EXIT_OK_OR_WARN
+
+
+def _read_new_password() -> str:
+    """Prompt twice on a terminal; one line from stdin otherwise. Never an argv value."""
+    if sys.stdin.isatty():
+        first = getpass.getpass("new password: ")
+        if first != getpass.getpass("repeat: "):
+            raise accounts.AccountError("passwords differ")
+    else:
+        first = sys.stdin.readline().rstrip("\r\n")
+    if not 10 <= len(first) <= 128:
+        raise accounts.AccountError("password must be 10..128 characters")
+    return first
+
+
+def _cmd_user(args: argparse.Namespace) -> int:
+    store = _accounts()
+    try:
+        if args.user_command == "list":
+            for user in store.list_users():
+                state = "disabled" if user.disabled else "active"
+                print(f"{user.username}  {state}  vehicles={user.vehicles}  {user.created_utc}")
+        elif args.user_command in ("disable", "enable"):
+            store.set_disabled(args.username, args.user_command == "disable")
+            print(f"{args.user_command}d {args.username}")
+        else:
+            store.set_password(args.username, _read_new_password())
+            print(f"password of {args.username} replaced; its sessions are revoked")
+    except accounts.AccountError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_FAIL_OR_ERROR
+    return EXIT_OK_OR_WARN
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vehicle-server")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -235,6 +295,27 @@ def build_parser() -> argparse.ArgumentParser:
         help="include GPS position columns (off by default, D-076)",
     )
     export_parser.set_defaults(func=_cmd_export)
+
+    vehicle_parser = subparsers.add_parser("vehicle", help="vehicles and claim codes (D-122)")
+    vehicle_sub = vehicle_parser.add_subparsers(dest="vehicle_command", required=True)
+    add = vehicle_sub.add_parser("add", help="create a vehicle, print its id and a claim code")
+    add.add_argument("--name", required=True)
+    add.add_argument("--device", action="append", metavar="ID", help="bind a device id (repeat)")
+    bind = vehicle_sub.add_parser("bind", help="bind a device id to a vehicle")
+    bind.add_argument("vehicle_id")
+    bind.add_argument("device_id")
+    code = vehicle_sub.add_parser("claim-code", help="issue a new claim code")
+    code.add_argument("vehicle_id")
+    vehicle_sub.add_parser("list", help="list vehicles")
+    vehicle_parser.set_defaults(func=_cmd_vehicle)
+
+    user_parser = subparsers.add_parser("user", help="user accounts (D-122)")
+    user_sub = user_parser.add_subparsers(dest="user_command", required=True)
+    user_sub.add_parser("list", help="list users")
+    for name in ("disable", "enable", "reset-password"):
+        sub = user_sub.add_parser(name)
+        sub.add_argument("username")
+    user_parser.set_defaults(func=_cmd_user)
 
     return parser
 
