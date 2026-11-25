@@ -1,7 +1,8 @@
 """FastAPI application: session ingestion + read API.
 
 Bearer token auth guards every endpoint except GET /health: VEHICLE_API_TOKEN (operator)
-and/or one token per device from VEHICLE_DEVICE_TOKENS_FILE (D-077).
+and/or one token per device from VEHICLE_DEVICE_TOKENS_FILE (D-077), or a user session
+token from /auth/login (D-122, accounts.py; read-only, scoped to the user's vehicles).
 GET /ws/live (WebSocket) checks the same token in its first "hello" message
 (vehicle_server.stream); VEHICLE_LIVE_SOURCE picks its producer ("none" or "mock").
 If neither token source is configured, protected endpoints return 503 (the API does
@@ -26,6 +27,7 @@ from starlette.staticfiles import StaticFiles
 
 from vehicle_server import (
     __version__,
+    accounts_api,
     bringup,
     faults,
     gps_track,
@@ -36,7 +38,16 @@ from vehicle_server import (
     series,
     stream,
 )
-from vehicle_server.auth import auth_configured, can_read_all, can_upload, may_access, resolve_token
+from vehicle_server.accounts import AccountStore
+from vehicle_server.auth import (
+    auth_configured,
+    can_read_all,
+    can_upload,
+    is_user,
+    may_access,
+    resolve_token,
+    username_of,
+)
 from vehicle_server.chat import chat_available
 from vehicle_server.chat.models import ChatRequest, ChatResponse
 from vehicle_server.chat.ratelimit import SlidingWindowLimiter
@@ -63,20 +74,27 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 def require_token(request: Request, settings: SettingsDep) -> str:
     """Returns the resolved caller: "operator" or a device id (also stored on the request)."""
-    if not auth_configured(settings.api_token, settings.device_tokens):
+    accounts: AccountStore = request.app.state.accounts
+    if not auth_configured(settings.api_token, settings.device_tokens, accounts.has_users()):
         raise HTTPException(
             status_code=503,
             detail="neither VEHICLE_API_TOKEN nor VEHICLE_DEVICE_TOKENS_FILE is configured",
         )
     scheme, _, presented = request.headers.get("authorization", "").partition(" ")
     caller = (
-        resolve_token(presented, settings.api_token, settings.device_tokens)
+        resolve_token(
+            presented, settings.api_token, settings.device_tokens, accounts.user_from_token
+        )
         if scheme == "Bearer"
         else None
     )
     if caller is None:
         raise HTTPException(status_code=401, detail="missing or invalid bearer token")
     request.state.caller = caller
+    # A user reads only the devices bound to its vehicles (D-122); empty for other callers.
+    request.state.user_devices = (
+        accounts.devices_of(username_of(caller)) if is_user(caller) else frozenset()
+    )
     return caller
 
 
@@ -91,7 +109,9 @@ def _unknown_session(session_id: str) -> HTTPException:
     return HTTPException(status_code=404, detail=f"unknown session: {session_id}")
 
 
-def _check_session_access(session_id: str, settings: Settings, caller: str) -> None:
+def _check_session_access(
+    session_id: str, settings: Settings, caller: str, user_devices: frozenset[str] = frozenset()
+) -> None:
     """Least privilege (audit A-2): a device token reads only the sessions it uploaded.
 
     The operator and `reader` devices read everything. Anything else gets the same 404 as an
@@ -104,16 +124,18 @@ def _check_session_access(session_id: str, settings: Settings, caller: str) -> N
         if SESSION_ID_RE.match(session_id)
         else None
     )
-    if row is None or not may_access(caller, row.device_id, settings.reader_ids):
+    if row is None or not may_access(caller, row.device_id, settings.reader_ids, user_devices):
         raise _unknown_session(session_id)
 
 
-def resolve_session(session_id: str, settings: SettingsDep, caller: str = AuthDep) -> Path:
+def resolve_session(
+    session_id: str, request: Request, settings: SettingsDep, caller: str = AuthDep
+) -> Path:
     """Validate the id, enforce device scope and return the existing session directory.
 
     Unknown, malformed and foreign ids all give the same 404.
     """
-    _check_session_access(session_id, settings, caller)
+    _check_session_access(session_id, settings, caller, request.state.user_devices)
     session_dir = settings.sessions_dir / session_id
     if not SESSION_ID_RE.match(session_id) or not session_dir.is_dir():
         raise _unknown_session(session_id)
@@ -145,6 +167,8 @@ def _visible_rows(request: Request, settings: Settings) -> list[index.SessionInd
     caller = request.state.caller
     if can_read_all(caller, settings.reader_ids):
         return rows
+    if is_user(caller):
+        return [row for row in rows if row.device_id in request.state.user_devices]
     return [row for row in rows if row.device_id == caller]
 
 
@@ -181,6 +205,7 @@ def create_app(settings: Settings | None = None, chat_service: Any = None) -> Fa
 
     app = FastAPI(title="vehicle-server", version=__version__, lifespan=lifespan)
     app.state.settings = settings
+    app.state.accounts = AccountStore(settings.auth_db_path)
     app.state.live_hub = hub
     app.state.live_cache = live_cache
 
@@ -194,6 +219,8 @@ def create_app(settings: Settings | None = None, chat_service: Any = None) -> Fa
             allow_headers=["Authorization", "Content-Type"],
             allow_credentials=False,
         )
+
+    app.include_router(accounts_api.build_router(require_token, settings))
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -495,7 +522,12 @@ def create_app(settings: Settings | None = None, chat_service: Any = None) -> Fa
     @app.websocket("/ws/live")
     async def ws_live(websocket: WebSocket) -> None:
         await stream.serve_client(
-            websocket, hub, settings.api_token, settings.device_tokens, settings.reader_ids
+            websocket,
+            hub,
+            settings.api_token,
+            settings.device_tokens,
+            settings.reader_ids,
+            app.state.accounts,
         )
 
     if settings.web_app_dir is not None and settings.web_app_dir.is_dir():

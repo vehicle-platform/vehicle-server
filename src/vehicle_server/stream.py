@@ -28,7 +28,14 @@ from dataclasses import dataclass, field
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from vehicle_server.auth import auth_configured, can_read_all, resolve_token
+from vehicle_server.accounts import AccountStore
+from vehicle_server.auth import (
+    auth_configured,
+    can_read_all,
+    is_user,
+    resolve_token,
+    username_of,
+)
 from vehicle_server.mock_stream import MockCanStreamer
 from vehicle_server.schemas.stream import StreamBatchDto, StreamMessageDto
 
@@ -51,13 +58,18 @@ class Subscriber:
     # Least privilege (audit A-2): a device token sees only the batches of its own device.
     # None = sees everything (operator and `reader` devices).
     device_id: str | None = None
+    # A user token (D-122) sees the batches of every device bound to its vehicles.
+    device_ids: frozenset[str] | None = None
     queue: asyncio.Queue[StreamBatchDto] = field(
         default_factory=lambda: asyncio.Queue(maxsize=QUEUE_BATCHES)
     )
     dropped: int = 0
 
     def accepts(self, batch: StreamBatchDto) -> bool:
-        return self.device_id is None or getattr(batch, "device_id", None) == self.device_id
+        batch_device = getattr(batch, "device_id", None)
+        if self.device_ids is not None:
+            return batch_device is not None and batch_device in self.device_ids
+        return self.device_id is None or batch_device == self.device_id
 
     def select(self, batch: StreamBatchDto) -> StreamBatchDto:
         if self.channels is None and self.ids is None:
@@ -90,8 +102,9 @@ class LiveHub:
         channels: frozenset[int] | None = None,
         ids: frozenset[int] | None = None,
         device_id: str | None = None,
+        device_ids: frozenset[str] | None = None,
     ) -> Subscriber:
-        sub = Subscriber(channels=channels, ids=ids, device_id=device_id)
+        sub = Subscriber(channels=channels, ids=ids, device_id=device_id, device_ids=device_ids)
         self._subscribers.add(sub)
         return sub
 
@@ -142,9 +155,10 @@ async def serve_client(
     api_token: str | None,
     device_tokens: tuple[tuple[str, str], ...] = (),
     reader_ids: frozenset[str] = frozenset(),
+    accounts: AccountStore | None = None,
 ) -> None:
     await websocket.accept()
-    if not auth_configured(api_token, device_tokens):
+    if not auth_configured(api_token, device_tokens, accounts is not None and accounts.has_users()):
         await websocket.close(CLOSE_NOT_CONFIGURED, "no API token is configured")
         return
     if hub.unauthenticated >= MAX_UNAUTHENTICATED or hub.subscriber_count >= MAX_SUBSCRIBERS:
@@ -160,7 +174,16 @@ async def serve_client(
             raise ValueError("first message must be a hello")
         token = hello.get("token")
         # Constant-time comparison against every candidate (operator + device tokens).
-        caller = resolve_token(token, api_token, device_tokens) if isinstance(token, str) else None
+        caller = (
+            resolve_token(
+                token,
+                api_token,
+                device_tokens,
+                accounts.user_from_token if accounts is not None else None,
+            )
+            if isinstance(token, str)
+            else None
+        )
         if caller is None:
             raise PermissionError("missing or invalid token")
         channels = _int_set(hello.get("channels"))
@@ -173,10 +196,16 @@ async def serve_client(
     finally:
         hub.unauthenticated -= 1
 
+    user_devices = (
+        accounts.devices_of(username_of(caller))
+        if accounts is not None and is_user(caller)
+        else None
+    )
     sub = hub.subscribe(
         channels=channels,
         ids=ids,
-        device_id=None if can_read_all(caller, reader_ids) else caller,
+        device_id=None if can_read_all(caller, reader_ids) or is_user(caller) else caller,
+        device_ids=user_devices,
     )
     try:
         await websocket.send_text(_heartbeat(hub, sub))

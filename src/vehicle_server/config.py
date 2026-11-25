@@ -78,6 +78,8 @@ class Settings:
     mcp_command: str = "vehicle-mcp"
     chat_self_url: str = "http://127.0.0.1:8000"
     chat_rate_per_min: int = 10
+    # D-122: login/register attempts per minute per username (per address: 4x, per vehicle: 2x).
+    auth_rate_per_min: int = 5
     # Flutter web build served read-only at /app (no auth: static files hold no data).
     web_app_dir: Path | None = None
 
@@ -88,6 +90,10 @@ class Settings:
     @property
     def sessions_dir(self) -> Path:
         return self.data_dir / "sessions"
+
+    @property
+    def auth_db_path(self) -> Path:
+        return self.data_dir / "auth.sqlite"
 
     @property
     def index_db_path(self) -> Path:
@@ -119,6 +125,9 @@ def load_settings() -> Settings:
     rate = int(os.environ.get("VEHICLE_CHAT_RATE_PER_MIN", Settings.chat_rate_per_min))
     if rate < 1:
         raise ValueError("VEHICLE_CHAT_RATE_PER_MIN must be at least 1")
+    auth_rate = int(os.environ.get("VEHICLE_AUTH_RATE_PER_MIN", Settings.auth_rate_per_min))
+    if auth_rate < 1:
+        raise ValueError("VEHICLE_AUTH_RATE_PER_MIN must be at least 1")
     web_dir = os.environ.get("VEHICLE_WEB_APP_DIR")
     return Settings(
         data_dir=data_dir,
@@ -139,5 +148,6 @@ def load_settings() -> Settings:
         mcp_command=os.environ.get("VEHICLE_MCP_COMMAND") or Settings.mcp_command,
         chat_self_url=os.environ.get("VEHICLE_CHAT_SELF_URL") or Settings.chat_self_url,
         chat_rate_per_min=rate,
+        auth_rate_per_min=auth_rate,
         web_app_dir=Path(web_dir) if web_dir else None,
     )

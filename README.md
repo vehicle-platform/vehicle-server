@@ -112,6 +112,12 @@ uv run vehicle-server export <session_id>         # write <session>/parquet/<ses
 uv run vehicle-server export <session_id> --include-position  # include GPS position columns (off by default, D-076)
 uv run vehicle-server serve [--host] [--port] [--reload]
 uv run vehicle-server mqtt-render [--out deploy/mosquitto]  # Mosquitto passwd.plain + acl from the tokens (D-109)
+uv run vehicle-server vehicle add --name "CL250" [--device ID ...]  # vehicle id + one-time claim code (D-122)
+uv run vehicle-server vehicle bind <vehicle_id> <device_id>  # bind an uploader device to a vehicle
+uv run vehicle-server vehicle claim-code <vehicle_id>        # a new 24 h single-use code (older unused ones stop working)
+uv run vehicle-server vehicle list
+uv run vehicle-server user list | disable <user> | enable <user>
+uv run vehicle-server user reset-password <user>  # password from a prompt (or one stdin line), never argv; revokes its sessions
 ```
 
 `import` and `report` exit 0 for status `ok`/`warn`, 1 for `fail` or an
@@ -120,7 +126,7 @@ invalid session, 2 for a session-id conflict (same id, different content).
 
 ## HTTP API
 
-All endpoints except `GET /health` require `Authorization: Bearer <token>` (the operator token or a device token, see Deployment; device tokens only see their own sessions).
+All endpoints except `GET /health`, `POST /auth/register` and `POST /auth/login` require `Authorization: Bearer <token>` (the operator token, a device token, see Deployment; or a user session token, see User accounts; device and user tokens only see their own sessions).
 
 | Method & path | Description |
 |---|---|
@@ -138,6 +144,20 @@ All endpoints except `GET /health` require `Authorization: Bearer <token>` (the 
 | `GET /sessions/{id}/stats` | Exact statistics over full-resolution points. Query: `signals` (comma-separated `did.<NAME>`, `sensor.<name>`, `derived.<signal>`; default all available), `start_ms`/`end_ms` (inclusive window relative to `t0_device_ms`, the same axis as `/series`). Returns `{session_id, t0_device_ms, start_ms, end_ms, series: [{name, kind, unit, count, mean, std, min, max, p05, p50, p95, t_first_ms, t_last_ms}]}`. `std` is the population standard deviation and percentiles use linear interpolation, computed before any downsampling; an empty window has `count: 0` and null statistics/times. `404` unknown session or unknown/position-looking series name (listed). Never contains a GPS position. |
 | `POST /chat` | Rider assistant (D-121, off unless `VEHICLE_CHAT_ENABLED=1`, needs the `chat` extra). Body `{"message": 1..500 chars, "session_id": optional, "locale": "tr"|"en" (default "tr")}`. Pipeline: the local LLM (llama.cpp `llama-server`) picks one read-only vehicle-mcp tool (JSON-schema output; Turkish/English keyword matcher when the LLM fails), vehicle-mcp runs it over stdio with the caller's token, the LLM phrases the result in short Turkish, and a number guard falls back to a fixed template if any number in the answer is not in the tool result. `200 {"answer", "source": "llm"|"template"|"unsupported"|"error", "tool": {"name","arguments"}|null, "result", "elapsed_ms"}`; `401`, `422`, `429` (`Retry-After`, per-token sliding window), `503 {"detail": "chat disabled"}`. |
 | `GET /ws/live` (WebSocket) | Live stream (sources: none, mock, or `mqtt` when `VEHICLE_MQTT_URL` is set, D-109) for vehicle-analyzer (D-081). First message `{"type": "hello", "token": "<operator or device token>"}` within 5 s, optional frame filters `"channels": [1, 2]` and `"ids": [...]`; the token is never put in the URL. Then `{"type": "batch", "payload": StreamBatchDto}` messages and every 5 s `{"type": "heartbeat", "payload": {"source", "dropped", "timestamp_us"}}`. Close `1008` bad hello or token, `1011` no token configured. One bounded queue per client: a slow client loses its oldest batches (`dropped`), never blocks the others. |
+
+### User accounts (D-122, PROVISIONAL)
+
+Riders get a personal, revocable login instead of sharing a device token. The operator creates a vehicle with the CLI (`vehicle add`), which prints a random `vehicle_id` (`veh-` + 12 hex; never the VIN) and a **claim code** (4 groups of 4 from an unambiguous alphabet, 24 h, single use, stored hashed). The rider registers with username + password + vehicle id + code; further bikes are added with `POST /vehicles/claim`. Accounts live in `auth.sqlite` under `VEHICLE_DATA_DIR` (mode 0600, `src/vehicle_server/accounts.py`): passwords are stdlib scrypt (n=2^14, r=8, p=1, per-user salt); session tokens are 32 random bytes shown once and stored only as SHA-256 (30-day sliding expiry, refreshed at most hourly, revocable, at most 20 live per user). Usernames are lower-cased `[a-z0-9._-]{3,32}`, passwords 10-128 characters.
+
+| Method & path | Description |
+|---|---|
+| `POST /auth/register` | `{username, password, vehicle_id, claim_code}` -> `201 {token, expires_utc, user: {username}, vehicles: [{vehicle_id, name}]}`. `409 {"detail": "username taken"}`, `403 {"detail": "invalid vehicle or code"}` (generic: unknown vehicle, wrong, expired or used code; checked before the username, so it cannot probe usernames), `422`, `429` + `Retry-After`. No bearer needed. |
+| `POST /auth/login` | `{username, password}` -> `200` (same body). `401 {"detail": "invalid username or password"}` for unknown, disabled or wrong; scrypt runs for unknown users too. `429` + `Retry-After` (per username `VEHICLE_AUTH_RATE_PER_MIN`, default 5, and per client address 4x, sliding window, in memory). No bearer needed. |
+| `POST /auth/logout` | User token -> `204`, revokes that token only. |
+| `GET /auth/me`, `GET /vehicles` | `{user, vehicles}` / `{vehicles}` of the caller. |
+| `POST /vehicles/claim` | `{vehicle_id, claim_code}` -> `200 {vehicles}`; `403` generic, `429` (also limited per vehicle id against code guessing). |
+
+Scope: a user token reads only sessions, `/rides`, summaries and `/ws/live` batches whose `device_id` is bound to a vehicle it owns (a foreign session is the same `404` as an unknown one); it never uploads (`403`); `/faults` and `/chat` work (chat hands the user's token to vehicle-mcp, so the tools see the same scope). The `/auth/me`, `/vehicles`, `/auth/logout` and `/vehicles/claim` routes answer `403` to operator and device tokens. The per-address limit uses the socket peer: behind a reverse proxy it is the proxy's address, so the per-username and per-vehicle limits are the effective ones. A server with no operator/device token is still configured once an account exists. A live `/ws/live` subscription keeps the device set it had at connect time.
 
 A session upload is a zip with `meta.json`, `telemetry.csv`, `events.csv`,
 `summary.json` (and optional `imu.csv`, `gps.csv` and `signals.csv`) either at the zip root or inside one
@@ -172,6 +192,7 @@ Example `/rides?names=ride_distance,ride_time` response:
 
 ```
 $VEHICLE_DATA_DIR/
+  auth.sqlite                      # D-122 accounts, user tokens (hashed), vehicles, claim codes (mode 0600)
   index.sqlite                     # one row per ingested session (has_imu, has_gps, has_vehicle_signals, has_derived)
   sessions/<session_id>/
     raw/                           # the uploaded files, verbatim
@@ -297,6 +318,7 @@ serve it at `/app` (mounted read-only). Start with `docker compose --profile cha
 | `VEHICLE_MCP_COMMAND` | `vehicle-mcp` | Command (shlex-split) spawned per chat request; it gets `VEHICLE_SERVER_URL` and the caller's token in its environment. |
 | `VEHICLE_CHAT_SELF_URL` | `http://127.0.0.1:8000` | This server's own base URL, passed to vehicle-mcp. |
 | `VEHICLE_CHAT_RATE_PER_MIN` | `10` | `/chat` requests per token per 60 s (sliding window, in memory). |
+| `VEHICLE_AUTH_RATE_PER_MIN` | `5` | D-122: login/register attempts per username per 60 s (per client address 4x, per vehicle id 2x). |
 | `VEHICLE_WEB_APP_DIR` | *(none)* | Directory of the Flutter web build; served without auth at `/app` (static files hold no data). |
 
 ## BLE schema

@@ -28,7 +28,9 @@ TOK_A = "tok-device-a-0123456789"
 TOK_B = "tok-device-b-0123456789"
 TOK_R = "tok-reader-0123456789"
 FAKE_SID = "20260101-000000-abcd"
-PUBLIC_PATHS = {"/health"}
+# /auth/register and /auth/login are the credential exchange: no bearer, own tests in
+# tests/test_accounts.py (generic errors, rate limits, timing).
+PUBLIC_PATHS = {"/health", "/auth/register", "/auth/login"}
 METHODS = ("get", "post", "put", "patch", "delete")
 
 
@@ -273,3 +275,66 @@ def test_ws_rejects_bad_hello_tokens(client):
             ws.send_json(hello)
             ws.receive_json()
             ws.receive_json()
+
+
+# ---------------------------------------------------------------- user accounts (D-122)
+
+
+@pytest.fixture
+def user_world(tmp_path: Path):
+    from vehicle_server.accounts import AccountStore
+
+    cfg = _settings(tmp_path)
+    store = AccountStore(cfg.auth_db_path)
+    vid, code = store.create_vehicle("Bike", ("dev-a",))
+    app_client = TestClient(create_app(cfg))
+    body = app_client.post(
+        "/auth/register",
+        json={
+            "username": "rider",
+            "password": "a long enough pass",
+            "vehicle_id": vid,
+            "claim_code": code,
+        },
+    ).json()
+    return app_client, store, body["token"]
+
+
+@pytest.mark.parametrize(("method", "path"), PROTECTED)
+def test_revoked_or_disabled_user_token_is_401_on_every_route(user_world, method, path):
+    client, store, token = user_world
+    store.set_disabled("rider", True)
+    assert client.request(method, path, headers=_bearer(token)).status_code == 401
+    store.set_disabled("rider", False)
+    store.revoke_token(token)
+    assert client.request(method, path, headers=_bearer(token)).status_code == 401
+
+
+@pytest.mark.parametrize(("method", "path"), PROTECTED)
+def test_user_token_never_gets_upload_or_operator_reach(user_world, method, path):
+    """A live user token is never a 5xx and never an upload; foreign ids look unknown."""
+    client, _store, token = user_world
+    resp = client.request(method, path, headers=_bearer(token))
+    assert resp.status_code < 500
+    if (method, path) == ("post", "/sessions"):
+        assert resp.status_code == 403
+
+
+@pytest.mark.parametrize("path", ["/auth/register", "/auth/login"])
+def test_credential_routes_ignore_bearer_and_never_5xx(user_world, path):
+    client, _store, _token = user_world
+    for headers in ({}, _bearer("junk"), {"Authorization": "Bearer " + "A" * 100_000}):
+        resp = client.post(path, headers=headers, json={})
+        assert resp.status_code == 422
+
+
+def test_user_token_is_not_accepted_in_a_query_string(user_world):
+    client, _store, token = user_world
+    assert client.get("/sessions", params={"token": token}).status_code == 401
+
+
+def test_user_tokens_are_not_interchangeable_by_case_or_concat(user_world):
+    client, _store, token = user_world
+    assert client.get("/sessions", headers=_bearer(token + "x")).status_code == 401
+    assert client.get("/sessions", headers=_bearer(token[:-1])).status_code == 401
+    assert client.get("/sessions", headers=_bearer(token.swapcase())).status_code == 401

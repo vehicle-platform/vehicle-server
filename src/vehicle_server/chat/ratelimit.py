@@ -7,6 +7,8 @@ import time
 from collections import deque
 from collections.abc import Callable
 
+_PRUNE_AT = 4096  # keys; bounds memory when an attacker rotates keys (usernames, addresses)
+
 
 class SlidingWindowLimiter:
     def __init__(
@@ -21,6 +23,8 @@ class SlidingWindowLimiter:
         """Records a hit. Returns None when allowed, else seconds until a slot frees up."""
         key = hashlib.sha256(token.encode()).hexdigest()
         now = self._clock()
+        if len(self._hits) > _PRUNE_AT:
+            self._prune(now)
         hits = self._hits.setdefault(key, deque())
         while hits and now - hits[0] >= self._window_s:
             hits.popleft()
@@ -28,3 +32,7 @@ class SlidingWindowLimiter:
             return max(self._window_s - (now - hits[0]), 0.0)
         hits.append(now)
         return None
+
+    def _prune(self, now: float) -> None:
+        for key in [k for k, h in self._hits.items() if not h or now - h[-1] >= self._window_s]:
+            del self._hits[key]
