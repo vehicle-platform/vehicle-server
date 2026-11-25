@@ -23,6 +23,7 @@ from vehicle_server.accounts import (
 from vehicle_server.auth import is_user, username_of
 from vehicle_server.chat.ratelimit import SlidingWindowLimiter
 from vehicle_server.config import Settings
+from vehicle_server.errors import AUTHED, error_responses
 
 
 class RegisterRequest(BaseModel):
@@ -135,11 +136,7 @@ def _public_routes(
         "/auth/register",
         status_code=201,
         response_model=SessionOut,
-        responses={
-            403: {"description": "invalid vehicle or code"},
-            409: {"description": "username taken"},
-            429: {"description": "rate limited (Retry-After header)"},
-        },
+        responses=error_responses(400, 403, 409, 422, 429),
     )
     def register(body: RegisterRequest, request: Request, store: StoreDep) -> SessionOut:
         throttle(request, (by_vehicle, body.vehicle_id))
@@ -154,10 +151,7 @@ def _public_routes(
     @router.post(
         "/auth/login",
         response_model=SessionOut,
-        responses={
-            401: {"description": "invalid username or password"},
-            429: {"description": "rate limited (Retry-After header)"},
-        },
+        responses=error_responses(400, 401, 422, 429),
     )
     def login(body: LoginRequest, request: Request, store: StoreDep) -> SessionOut:
         username = body.username.lower()
@@ -171,26 +165,28 @@ def _public_routes(
 def _user_routes(
     router: APIRouter, throttle: Any, StoreDep: Any, UserDep: Any, by_vehicle: Any, by_name: Any
 ) -> None:
-    @router.post("/auth/logout", status_code=204, response_class=Response)
+    @router.post(
+        "/auth/logout",
+        status_code=204,
+        response_class=Response,
+        responses=error_responses(*AUTHED, 403),
+    )
     def logout(request: Request, store: StoreDep, _user: UserDep) -> Response:
         store.revoke_token(request.headers.get("authorization", "").partition(" ")[2])
         return Response(status_code=204)
 
-    @router.get("/auth/me", response_model=MeOut)
+    @router.get("/auth/me", response_model=MeOut, responses=error_responses(*AUTHED, 403))
     def me(store: StoreDep, user: UserDep) -> MeOut:
         return MeOut(user=UserOut(username=user), vehicles=_vehicles(store.vehicles_of(user)))
 
-    @router.get("/vehicles", response_model=VehiclesOut)
+    @router.get("/vehicles", response_model=VehiclesOut, responses=error_responses(*AUTHED, 403))
     def list_vehicles(store: StoreDep, user: UserDep) -> VehiclesOut:
         return VehiclesOut(vehicles=_vehicles(store.vehicles_of(user)))
 
     @router.post(
         "/vehicles/claim",
         response_model=VehiclesOut,
-        responses={
-            403: {"description": "invalid vehicle or code"},
-            429: {"description": "rate limited (Retry-After header)"},
-        },
+        responses=error_responses(*AUTHED, 400, 403, 422, 429),
     )
     def claim(body: ClaimRequest, request: Request, store: StoreDep, user: UserDep) -> JSONResponse:
         throttle(request, (by_vehicle, body.vehicle_id), (by_name, "claim:" + user))

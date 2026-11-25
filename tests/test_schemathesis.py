@@ -1,8 +1,9 @@
 """PY-3 / T31: Schemathesis against the app's own OpenAPI schema, in-process (ASGI, no network).
 
-Checks: no 5xx, 2xx bodies conform to the schema (status-code conformance is off: the
-routes do not declare their 401/404/413/422 responses in OpenAPI), and an anonymous request is
-never accepted. Authenticated with the operator token; the run is bounded for PR CI
+Checks: no 5xx, every response body conforms to the schema documented for its status (2xx and
+the shared `ErrorDetail` / validation error bodies, vehicle_server.errors), the status is one the
+operation documents (tests/test_openapi_errors.py keeps that list true), and an anonymous
+request is never accepted. Authenticated with the operator token; the run is bounded for PR CI
 (`max_examples=25`) and `HYPOTHESIS_PROFILE=deep` raises it for the nightly-size run.
 """
 
@@ -15,7 +16,10 @@ import pytest
 import schemathesis
 from hypothesis import HealthCheck, settings
 from schemathesis.checks import not_a_server_error
-from schemathesis.specs.openapi.checks import response_schema_conformance
+from schemathesis.specs.openapi.checks import (
+    response_schema_conformance,
+    status_code_conformance,
+)
 
 from vehicle_server.api import create_app
 from vehicle_server.chat.llm import LlmError
@@ -64,14 +68,6 @@ APP, SESSION_ID = _build_app()
 schema = schemathesis.openapi.from_asgi("/openapi.json", APP)
 
 
-def success_body_conforms(ctx, response, case):
-    """2xx bodies must match the schema. Error bodies are not checked: the routes raise
-    `HTTPException(422, detail="<message>")`, a string where FastAPI's generated
-    HTTPValidationError schema declares an array (documentation drift, not a defect)."""
-    if 200 <= response.status_code < 300:
-        response_schema_conformance(ctx, response, case)
-
-
 @schema.parametrize()
 @settings(
     max_examples=EXAMPLES,
@@ -82,7 +78,7 @@ def test_openapi_conformance(case):
     """Bounded fuzz of every operation: never 5xx, responses match the declared schema."""
     case.call_and_validate(
         headers=AUTH,
-        checks=[not_a_server_error, success_body_conforms],
+        checks=[not_a_server_error, response_schema_conformance, status_code_conformance],
     )
 
 
