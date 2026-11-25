@@ -118,7 +118,7 @@ def make_client(
     return TestClient(create_app(settings, chat_service=service)), runner
 
 
-def ask(client: TestClient, message: str = "son sürüş özeti", **extra: Any):
+def ask(client: TestClient, message: str = "bana yardımcı ol lütfen", **extra: Any):
     return client.post("/chat", json={"message": message, **extra}, headers=AUTH)
 
 
@@ -169,11 +169,20 @@ def test_no_sessions_at_all(tmp_path: Path) -> None:
     assert body["answer"] == templates.NO_SESSIONS["tr"]
 
 
-def test_invalid_llm_json_falls_back_to_keywords(tmp_path: Path) -> None:
-    client, runner = make_client(tmp_path, FakeLlm("{nope", "Toplam 1 sürüş var."))
+def test_routed_question_needs_no_llm_call(tmp_path: Path) -> None:
+    llm = FakeLlm("{nope", "unused")
+    client, runner = make_client(tmp_path, llm)
     body = ask(client, "Arıza var mı?").json()
     assert body["tool"]["name"] == "list_fault_catalog"
-    assert body["source"] == "llm"
+    assert body["source"] == "template"
+    assert llm.calls == []
+    assert runner.calls == [("list_fault_catalog", {})]
+
+
+def test_invalid_llm_json_falls_back_to_keywords(tmp_path: Path) -> None:
+    client, runner = make_client(tmp_path, FakeLlm("{nope", "Toplam 1 sürüş var."))
+    body = ask(client, "motor lambası yanıyor mu").json()
+    assert body["tool"]["name"] == "list_fault_catalog"
     assert runner.calls == [("list_fault_catalog", {})]
 
 
@@ -197,7 +206,6 @@ def test_llm_down_uses_keywords_and_template(tmp_path: Path) -> None:
     body = ask(client, "oturumlar", session_id=None).json()
     assert body["source"] == "template"
     assert runner.calls == [("list_sessions", {"limit": 5})]
-    assert SID in body["answer"]
     assert "1" in body["answer"]
 
 
@@ -269,8 +277,8 @@ def test_template_for_summary_and_faults(tmp_path: Path) -> None:
     tr = ask(client, "son sürüş özeti", session_id=SID, locale="tr").json()
     assert tr["answer"] == "12,3 km sürdün, yaklaşık 15 dk."
     faults = ask(client, "arıza").json()
-    assert "F-001: weak battery" in faults["answer"]
-    assert "durup" in faults["answer"]
+    assert "1 olası arıza" in faults["answer"]
+    assert "tespit edilmiş arızalar değil" in faults["answer"]
 
 
 def test_number_guard_rejects_invented_number(tmp_path: Path) -> None:
@@ -591,7 +599,7 @@ async def test_service_with_http_mock_llm() -> None:
     service = ChatService(_llm(handler), lambda _t: runner)
     from vehicle_server.chat.models import ChatRequest
 
-    response = await service.answer(ChatRequest(message="kaç sürüş var"), TOKEN)
+    response = await service.answer(ChatRequest(message="bana yardımcı ol lütfen"), TOKEN)
     assert response.source == "llm" and runner.calls == [("list_sessions", {"limit": 3})]
     assert "response_format" in bodies[0] and "response_format" not in bodies[1]
     await service.aclose()
@@ -612,12 +620,12 @@ async def test_model_field_prefers_the_id_the_server_reports() -> None:
     service = ChatService(_llm(handler), lambda _t: FakeRunner())
     from vehicle_server.chat.models import ChatRequest
 
-    response = await service.answer(ChatRequest(message="kaç sürüş var"), TOKEN)
+    response = await service.answer(ChatRequest(message="bana yardımcı ol lütfen"), TOKEN)
     assert response.source == "llm" and response.model is not None
     assert response.model.model_dump() == {
         "provider_id": "local",
         "label": "Local model",
-        "model": "qwen2.5-3b-q4.gguf",
+        "model": "qwen2.5-3b-q4",
     }
     await service.aclose()
 

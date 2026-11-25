@@ -1,0 +1,267 @@
+"""Template-first answers (T42): a small set of labelled values becomes a sentence without the
+LLM; the LLM only phrases multi-value narratives, and its text passes `output_ok` first.
+
+Sentences live in the locale resource files (`locales/<locale>.json`, section `answers`,
+D-125); this module holds the language-independent logic. Every number is a tool value,
+formatted (never computed) with a precision that suits its unit.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from functools import cache
+from importlib import resources
+from typing import Any
+
+from vehicle_server import rider_text
+from vehicle_server.chat.numbers import numbers_grounded
+from vehicle_server.chat.planner import Plan
+
+# Rider-readable unit text and decimals per tool unit.
+_UNITS = {"degC": " °C", "V": " V", "km/h": " km/h", "rpm": " rpm", "%": " %", "kPa": " kPa"}
+_DECIMALS = {"degC": 1, "V": 2, "km/h": 1, "rpm": 0, "%": 1, "kPa": 1}
+# Phrased by the LLM (then filtered); everything else answers from templates. The ride
+# summary overview is template-first too: the stored values already make a correct sentence
+# (`rider_text.ride_sentence`), while the 1.5B model dropped values and mixed up units.
+LLM_FOCUS = frozenset({"symptom", "compare"})
+MAX_LLM_TOKENS = 120
+_INTERNAL = re.compile(
+    r"\b(?:did|derived|sensor|window|const)\.[A-Za-z]|\b[A-Za-z]+(?:_[A-Za-z0-9]+)+\b"
+    r"|\.gguf\b|(?:^|[\s(])/[\w.-]+/[\w./-]+|\b[A-Za-z]:\\|\d[.,]\d{3,}"
+)
+
+
+@cache
+def _texts(locale: str) -> dict[str, Any]:
+    raw = resources.files("vehicle_server.chat").joinpath("locales", f"{locale}.json")
+    answers: dict[str, Any] = json.loads(raw.read_text(encoding="utf-8"))["answers"]
+    return answers
+
+
+def _num(value: float, unit: str | None, locale: str) -> str:
+    decimals = _DECIMALS.get(unit or "", 2)
+    text = f"{value:.{decimals}f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    if locale == "tr":
+        text = text.replace(".", ",")
+    return text + _UNITS.get(unit or "", f" {unit}" if unit else "")
+
+
+def _is_num(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def values_by_name(
+    node: Any, out: dict[str, tuple[float, str | None]] | None = None
+) -> dict[str, tuple[float, str | None]]:
+    """Every `{name, value, unit}` entry anywhere in the result, first one per name wins."""
+    found: dict[str, tuple[float, str | None]] = {} if out is None else out
+    if isinstance(node, dict):
+        name, value = node.get("name"), node.get("value")
+        if (
+            isinstance(name, str)
+            and isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and name not in found
+        ):
+            unit = node.get("unit")
+            found[name] = (float(value), unit if isinstance(unit, str) else None)
+        for child in node.values():
+            values_by_name(child, found)
+    elif isinstance(node, list):
+        for child in node:
+            values_by_name(child, found)
+    return found
+
+
+def _day(session_id: Any) -> str:
+    sid = str(session_id)
+    return f"{sid[:4]}-{sid[4:6]}-{sid[6:8]}" if len(sid) >= 8 and sid[:8].isdigit() else sid
+
+
+def _pieces(
+    values: dict[str, tuple[float, str | None]], prefix: str, parts: tuple[str, ...], locale: str
+) -> str | None:
+    """`lowest 20 °C, average 82.5 °C, highest 85 °C` for the asked parts (all when none)."""
+    texts = _texts(locale)
+    order = [p for p in ("min", "mean", "max") if not parts or p in parts]
+    pieces = []
+    for part in order:
+        entry = values.get(f"{prefix}_{part}")
+        if entry is not None:
+            pieces.append(texts[f"stat_{part}"].format(v=_num(entry[0], entry[1], locale)))
+    return ", ".join(pieces) or None
+
+
+def _stats(plan: Plan, result: dict[str, Any], locale: str) -> str | None:
+    texts = _texts(locale)
+    signal = result.get("signal")
+    if not isinstance(signal, str):
+        return None
+    prefix = signal.split(".", 1)[-1].lower()
+    pieces = _pieces(values_by_name(result), prefix, plan.parts, locale)
+    label = texts["labels"].get(plan.focus or "", result.get("label"))
+    return texts["stats"].format(label=label, pieces=pieces) if pieces and label else None
+
+
+def _card(plan: Plan, result: dict[str, Any], locale: str) -> str | None:
+    texts = _texts(locale)
+    label = texts["labels"].get(plan.focus or "")
+    lines: list[str] = []
+    for signal in result.get("signals", [])[:2]:
+        if not isinstance(signal, dict) or not isinstance(signal.get("signal"), str):
+            continue
+        prefix = signal["signal"].split(".", 1)[-1].lower()
+        pieces = _pieces(values_by_name(signal), prefix, plan.parts, locale)
+        if pieces:
+            name = label if label and not lines else str(signal.get("label", prefix))
+            lines.append(texts["card"].format(label=name, pieces=pieces))
+    return " ".join(lines) or None
+
+
+def _ride(plan: Plan, result: dict[str, Any], locale: str) -> str | None:
+    if plan.focus == "summary":
+        values = {name: v[0] for name, v in values_by_name(result).items()}
+        return rider_text.ride_sentence(values, locale)
+    key = {
+        "distance": "ride_distance",
+        "time": "ride_time",
+        "stops": "ride_stop_count",
+        "idle": "ride_idle_time",
+        "warmup": "ride_warmup_time",
+    }.get(plan.focus or "")
+    entry = values_by_name(result).get(key or "")
+    if key is None or entry is None:
+        return None
+    text = rider_text.format_value(key, entry[0], entry[1], locale)
+    return str(_texts(locale)[key]).format(value=text)
+
+
+def _compare(plan: Plan, result: dict[str, Any], locale: str) -> str | None:
+    texts = _texts(locale)
+    values = values_by_name(result)
+    sig = str(result.get("signal", "")).split(".", 1)[-1].lower()
+    wanted = {
+        f"{field}_{side}": values.get(f"{sig}_{field}_{side}")
+        for field in ("mean", "max")
+        for side in ("a", "b")
+    }
+    if any(v is None for v in wanted.values()):
+        return None
+    shown = {k: _num(v[0], v[1], locale) for k, v in wanted.items() if v is not None}
+    a, b = result.get("session_a"), result.get("session_b")
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        return None
+    label = texts["labels"].get(plan.focus or "") or texts["labels"].get(_topic_of(sig), sig)
+    return str(texts["compare"]).format(
+        label=label,
+        day_a=_day(a.get("session_id")),
+        day_b=_day(b.get("session_id")),
+        mean_a=shown["mean_a"],
+        mean_b=shown["mean_b"],
+        max_a=shown["max_a"],
+        max_b=shown["max_b"],
+    )
+
+
+def _topic_of(signal: str) -> str:
+    from vehicle_server.chat.router import SIGNAL_TOPICS
+
+    for topic, did in SIGNAL_TOPICS.items():
+        if did.lower() == signal:
+            return topic
+    return signal
+
+
+def _symptom(result: dict[str, Any], locale: str) -> str | None:
+    texts = _texts(locale)
+    matched = result.get("matched")
+    if not isinstance(matched, list):
+        return None
+    if not matched:
+        return str(texts["symptom_none"])
+    items = []
+    stop = False
+    for entry in matched[:3]:
+        if isinstance(entry, dict):
+            cause = entry.get("root_cause") or entry.get("cause") or entry.get("title")
+            if isinstance(cause, str):
+                items.append(f"{entry.get('id', '')} {cause}".strip())
+            stop = stop or entry.get("advise_stop") is True
+    if not items:
+        return None
+    text = str(texts["symptom_found"]).format(items="; ".join(items))
+    return f"{text} {texts['stop']}" if stop else text
+
+
+def render(plan: Plan, result: Any, locale: str) -> str | None:
+    """The template answer, None when the result lacks what the template needs."""
+    if not isinstance(result, dict):
+        return None
+    texts = _texts(locale)
+    tool = plan.tool
+    if tool == "compute_signal_stats":
+        return _stats(plan, result, locale)
+    if tool == "get_data_card":
+        return _card(plan, result, locale)
+    if tool == "get_ride_summary":
+        return _ride(plan, result, locale)
+    if tool == "compare_sessions":
+        return _compare(plan, result, locale)
+    if tool == "check_symptom":
+        return _symptom(result, locale)
+    if tool == "query_ride_history" and _is_num(result.get("count")):
+        return str(texts["history"]).format(
+            count=result["count"],
+            start=str(result.get("start_utc", ""))[:10],
+            end=str(result.get("end_utc", ""))[:10],
+        )
+    if tool == "list_sessions" and isinstance(result.get("total"), int):
+        return str(texts["sessions"]).format(total=result["total"])
+    if tool == "list_fault_catalog" and isinstance(result.get("count"), int):
+        if result.get("available") is False:
+            return None
+        return str(texts["faults"]).format(count=result["count"])
+    if tool == "get_fault" and isinstance(result.get("entry"), dict):
+        entry = result["entry"]
+        cause = entry.get("root_cause")
+        if isinstance(cause, str):
+            text = str(texts["fault"]).format(id=entry.get("id", ""), root_cause=cause)
+            return f"{text} {texts['stop']}" if entry.get("advise_stop") is True else text
+    return None
+
+
+def uses_llm(plan: Plan, result: Any = None) -> bool:
+    """LLM phrasing for narratives and for plans the LLM chose itself. A symptom check that
+    matched nothing is a fixed sentence."""
+    if plan.focus == "symptom":
+        return bool(isinstance(result, dict) and result.get("matched"))
+    return plan.focus in LLM_FOCUS or plan.focus is None
+
+
+def _flag_true(node: Any, key: str) -> bool:
+    if isinstance(node, dict):
+        return node.get(key) is True or any(_flag_true(v, key) for v in node.values())
+    if isinstance(node, list):
+        return any(_flag_true(v, key) for v in node)
+    return False
+
+
+def output_ok(text: str, result: Any, locale: str) -> bool:
+    """False for an LLM answer with an internal identifier, a path, excess decimals, a number
+    outside the result, or advice the result does not carry (`advise_stop` for stopping)."""
+    if _INTERNAL.search(text) or not numbers_grounded(text, result, locale):
+        return False
+    texts = _texts(locale)
+    flat = json.dumps(result, ensure_ascii=False, default=str).lower()
+    advised_stop = _flag_true(result, "advise_stop")
+    for pattern in texts["advice_stop"]:
+        if re.search(pattern, text, re.IGNORECASE) and not advised_stop:
+            return False
+    for pattern in texts["advice_words"]:
+        for found in re.finditer(pattern, text, re.IGNORECASE):
+            if found.group(0).lower() not in flat:
+                return False
+    return True

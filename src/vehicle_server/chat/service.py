@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import Any
 
-from vehicle_server.chat import templates
+from vehicle_server.chat import answers, templates
 from vehicle_server.chat.llm import REPORTED_MODEL, Llm
 from vehicle_server.chat.models import ChatRequest, ChatResponse, ModelUsed, Source, ToolCall
-from vehicle_server.chat.numbers import numbers_grounded
 from vehicle_server.chat.planner import Plan, choose_tool
 from vehicle_server.chat.providers.base import Provider, ProviderError
 from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
@@ -43,6 +43,16 @@ RunnerFactory = Callable[[str], ToolRunner]
 
 LOCAL_REF = ModelUsed(provider_id="local", label="Local model", model=None)
 USER_REF = ModelUsed(provider_id="user", label="Your provider", model=None)
+
+
+def clean_model_name(raw: str | None) -> str | None:
+    """A model id for display: a local file path becomes its basename without `.gguf`."""
+    if raw is None:
+        return None
+    name = raw.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    if name.lower().endswith(".gguf"):
+        name = name[: -len(".gguf")]
+    return name or None
 
 
 # Keys whose number is in the sibling `unit` (ride-summary entries, signal statistics).
@@ -105,6 +115,7 @@ class ChatService:
         default: Llm | Provider,
         runner_factory: RunnerFactory,
         default_ref: ModelUsed = LOCAL_REF,
+        on_close: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         """`default` is the server's own model (local llama-server): the fallback of every user.
 
@@ -115,9 +126,12 @@ class ChatService:
             default if isinstance(default, Provider) else OpenAICompatibleProvider(default)
         )
         self._runner_factory = runner_factory
+        self._on_close = on_close
 
     async def aclose(self) -> None:
         await self._default.aclose()
+        if self._on_close is not None:
+            await self._on_close()
 
     async def answer(
         self,
@@ -153,7 +167,11 @@ class ChatService:
         try:
             tools = [t for t in await runner.list_tools() if t.name not in withheld]
             plan = await choose_tool(
-                [provider for provider, _ in chain], tools, request.message, request.session_id
+                [provider for provider, _ in chain],
+                tools,
+                request.message,
+                request.session_id,
+                locale,
             )
             if plan is None:
                 return self._plain(templates.UNSUPPORTED[locale], "unsupported")
@@ -181,7 +199,7 @@ class ChatService:
         newest = rows[0].get("session_id") if rows and isinstance(rows[0], dict) else None
         if not isinstance(newest, str):
             return None
-        return Plan(plan.tool, {**plan.arguments, "session_id": newest})
+        return replace(plan, arguments={**plan.arguments, "session_id": newest})
 
     async def _phrase(
         self,
@@ -191,6 +209,18 @@ class ChatService:
         chain: list[tuple[Provider, ModelUsed]],
     ) -> ChatResponse:
         locale = request.locale
+        call = ToolCall(name=plan.tool, arguments=plan.arguments)
+        if not answers.uses_llm(plan, result):
+            text = answers.render(plan, result, locale)
+            if text is not None:  # template-first: no LLM call for a small set of values
+                return ChatResponse(
+                    answer=text,
+                    source="template",
+                    model=None,
+                    tool=call,
+                    result=_jsonable(result),
+                    elapsed_ms=0,
+                )
         answer: str | None = None
         used: ModelUsed | None = None
         messages = [
@@ -206,21 +236,24 @@ class ChatService:
         for provider, ref in chain:
             REPORTED_MODEL.set(None)
             try:
-                text = await provider.phrase(messages)
+                text = await provider.phrase(messages, max_tokens=answers.MAX_LLM_TOKENS)
             except ProviderError as exc:
                 log.info("phrasing by a provider failed (%s); trying the next", exc)
                 continue
-            if len(text) <= MAX_ANSWER_CHARS and numbers_grounded(text, result, locale):
+            if len(text) <= MAX_ANSWER_CHARS and answers.output_ok(text, result, locale):
                 answer = text
-                reported = REPORTED_MODEL.get()
-                used = ref.model_copy(update={"model": reported or ref.model})
+                reported = clean_model_name(REPORTED_MODEL.get())
+                used = ref.model_copy(update={"model": reported or clean_model_name(ref.model)})
                 break
-            log.info("LLM answer rejected by the number guard or length check")
+            log.info("LLM answer rejected by the output filter or length check")
+        fallback = answers.render(plan, result, locale) or templates.render(
+            plan.tool, result, locale
+        )
         return ChatResponse(
-            answer=answer or templates.render(plan.tool, result, locale),
+            answer=answer or fallback,
             source="llm" if answer else "template",
             model=used,
-            tool=ToolCall(name=plan.tool, arguments=plan.arguments),
+            tool=call,
             result=_jsonable(result),
             elapsed_ms=0,
         )

@@ -316,6 +316,14 @@ VEHICLE_CHAT_ENABLED=1 VEHICLE_API_TOKEN=... uv run vehicle-server serve
 The LLM only phrases tool results; it never computes. If `llama-server` is down, `/chat` still
 answers from the keyword matcher and templates. Code: `src/vehicle_server/chat/`.
 
+### Chat efficiency (T42)
+
+- **Routing and templates:** common questions (ride totals, idle/stops/warm-up, coolant, battery, speed, rpm, comparison by ride id, history by date, fault catalog and id, symptoms) are routed by the locale keyword tables (`chat/locales/*.json`, section `routes`, module `chat/router.py`) without an LLM call. A result that is a small set of labelled values is answered from locale templates (`answers` section, `chat/answers.py`), numbers formatted per unit and locale. Only a symptom check with matches and a comparison are phrased by the LLM (`max_tokens` 120, temperature 0) and every LLM text passes `answers.output_ok` (no internal identifiers, paths, excess decimals, numbers outside the result, advice the result does not carry); a rejected text becomes the template.
+- **MCP session pool** (`chat/pool.py`): one vehicle-mcp process per user token (keyed by the token hash), 5 minutes idle TTL, at most 8 processes, closed on shutdown, a crashed or broken session is dropped and respawned once. `chat/toolcache.py` keeps a bounded per-user LRU of tool results bound to a stored session (listings and date ranges are never cached).
+- **Router prompt:** the tool menu for tool choice lists tools sorted by name with argument names and enum values only (about 1.9k characters), so the prompt prefix is byte-stable between requests. The reply is constrained by a JSON schema with the tool name as an enum.
+- **llama-server flags:** start the local server with `-np 1` (one slot: the single stable prefix keeps its KV cache; parallel slots split the context and evict the cache) and let the server send `cache_prompt: true` (the local client does; `llama-server` reuses the common prompt prefix). Example: `llama-server -m model.gguf --port 8081 -c 4096 -np 1`. The same two flags belong in the Raspberry Pi unit `vehicle-llama.service` of vehicle-linux-node.
+- **Anthropic:** the system prefix carries `cache_control` when it meets the model's minimum cacheable length; the answering model id is read from the reply.
+
 ### Chat evaluation (T41)
 
 `vehicle-server chat-eval --base-url http://127.0.0.1:8000 --token-file <user token file> --locale en|tr --out results.json [--summary-md summary.md]`

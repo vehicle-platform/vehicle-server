@@ -14,6 +14,7 @@ from typing import Any
 
 import anthropic
 
+from vehicle_server.chat.llm import REPORTED_MODEL
 from vehicle_server.chat.planner import (
     InvalidChoice,
     Plan,
@@ -44,6 +45,11 @@ EFFORT_PREFIXES = (
     "claude-mythos",
 )
 CHOICE_MAX_TOKENS = 1024
+# Approximate minimum prefix (tokens) a model caches; shorter prompts are sent without
+# `cache_control` (it would be a no-op). Conservative values; ~3.5 characters per token.
+CACHE_MIN_TOKENS = (("claude-sonnet", 2048), ("claude-opus", 4096), ("claude-haiku", 4096))
+CACHE_DEFAULT_MIN_TOKENS = 4096
+CHARS_PER_TOKEN = 3.5
 MAX_MODELS = 200
 NO_TOOL = "none"
 _REPLY = '{"tool": <tool name or "none">, "arguments_json": "<the arguments as a JSON string>"}'
@@ -88,6 +94,16 @@ class AnthropicProvider:
         self._model = model or DEFAULT_MODEL
         self._client: Any = client or anthropic.AsyncAnthropic(api_key=api_key, timeout=timeout_s)
 
+    def _system_blocks(self, system: str) -> Any:
+        """The stable system prefix with `cache_control` when it meets the model's minimum."""
+        minimum = next(
+            (n for prefix, n in CACHE_MIN_TOKENS if self._model.startswith(prefix)),
+            CACHE_DEFAULT_MIN_TOKENS,
+        )
+        if len(system) / CHARS_PER_TOKEN < minimum:
+            return system
+        return [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+
     async def _text(
         self,
         system: str | None,
@@ -101,7 +117,7 @@ class AnthropicProvider:
             "messages": messages,
         }
         if system:
-            kwargs["system"] = system
+            kwargs["system"] = self._system_blocks(system)
         output_config: dict[str, Any] = {}
         if self._model.startswith(EFFORT_PREFIXES):
             output_config["effort"] = "low"  # a routing / phrasing task is simple
@@ -118,6 +134,8 @@ class AnthropicProvider:
                 response = await self._client.messages.create(**kwargs)
         except anthropic.APIError as exc:
             raise translate_error(exc) from None
+        reported = getattr(response, "model", None)
+        REPORTED_MODEL.set(reported if isinstance(reported, str) and reported else None)
         if response.stop_reason == "refusal":  # check before reading the content
             raise ProviderError("anthropic refused the request", "refusal")
         text = "".join(b.text for b in response.content if getattr(b, "type", "") == "text")
