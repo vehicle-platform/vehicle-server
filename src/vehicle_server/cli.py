@@ -1,5 +1,5 @@
 """Command-line entry point: `vehicle-server <command>` (import, serve, report, bringup, list,
-derive, golden, export, mqtt-render, vehicle, user)."""
+derive, golden, export, mqtt-render, vehicle, user, notify)."""
 
 from __future__ import annotations
 
@@ -8,8 +8,9 @@ import getpass
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
-from vehicle_server import accounts, bringup, index, report
+from vehicle_server import accounts, bringup, index, notifications, report
 from vehicle_server.config import load_settings
 from vehicle_server.ingest import (
     InvalidSessionError,
@@ -30,7 +31,7 @@ def _cmd_import(args: argparse.Namespace) -> int:
     settings = load_settings()
     source = Path(args.path).resolve()
     try:
-        result = ingest_path(source, settings)
+        result = ingest_path(source, settings, device_id=args.device_id)
     except InvalidSessionError as exc:
         print(f"error: invalid session: {exc}", file=sys.stderr)
         return EXIT_FAIL_OR_ERROR
@@ -233,13 +234,74 @@ def _cmd_user(args: argparse.Namespace) -> int:
     return EXIT_OK_OR_WARN
 
 
+def _device_id(value: str) -> str:
+    if not accounts.DEVICE_ID_RE.match(value) or value == "operator":
+        raise argparse.ArgumentTypeError("invalid device id (letters, digits, . _ -)")
+    return value
+
+
+def _cmd_notify(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    if args.all:
+        session_ids = [row.session_id for row in index.list_sessions(settings.index_db_path)]
+        session_ids.reverse()  # oldest first
+    else:
+        session_ids = [args.session_id]
+    exit_code = EXIT_OK_OR_WARN
+    for session_id in session_ids:
+        try:
+            count = notifications.generate_for_session(settings, session_id)
+        except FileNotFoundError:
+            print(f"error: unknown session: {session_id}", file=sys.stderr)
+            exit_code = EXIT_FAIL_OR_ERROR
+            continue
+        print(f"{session_id}  notifications={count}")
+    return exit_code
+
+
+def _add_account_parsers(subparsers: Any) -> None:
+    vehicle_parser = subparsers.add_parser("vehicle", help="vehicles and claim codes (D-122)")
+    vehicle_sub = vehicle_parser.add_subparsers(dest="vehicle_command", required=True)
+    add = vehicle_sub.add_parser("add", help="create a vehicle, print its id and a claim code")
+    add.add_argument("--name", required=True)
+    add.add_argument("--device", action="append", metavar="ID", help="bind a device id (repeat)")
+    bind = vehicle_sub.add_parser("bind", help="bind a device id to a vehicle")
+    bind.add_argument("vehicle_id")
+    bind.add_argument("device_id")
+    code = vehicle_sub.add_parser("claim-code", help="issue a new claim code")
+    code.add_argument("vehicle_id")
+    vehicle_sub.add_parser("list", help="list vehicles")
+    vehicle_parser.set_defaults(func=_cmd_vehicle)
+
+    user_parser = subparsers.add_parser("user", help="user accounts (D-122)")
+    user_sub = user_parser.add_subparsers(dest="user_command", required=True)
+    user_sub.add_parser("list", help="list users")
+    for name in ("disable", "enable", "reset-password"):
+        sub = user_sub.add_parser(name)
+        sub.add_argument("username")
+    user_parser.set_defaults(func=_cmd_user)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vehicle-server")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     import_parser = subparsers.add_parser("import", help="ingest a session folder or zip")
     import_parser.add_argument("path", help="path to a session folder or .zip file")
+    import_parser.add_argument(
+        "--device-id",
+        type=_device_id,
+        default=None,
+        help="record this device id like an upload would (so an account owning it can read it)",
+    )
     import_parser.set_defaults(func=_cmd_import)
+
+    notify_parser = subparsers.add_parser("notify", help="rider notifications (D-123)")
+    notify_sub = notify_parser.add_subparsers(dest="notify_command", required=True)
+    rebuild = notify_sub.add_parser("rebuild", help="regenerate the notifications of sessions")
+    rebuild.add_argument("session_id", nargs="?")
+    rebuild.add_argument("--all", action="store_true", help="every stored session")
+    notify_parser.set_defaults(func=_cmd_notify)
 
     serve_parser = subparsers.add_parser("serve", help="run the HTTP API (uvicorn)")
     serve_parser.add_argument("--host", default="0.0.0.0")
@@ -296,26 +358,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     export_parser.set_defaults(func=_cmd_export)
 
-    vehicle_parser = subparsers.add_parser("vehicle", help="vehicles and claim codes (D-122)")
-    vehicle_sub = vehicle_parser.add_subparsers(dest="vehicle_command", required=True)
-    add = vehicle_sub.add_parser("add", help="create a vehicle, print its id and a claim code")
-    add.add_argument("--name", required=True)
-    add.add_argument("--device", action="append", metavar="ID", help="bind a device id (repeat)")
-    bind = vehicle_sub.add_parser("bind", help="bind a device id to a vehicle")
-    bind.add_argument("vehicle_id")
-    bind.add_argument("device_id")
-    code = vehicle_sub.add_parser("claim-code", help="issue a new claim code")
-    code.add_argument("vehicle_id")
-    vehicle_sub.add_parser("list", help="list vehicles")
-    vehicle_parser.set_defaults(func=_cmd_vehicle)
-
-    user_parser = subparsers.add_parser("user", help="user accounts (D-122)")
-    user_sub = user_parser.add_subparsers(dest="user_command", required=True)
-    user_sub.add_parser("list", help="list users")
-    for name in ("disable", "enable", "reset-password"):
-        sub = user_sub.add_parser(name)
-        sub.add_argument("username")
-    user_parser.set_defaults(func=_cmd_user)
+    _add_account_parsers(subparsers)
 
     return parser
 
@@ -325,6 +368,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.command == "derive" and bool(args.all) == bool(args.session_id):
         parser.error("derive needs exactly one of <session_id> or --all")
+    if args.command == "notify" and bool(args.all) == bool(args.session_id):
+        parser.error("notify rebuild needs exactly one of <session_id> or --all")
     sys.exit(args.func(args))
 
 

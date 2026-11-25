@@ -46,6 +46,41 @@ def _entry_signals(block: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return signals
 
 
+def computed_scalars(block: dict[str, Any]) -> dict[str, float]:
+    """Name -> value of every stored computed scalar (finite numbers only)."""
+    out: dict[str, float] = {}
+    try:
+        stored = _entry_signals(block)
+    except NoRideSummary:
+        return out
+    for name, entry in stored.items():
+        value = entry.get("value")
+        if (
+            entry.get("status") == "computed"
+            and isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and value == value  # not NaN
+            and abs(value) != float("inf")
+        ):
+            out[name] = float(value)
+    return out
+
+
+def missing_inputs(block: dict[str, Any]) -> list[str]:
+    """Distinct missing input names of the signals that could not be computed, in order."""
+    try:
+        stored = _entry_signals(block)
+    except NoRideSummary:
+        return []
+    seen: dict[str, None] = {}
+    for entry in stored.values():
+        if entry.get("status") == "missing_inputs":
+            for name in entry.get("missing") or []:
+                if isinstance(name, str):
+                    seen.setdefault(name, None)
+    return list(seen)
+
+
 def _read_report(session_dir: Path) -> dict[str, Any]:
     try:
         return json.loads((session_dir / "report.json").read_text())

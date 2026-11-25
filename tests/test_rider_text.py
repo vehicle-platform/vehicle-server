@@ -1,0 +1,104 @@
+"""Rider-readable labels and unit formatting (D-121 templates, D-123 notifications)."""
+
+from __future__ import annotations
+
+import pytest
+
+from vehicle_server import rider_text
+from vehicle_server.chat import templates
+from vehicle_server.chat.numbers import numbers_grounded
+
+
+@pytest.mark.parametrize(
+    ("seconds", "text"),
+    [
+        (1115.83, "18 dk 36 sn"),
+        (45, "45 sn"),
+        (60, "1 dk"),
+        (3903, "1 sa 5 dk 3 sn"),
+        (0, "0 sn"),
+        (-5, "0 sn"),
+        (7200, "2 sa"),
+        (3603, "1 sa 3 sn"),
+    ],
+)
+def test_duration(seconds, text):
+    assert rider_text.format_duration(seconds) == text
+
+
+def test_duration_english_units():
+    assert rider_text.format_duration(1115.83, "en") == "18 min 36 s"
+
+
+def test_km_and_counts():
+    assert rider_text.format_km(11.0333) == "11,0 km"
+    assert rider_text.format_km(11.0333, "en") == "11.0 km"
+    assert rider_text.format_count(2.6) == "3"
+    assert rider_text.format_value("ride_stop_count", 3.0, "count") == "3"
+    assert rider_text.format_value("ride_start_coolant_temp", 20.0, "degC") == "20,0 °C"
+    assert rider_text.format_value("unknown_signal", 2.5, "kPa") == "2,5 kPa"
+    assert rider_text.label("ride_time") == "Sürüş süresi"
+    assert rider_text.label("nope") is None
+
+
+def test_ride_sentence_example_from_the_brief():
+    values = {
+        "ride_distance": 11.0333,
+        "ride_time": 1115.83,
+        "ride_stop_count": 3.0,
+        "ride_idle_time": 137.83,
+    }
+    assert rider_text.ride_sentence(values) == (
+        "11,0 km sürdün, yaklaşık 18 dk 36 sn. 3 kez durdun, rölantide 2 dk 18 sn geçti."
+    )
+    assert rider_text.ride_sentence(values, "en") == (
+        "You rode 11.0 km in about 18 min 36 s. You stopped 3 times and idled 2 min 18 s."
+    )
+
+
+def test_ride_sentence_with_partial_values():
+    assert rider_text.ride_sentence({"ride_distance": 5.0}) == "5,0 km sürdün."
+    assert rider_text.ride_sentence({"ride_time": 90}) == "Yaklaşık 1 dk 30 sn sürdün."
+    assert rider_text.ride_sentence({"ride_stop_count": 2}) == "2 kez durdun."
+    assert rider_text.ride_sentence({}) is None
+    assert rider_text.ride_sentence({"ride_distance": float("nan")}) is None
+    assert rider_text.ride_sentence({"ride_distance": True}) is None  # type: ignore[dict-item]
+
+
+def test_input_labels():
+    assert rider_text.input_label("did.ENGINE_LOAD") == "Motor yükü"
+    assert rider_text.input_label("sensor.some_new_thing") == "Some new thing"
+
+
+SUMMARY = {
+    "signals": [
+        {"name": "ride_distance", "kind": "scalar", "unit": "km", "value": 11.0333},
+        {"name": "ride_time", "kind": "scalar", "unit": "s", "value": 1115.83},
+        {"name": "ride_stop_count", "kind": "scalar", "unit": "count", "value": 3.0},
+        {"name": "ride_idle_time", "kind": "scalar", "unit": "s", "value": 137.83},
+        {"name": "ride_warmup_time", "kind": "scalar", "unit": "s", "value": 57.0},
+        {"name": "ride_mystery", "kind": "scalar", "unit": "kPa", "value": 2.5},
+        {"name": "ride_binned", "kind": "binned", "cells": []},
+        {"name": "ride_bad", "kind": "scalar", "unit": "s", "value": None},
+    ]
+}
+
+
+def test_chat_template_is_readable_and_has_no_raw_names_for_known_values():
+    text = templates.render("get_ride_summary", SUMMARY, "tr")
+    lines = text.splitlines()
+    assert lines[0].startswith("11,0 km sürdün, yaklaşık 18 dk 36 sn.")
+    assert "Isınma süresi: 57 sn" in lines
+    assert "ride_mystery: 2,5 kPa" in lines  # unknown names keep their tool name
+    assert "ride_distance" not in text and "1115" not in text and " s\n" not in text
+
+
+def test_converted_numbers_derive_only_from_the_result_values():
+    """The guard would accept the template: every number is a rounding of a result number
+    (durations and counts are also checked against their own components)."""
+    text = templates.render("get_ride_summary", {"signals": SUMMARY["signals"][:1]}, "tr")
+    assert numbers_grounded(text, {"signals": SUMMARY["signals"][:1]})
+    km_only = rider_text.ride_sentence({"ride_distance": 11.0333})
+    assert km_only is not None
+    assert numbers_grounded(km_only, {"v": 11.0333})
+    assert not numbers_grounded(km_only, {"v": 99.0})

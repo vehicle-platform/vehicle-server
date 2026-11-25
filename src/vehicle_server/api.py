@@ -33,6 +33,7 @@ from vehicle_server import (
     gps_track,
     index,
     mqtt_live,
+    notifications_api,
     report,
     ride_summary,
     series,
@@ -221,6 +222,7 @@ def create_app(settings: Settings | None = None, chat_service: Any = None) -> Fa
         )
 
     app.include_router(accounts_api.build_router(require_token, settings))
+    app.include_router(notifications_api.build_router(require_token, settings))
 
     @app.get("/health")
     def health() -> dict[str, str]:

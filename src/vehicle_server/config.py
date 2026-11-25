@@ -96,6 +96,10 @@ class Settings:
         return self.data_dir / "auth.sqlite"
 
     @property
+    def notifications_db_path(self) -> Path:
+        return self.data_dir / "notifications.sqlite"
+
+    @property
     def index_db_path(self) -> Path:
         return self.data_dir / "index.sqlite"
 

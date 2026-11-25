@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from vehicle_server import ble_schema, derived, index, parquet, report
+from vehicle_server import ble_schema, derived, index, notifications, parquet, report
 from vehicle_server.config import Settings
 from vehicle_server.decode import ContractError
 
@@ -341,6 +341,12 @@ def _store_session(
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+
+    # D-123: rider notifications; a failure is logged and recorded, never fails the ingest.
+    error = notifications.generate_safely(settings, session_id)
+    if error is not None:
+        report_dict["notifications"] = {"error": error}
+        (final_dir / "report.json").write_text(json.dumps(report_dict, indent=2) + "\n")
 
     return IngestResult(
         session_id=session_id, created=True, report=report_dict, content_hash=content_hash
