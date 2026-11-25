@@ -30,6 +30,8 @@ _JSON_TYPES: dict[str, tuple[type, ...]] = {
 class Plan:
     tool: str
     arguments: dict[str, Any]
+    focus: str | None = None  # what the question asked about (router rule id), for templates
+    parts: tuple[str, ...] = ()  # statistic parts asked for: max / min / mean
 
 
 class InvalidChoice(ValueError):
@@ -80,16 +82,21 @@ def build_schema(tool_names: list[str]) -> dict[str, Any]:
     }
 
 
+def _field(name: str, prop: dict[str, Any], required: set[str]) -> str:
+    star = "*" if name in required else ""
+    options = prop.get("enum")
+    if isinstance(options, list) and options:
+        return f"{name}{star}={'|'.join(str(o) for o in options)}"
+    return f"{name}{star}:{prop.get('type', 'any')}"
+
+
 def _describe(spec: ToolSpec) -> str:
+    """One menu line: name, argument names (types or enum values), a short description."""
     props = spec.input_schema.get("properties", {})
     required = set(spec.input_schema.get("required", []))
-    fields = ", ".join(
-        f"{name}{'*' if name in required else ''}:{p.get('type', 'any')}"
-        for name, p in props.items()
-        if isinstance(p, dict)
-    )
+    fields = ",".join(_field(n, p, required) for n, p in props.items() if isinstance(p, dict))
     first_line = spec.description.strip().splitlines()[0] if spec.description.strip() else ""
-    return f"- {spec.name}({fields}): {first_line[:140]}"
+    return f"- {spec.name}({fields}): {first_line[:90]}"
 
 
 DEFAULT_REPLY = '{"tool": <tool name or null>, "arguments": {...}}'
@@ -106,7 +113,8 @@ def build_messages(
         "You route a motorcycle rider's question to exactly one read-only tool. Reply with JSON "
         f"{reply} and nothing else. Use {none_word} when no "
         "tool can answer. Only use argument names listed for the tool (* = required). Never "
-        "invent session ids or signal names.\nTools:\n" + "\n".join(_describe(t) for t in tools)
+        "invent session ids or signal names.\nTools:\n"
+        + "\n".join(_describe(t) for t in sorted(tools, key=lambda t: t.name))
     )
     user = message if session_id is None else f"{message}\n(session_id: {session_id})"
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
@@ -146,8 +154,23 @@ async def choose_tool(
     tools: list[ToolSpec],
     message: str,
     session_id: str | None,
+    locale: str = "en",
 ) -> Plan | None:
-    """Provider choice, tried in order; the keyword matcher when all fail or say none."""
+    """Router rules first (exact, no LLM call); then the providers in order; the legacy keyword
+    matcher when all fail or say none."""
+    from vehicle_server.chat.router import route  # lazy: the router imports Plan from here
+
+    names = {spec.name for spec in tools}
+    routed = route(message, names, session_id, locale)
+    if routed is not None:
+        return Plan(
+            routed.tool,
+            sanitize_arguments(
+                next(t for t in tools if t.name == routed.tool), routed.arguments, None
+            ),
+            routed.focus,
+            routed.parts,
+        )
     by_name = {spec.name: spec for spec in tools}
     for provider in providers:
         try:

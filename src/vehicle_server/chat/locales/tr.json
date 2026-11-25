@@ -1,7 +1,12 @@
 {
   "locale": "tr",
   "keywords": {
-    "faults": ["arıza", "hata kodu", "dtc", "motor lambası"],
+    "faults": [
+      "arıza",
+      "hata kodu",
+      "dtc",
+      "motor lambası"
+    ],
     "overheat": [
       "hararet",
       "aşırı ısın",
@@ -17,6 +22,165 @@
       "istatistik",
       "rölanti"
     ],
-    "sessions": ["oturum", "sürüş listesi", "geçmiş", "kaç sürüş"]
+    "sessions": [
+      "oturum",
+      "sürüş listesi",
+      "geçmiş",
+      "kaç sürüş"
+    ]
+  },
+  "routes": {
+    "warmup": [
+      "isinma",
+      "isinmasi",
+      "isinma suresi",
+      "kadar surede isindi"
+    ],
+    "coolant": [
+      "hararet",
+      "asiri isin",
+      "motor isindi",
+      "fazla isindi",
+      "motor sicakligi",
+      "sogutma suyu",
+      "su sicakligi"
+    ],
+    "battery": [
+      "aku",
+      "voltaj",
+      "sarj"
+    ],
+    "speed": [
+      "hizli",
+      "hizim",
+      "hiz",
+      "gittim"
+    ],
+    "rpm": [
+      "devir",
+      "rpm",
+      "devre",
+      "devri",
+      "devrin"
+    ],
+    "throttle": [
+      "gaz kolu",
+      "gaz pozisyon",
+      "gaz acik"
+    ],
+    "idle": [
+      "rolanti"
+    ],
+    "stops": [
+      "durdum",
+      "durak",
+      "duruş",
+      "durus",
+      "kac kez dur",
+      "kac defa dur"
+    ],
+    "distance": [
+      "kilometre",
+      " km",
+      "mesafe",
+      "kac km"
+    ],
+    "time": [
+      "ne kadar surdu",
+      "kac dakika",
+      "sure",
+      "ne kadar suren"
+    ],
+    "fuel": [
+      "yakit",
+      "benzin"
+    ],
+    "gears": [
+      "vites"
+    ],
+    "summary": [
+      "son surus",
+      "son yolculuk",
+      "ozet",
+      "rakam",
+      "nasildi",
+      "istatistik"
+    ],
+    "sessions": [
+      "oturum",
+      "surus listesi",
+      "gecmis",
+      "kac surus",
+      "kayitli"
+    ],
+    "faults": [
+      "ariza",
+      "hata kodu",
+      "dtc",
+      "motor lambasi"
+    ],
+    "symptom": [
+      "ses yap",
+      "gurultu",
+      "takirti",
+      "koku",
+      "duman",
+      "zor calis",
+      "calismiyor",
+      "gucsuz",
+      "titre",
+      "tekle",
+      "vurma",
+      "sarsil"
+    ],
+    "stat_max": [
+      "en yuksek",
+      "maksimum",
+      "en fazla",
+      "zirve"
+    ],
+    "stat_min": [
+      "en dusuk",
+      "minimum",
+      "en az"
+    ],
+    "stat_mean": [
+      "ortalama"
+    ]
+  },
+  "answers": {
+    "labels": {
+      "coolant": "Soğutma suyu sıcaklığı",
+      "battery": "Akü voltajı",
+      "rpm": "Motor devri",
+      "speed": "Araç hızı",
+      "throttle": "Gaz kolu konumu",
+      "fuel": "Yakıt düzeltmesi",
+      "gears": "Vitesler"
+    },
+    "stat_min": "en düşük {v}",
+    "stat_mean": "ortalama {v}",
+    "stat_max": "en yüksek {v}",
+    "stats": "{label}: {pieces}.",
+    "ride_distance": "{value} sürdün.",
+    "ride_time": "Sürüşün {value} sürdü.",
+    "ride_stop_count": "{value} kez durdun.",
+    "ride_idle_time": "Rölantide {value} kaldın.",
+    "ride_warmup_time": "Motorun ısınması {value} sürdü.",
+    "compare": "{label}: {day_a} ortalama {mean_a}, en yüksek {max_a}; {day_b} ortalama {mean_b}, en yüksek {max_b}.",
+    "history": "{start} ile {end} arasında {count} sürüş var.",
+    "sessions": "Kayıtlı {total} sürüş var.",
+    "faults": "Katalog bu motor için {count} olası arıza listeliyor. Bunlar katalog kayıtları, tespit edilmiş arızalar değil.",
+    "fault": "{id}: {root_cause}",
+    "symptom_none": "Bu tarife uyan bir katalog nedeni bulunamadı. Ne zaman olduğunu biraz daha anlat ya da sürüşün rakamlarını sor.",
+    "symptom_found": "Katalogdaki olası nedenler (teşhis değil): {items}.",
+    "stop": "Güvenli bir yerde durup motoru kontrol ettirin.",
+    "card": "{label}: {pieces}.",
+    "advice_words": [
+      "(?:tavsiye|öner(?:i|ilir|iyoruz|iyorum)|yapmalısınız|yapmalısın|durdurmalı|durdurun|kontrol ettir|ettirin|mutlaka|lütfen|servise|usta)"
+    ],
+    "advice_stop": [
+      "\\bdur(?:un|durun|malı)"
+    ]
   }
 }

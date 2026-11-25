@@ -1,7 +1,11 @@
 {
   "locale": "en",
   "keywords": {
-    "faults": ["fault", "check engine", "diagnostic code"],
+    "faults": [
+      "fault",
+      "check engine",
+      "diagnostic code"
+    ],
     "overheat": [
       "overheat",
       "over heat",
@@ -19,6 +23,182 @@
       "idle",
       "idling"
     ],
-    "sessions": ["session", "history", "how many rides"]
+    "sessions": [
+      "session",
+      "history",
+      "how many rides"
+    ]
+  },
+  "routes": {
+    "warmup": [
+      "warm up",
+      "warm-up",
+      "warming up",
+      "warmup"
+    ],
+    "coolant": [
+      "overheat",
+      "over heat",
+      "too hot",
+      "coolant",
+      "engine temperature",
+      "water temperature",
+      "engine hot"
+    ],
+    "battery": [
+      "battery",
+      "voltage",
+      "charging",
+      "alternator"
+    ],
+    "speed": [
+      "top speed",
+      "how fast",
+      "faster",
+      "speed",
+      "fastest"
+    ],
+    "rpm": [
+      "rpm",
+      "revs",
+      "engine speed",
+      "over-rev",
+      "over rev",
+      "redline"
+    ],
+    "throttle": [
+      "throttle"
+    ],
+    "idle": [
+      "idle",
+      "idling"
+    ],
+    "stops": [
+      "stop",
+      "stops",
+      "stopped"
+    ],
+    "distance": [
+      "how far",
+      "kilometre",
+      "kilometer",
+      " km",
+      "distance",
+      "mileage"
+    ],
+    "time": [
+      "how long",
+      "duration",
+      "how much time",
+      "ride take"
+    ],
+    "fuel": [
+      "fuel",
+      "petrol",
+      "gasoline",
+      "mpg"
+    ],
+    "gears": [
+      "gear",
+      "shift"
+    ],
+    "summary": [
+      "last ride",
+      "latest ride",
+      "summary",
+      "numbers of",
+      "how was my",
+      "statistic",
+      "stats",
+      "last trip"
+    ],
+    "sessions": [
+      "session",
+      "history",
+      "how many rides",
+      "rides are stored",
+      "stored rides",
+      "my rides"
+    ],
+    "faults": [
+      "fault",
+      "check engine",
+      "diagnostic code",
+      "dtc"
+    ],
+    "symptom": [
+      "noise",
+      "noisy",
+      "rattl",
+      "knock",
+      "tick",
+      "smell",
+      "burning",
+      "smoke",
+      "hard to start",
+      "hard start",
+      "wont start",
+      "won't start",
+      "stall",
+      "vibrat",
+      "weak",
+      "sluggish",
+      "rough",
+      "misfire",
+      "jerk"
+    ],
+    "stat_max": [
+      "highest",
+      "maximum",
+      "max",
+      "top",
+      "peak",
+      "hottest"
+    ],
+    "stat_min": [
+      "lowest",
+      "minimum",
+      "min"
+    ],
+    "stat_mean": [
+      "average",
+      "mean",
+      "typical"
+    ]
+  },
+  "answers": {
+    "labels": {
+      "coolant": "Coolant temperature",
+      "battery": "Battery voltage",
+      "rpm": "Engine speed",
+      "speed": "Vehicle speed",
+      "throttle": "Throttle position",
+      "fuel": "Fuel trim",
+      "gears": "Gears"
+    },
+    "stat_min": "lowest {v}",
+    "stat_mean": "average {v}",
+    "stat_max": "highest {v}",
+    "stats": "{label}: {pieces}.",
+    "ride_distance": "You rode {value}.",
+    "ride_time": "Your ride took {value}.",
+    "ride_stop_count": "You stopped {value} times.",
+    "ride_idle_time": "You spent {value} idling.",
+    "ride_warmup_time": "The engine took {value} to warm up.",
+    "compare": "{label}: {day_a} average {mean_a}, highest {max_a}; {day_b} average {mean_b}, highest {max_b}.",
+    "history": "{count} rides between {start} and {end}.",
+    "sessions": "{total} rides are recorded.",
+    "faults": "The catalog lists {count} possible faults for this bike. They are catalog entries, not detected faults.",
+    "fault": "{id}: {root_cause}",
+    "symptom_none": "No catalog cause matched that description. Tell me more about when it happens, or ask about the ride's numbers.",
+    "symptom_found": "Possible causes from the catalog (not a diagnosis): {items}.",
+    "stop": "Stop somewhere safe and have the bike inspected.",
+    "card": "{label}: {pieces}.",
+    "advice_words": [
+      "\\b(?:we recommend|i recommend|recommended|you should|should (?:stop|check|see|have)|please|make sure|consult|mechanic|stop(?:ping)? the engine|stop riding|inspect)\\b"
+    ],
+    "advice_stop": [
+      "\\b(?:stop|pull over)\\b"
+    ]
   }
 }

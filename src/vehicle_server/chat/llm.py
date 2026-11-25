@@ -81,7 +81,11 @@ class OpenAiCompatLlm:
         timeout_s: float,
         client: httpx.AsyncClient | None = None,
         api_key: str | None = None,
+        cache_prompt: bool = False,
     ) -> None:
+        """`cache_prompt`: send llama.cpp's `cache_prompt` flag (reuse the KV cache of the
+        common prompt prefix). Only for a llama-server; other endpoints may reject the field."""
+        self._cache_prompt = cache_prompt
         self._base = base_url.rstrip("/")
         self._model = model
         self._client = client or httpx.AsyncClient(timeout=timeout_s)
@@ -107,6 +111,8 @@ class OpenAiCompatLlm:
             "temperature": 0,
             "max_tokens": max_tokens,
         }
+        if self._cache_prompt:
+            body["cache_prompt"] = True
         try:
             response = await self._post_with_mode(body, schema)
             response.raise_for_status()

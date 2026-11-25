@@ -28,6 +28,10 @@ class ToolError(RuntimeError):
     """A tool could not be listed or run. The message is safe to log, never to show verbatim."""
 
 
+class TransportError(ToolError):
+    """The vehicle-mcp process or its pipe failed: a pooled session must be dropped."""
+
+
 @dataclass(frozen=True)
 class ToolSpec:
     name: str
@@ -81,7 +85,7 @@ class McpToolRunner:
             async with asyncio.timeout(TOOL_TIMEOUT_S):
                 yield await self._open()
         except (OSError, TimeoutError, ValueError, RuntimeError) as exc:
-            raise ToolError(f"vehicle-mcp unavailable: {type(exc).__name__}") from None
+            raise TransportError(f"vehicle-mcp unavailable: {type(exc).__name__}") from None
 
     async def list_tools(self) -> list[ToolSpec]:
         async with self._guarded() as session:

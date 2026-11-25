@@ -477,7 +477,7 @@ def make_chat(tmp_path: Path, default: FakeLlm, user_provider: FakeProvider, **k
     return w
 
 
-def ask(w: World, token: str, message: str = "son sürüş özeti") -> dict[str, Any]:
+def ask(w: World, token: str, message: str = "bana yardımcı ol lütfen") -> dict[str, Any]:
     resp = w.client().post("/chat", headers=bearer(token), json={"message": message})
     assert resp.status_code == 200, resp.text
     return dict(resp.json())
@@ -519,7 +519,7 @@ def test_chat_operator_and_other_users_keep_the_default(tmp_path: Path) -> None:
     configure(w, first)
     assert ask(w, first)["answer"] == "from the cloud"
     assert ask(w, second)["answer"] == "Sürüş 900 saniye sürdü."  # per-user isolation
-    resp = w.client().post("/chat", headers=bearer(OP), json={"message": "son sürüş özeti"})
+    resp = w.client().post("/chat", headers=bearer(OP), json={"message": "bana yardımcı ol lütfen"})
     assert resp.json()["answer"] == "Sürüş 900 saniye sürdü."
 
 
@@ -937,7 +937,7 @@ def test_chat_model_is_null_without_an_llm_answer(tmp_path: Path) -> None:
 def test_chat_model_for_the_operator_is_the_local_default(tmp_path: Path) -> None:
     default = FakeLlm(choice("get_ride_summary", session_id=SID), "Sürüş 900 saniye sürdü.")
     w = make_chat(tmp_path, default, FakeProvider(PLAN, "unused"))
-    resp = w.client().post("/chat", headers=bearer(OP), json={"message": "son sürüş özeti"})
+    resp = w.client().post("/chat", headers=bearer(OP), json={"message": "bana yardımcı ol lütfen"})
     assert resp.json()["model"] == {"provider_id": "local", "label": "Local model", "model": None}
 
 
