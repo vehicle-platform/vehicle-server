@@ -78,11 +78,11 @@ services:
   # committed; ./models is git-ignored), then in .env set VEHICLE_CHAT_ENABLED=1,
   # VEHICLE_LLM_URL=http://llama:8081/v1 and VEHICLE_LLM_ALLOW_INSECURE_HTTP=1. The service has
   # no `ports:`, so it is reachable only on the compose network, never from the host or LAN.
-  # TODO: pin the image by digest (`docker buildx imagetools inspect ghcr.io/ggml-org/llama.cpp:server`)
-  # once resolved; the other images here are pinned by tag.
+  # Pinned by build tag + digest (resolved 2026-11-25; `server` then pointed at b12723). To bump:
+  # `docker buildx imagetools inspect ghcr.io/ggml-org/llama.cpp:server-b<build>`.
   #
   # llama:
-  #   image: ghcr.io/ggml-org/llama.cpp:server
+  #   image: ghcr.io/ggml-org/llama.cpp:server-b12723@sha256:b0cd5490eefff30b40dcd47f7249a7d7211136908f73fe440a2a86b35a22b23b
   #   profiles: ["chat"]
   #   restart: unless-stopped
   #   command: ["-m", "/models/model.gguf", "--host", "0.0.0.0", "--port", "8081"]
