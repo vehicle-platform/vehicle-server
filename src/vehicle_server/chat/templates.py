@@ -31,6 +31,10 @@ _LABELS = {
         "items": "kayıt",
         "empty": "Sonuç boş.",
         "more": "(devamı kısaltıldı)",
+        "stats": "Veri noktası",
+        "min": "En düşük",
+        "max": "En yüksek",
+        "mean": "Ortalama",
     },
     "en": {
         "total": "Recorded rides",
@@ -41,6 +45,10 @@ _LABELS = {
         "items": "items",
         "empty": "The result is empty.",
         "more": "(truncated)",
+        "stats": "Samples",
+        "min": "Lowest",
+        "max": "Highest",
+        "mean": "Average",
     },
 }
 
@@ -150,7 +158,24 @@ def _generic(result: Any, locale: str) -> list[str]:
     return lines
 
 
+def _signal_stats(result: dict[str, Any], locale: str) -> list[str]:
+    """count / min / max / mean of `compute_signal_stats`, with the signal's own unit."""
+    labels = _LABELS[locale]
+    unit = result.get("unit")
+    suffix = f" {unit}" if isinstance(unit, str) and unit else ""
+    lines = []
+    for key in ("min", "max", "mean"):
+        value = result.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            lines.append(f"{labels[key]}: {fmt_number(value, locale)}{suffix}")
+    count = result.get("count")
+    if isinstance(count, int) and not isinstance(count, bool):
+        lines.append(f"{labels['stats']}: {count}")
+    return lines
+
+
 _RENDERERS = {
+    "compute_signal_stats": _signal_stats,
     "list_sessions": _sessions,
     "get_ride_summary": _ride_summary,
     "list_fault_catalog": _faults,

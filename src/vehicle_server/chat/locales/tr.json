@@ -1,0 +1,22 @@
+{
+  "locale": "tr",
+  "keywords": {
+    "faults": ["arıza", "hata kodu", "dtc", "motor lambası"],
+    "overheat": [
+      "hararet",
+      "aşırı ısın",
+      "motor ısındı",
+      "motor sıcaklığı",
+      "soğutma suyu",
+      "su sıcaklığı"
+    ],
+    "summary": [
+      "son sürüş",
+      "son yolculuk",
+      "özet",
+      "istatistik",
+      "rölanti"
+    ],
+    "sessions": ["oturum", "sürüş listesi", "geçmiş", "kaç sürüş"]
+  }
+}

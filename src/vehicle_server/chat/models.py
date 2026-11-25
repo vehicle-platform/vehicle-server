@@ -32,9 +32,27 @@ class ToolCall(BaseModel):
     arguments: dict[str, Any]
 
 
+class ModelUsed(BaseModel):
+    """The provider that phrased an answer (D-127 item 1), after any fallback."""
+
+    provider_id: str = Field(description="Preset id of the provider, e.g. `local`, `anthropic`.")
+    label: str = Field(description="Display name of the provider preset.")
+    model: str | None = Field(
+        default=None,
+        description="Model id: the one the endpoint reported, else the configured one.",
+    )
+
+
 class ChatResponse(BaseModel):
     answer: str
     source: Source
+    model: ModelUsed | None = Field(
+        default=None,
+        description=(
+            "The provider and model that phrased the answer after any fallback; null when a "
+            "template, the keyword matcher or an error path answered (D-127 item 1)."
+        ),
+    )
     tool: ToolCall | None = None
     result: dict[str, Any] | list[Any] | str | None = Field(
         default=None, description="The raw tool result the numbers in the answer come from."

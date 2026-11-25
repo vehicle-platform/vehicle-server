@@ -519,9 +519,11 @@ def create_app(
                 content={"detail": "rate limited"},
                 headers={"Retry-After": str(max(1, math.ceil(retry_after)))},
             )
-        primary, withheld = assistant_api.chat_provider(request.app, settings, request.state.caller)
+        primary, withheld, ref = assistant_api.chat_provider(
+            request.app, settings, request.state.caller
+        )
         try:
-            return await chat_service.answer(body, token, primary, withheld)
+            return await chat_service.answer(body, token, primary, withheld, ref)
         finally:
             if primary is not None:
                 await primary.aclose()

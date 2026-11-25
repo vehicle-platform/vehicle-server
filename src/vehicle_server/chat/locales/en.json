@@ -1,0 +1,24 @@
+{
+  "locale": "en",
+  "keywords": {
+    "faults": ["fault", "check engine", "diagnostic code"],
+    "overheat": [
+      "overheat",
+      "over heat",
+      "too hot",
+      "coolant",
+      "engine temperature",
+      "water temperature"
+    ],
+    "summary": [
+      "last ride",
+      "latest ride",
+      "summary",
+      "statistic",
+      "stats",
+      "idle",
+      "idling"
+    ],
+    "sessions": ["session", "history", "how many rides"]
+  }
+}

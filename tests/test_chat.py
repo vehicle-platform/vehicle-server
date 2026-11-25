@@ -201,6 +201,66 @@ def test_llm_down_uses_keywords_and_template(tmp_path: Path) -> None:
     assert "1" in body["answer"]
 
 
+COOLANT_STATS = {
+    "count": 1200,
+    "min": 31.0,
+    "max": 104.0,
+    "mean": 88.5,
+    "unit": "degC",
+}
+
+
+class StatsRunner(FakeRunner):
+    """FakeRunner that also offers `compute_signal_stats` (needs a session id and a signal)."""
+
+    def __init__(self) -> None:
+        super().__init__({**FakeRunner().results, "compute_signal_stats": COOLANT_STATS})
+
+    async def list_tools(self) -> list[ToolSpec]:
+        stats = ToolSpec(
+            "compute_signal_stats",
+            "Statistics of one signal.",
+            {
+                "properties": {**SESSION_PROPS, "signal": {"type": "string"}},
+                "required": ["session_id", "signal"],
+            },
+        )
+        return [*TOOLS, stats]
+
+
+@pytest.mark.parametrize(
+    ("question", "locale", "tool", "fragment"),
+    [
+        ("Motor hararet yaptı mı?", "tr", "compute_signal_stats", "En yüksek: 104 degC"),
+        ("Did the engine overheat?", "en", "compute_signal_stats", "Highest: 104 degC"),
+        ("Rölantide ne kadar kaldım?", "tr", "get_ride_summary", "dk"),
+        ("How long did I idle?", "en", "get_ride_summary", "You rode"),
+    ],
+)
+def test_overheat_and_idle_questions_are_answered(
+    tmp_path: Path, question: str, locale: str, tool: str, fragment: str
+) -> None:
+    client, runner = make_client(
+        tmp_path, FakeLlm(LlmError("down"), LlmError("down")), StatsRunner()
+    )
+    body = ask(client, question, session_id=None, locale=locale).json()
+    assert body["source"] == "template" and fragment in body["answer"], body
+    assert runner.calls[-1][0] == tool
+    assert runner.calls[-1][1]["session_id"] == SID  # the newest session, from list_sessions
+    if tool == "compute_signal_stats":
+        assert runner.calls[-1][1]["signal"] == "did.COOLANT_TEMP"
+
+
+def test_phrasing_prompt_keeps_names_and_units_together(tmp_path: Path) -> None:
+    llm = FakeLlm(choice("get_ride_summary", session_id=SID), "Sürüş yaklaşık 12,3 km sürdü.")
+    client, _ = make_client(tmp_path, llm)
+    assert ask(client).json()["source"] == "llm"
+    prompt = llm.calls[-1]["messages"][-1]["content"]
+    assert "signals[ride_distance].value (km): 12.3456" in prompt
+    assert "signals[ride_time].value (s): 900" in prompt
+    assert "session_id: " + SID in prompt
+
+
 def test_template_for_summary_and_faults(tmp_path: Path) -> None:
     llm = FakeLlm(LlmError("down"), LlmError("down"))
     client, _ = make_client(tmp_path, llm)
@@ -424,6 +484,37 @@ def test_keywords() -> None:
     assert match_keywords("arıza", {"list_sessions"}) is None
 
 
+def test_keyword_lists_come_from_locale_files() -> None:
+    from vehicle_server.chat import keywords
+
+    for locale in keywords.LOCALES:
+        words = keywords.load_locale(locale)
+        assert set(words) == {"faults", "overheat", "summary", "sessions"}
+        assert all(words[rule] for rule in words)
+    source = Path(keywords.__file__).read_text(encoding="utf-8")
+    assert source.isascii()  # no Turkish text in code (D-125)
+
+
+OVERHEAT_ARGS = {"signal": "did.COOLANT_TEMP"}
+STATS_TOOLS = {"list_sessions", "get_ride_summary", "list_fault_catalog", "compute_signal_stats"}
+
+
+@pytest.mark.parametrize(
+    ("question", "tool", "arguments"),
+    [
+        ("Motor hararet yaptı mı?", "compute_signal_stats", OVERHEAT_ARGS),
+        ("Did the engine overheat?", "compute_signal_stats", OVERHEAT_ARGS),
+        ("Rölantide ne kadar kaldım?", "get_ride_summary", {}),
+        ("How long did I idle?", "get_ride_summary", {}),
+    ],
+)
+def test_overheat_and_idle_questions_route_to_a_tool(
+    question: str, tool: str, arguments: dict[str, Any]
+) -> None:
+    assert match_keywords(question, STATS_TOOLS) == (tool, arguments)
+    assert match_keywords(question, {"list_sessions"}) is None
+
+
 def test_templates_generic_and_truncation() -> None:
     big = {f"k{i}": i for i in range(20)}
     text = templates.render("compare_sessions", big)
@@ -503,6 +594,31 @@ async def test_service_with_http_mock_llm() -> None:
     response = await service.answer(ChatRequest(message="kaç sürüş var"), TOKEN)
     assert response.source == "llm" and runner.calls == [("list_sessions", {"limit": 3})]
     assert "response_format" in bodies[0] and "response_format" not in bodies[1]
+    await service.aclose()
+
+
+@pytest.mark.anyio
+async def test_model_field_prefers_the_id_the_server_reports() -> None:
+    """D-127 item 1: llama-server's own `model` field beats the configured value."""
+    replies = [choice("list_sessions", limit=3), "Toplam 1 sürüş kayıtlı."]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        content = replies.pop(0)
+        return httpx.Response(
+            200,
+            json={"model": "qwen2.5-3b-q4.gguf", "choices": [{"message": {"content": content}}]},
+        )
+
+    service = ChatService(_llm(handler), lambda _t: FakeRunner())
+    from vehicle_server.chat.models import ChatRequest
+
+    response = await service.answer(ChatRequest(message="kaç sürüş var"), TOKEN)
+    assert response.source == "llm" and response.model is not None
+    assert response.model.model_dump() == {
+        "provider_id": "local",
+        "label": "Local model",
+        "model": "qwen2.5-3b-q4.gguf",
+    }
     await service.aclose()
 
 

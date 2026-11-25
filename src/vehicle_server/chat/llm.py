@@ -3,6 +3,7 @@ with a base URL and a bearer key, any OpenAI-compatible distributor (D-124)."""
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from typing import Any, Protocol
 
 import httpx
@@ -17,6 +18,19 @@ MAX_MODELS = 500
 _REJECTED = frozenset({400, 404, 415, 422})
 # Constraint ladder: JSON schema, then plain JSON mode, then nothing (the planner validates).
 _MODES = ("json_schema", "json_object", "none")
+
+
+# The `model` field of the last OpenAI-compatible reply in this task's context (D-127 item 1).
+# A ContextVar, not an attribute: one client serves concurrent requests.
+REPORTED_MODEL: ContextVar[str | None] = ContextVar("reported_model", default=None)
+MAX_REPORTED_MODEL_CHARS = 200
+
+
+def _reported_model(data: Any) -> str | None:
+    value = data.get("model") if isinstance(data, dict) else None
+    if isinstance(value, str) and value.strip() and len(value) <= MAX_REPORTED_MODEL_CHARS:
+        return value.strip()
+    return None
 
 
 class Llm(Protocol):
@@ -96,7 +110,9 @@ class OpenAiCompatLlm:
         try:
             response = await self._post_with_mode(body, schema)
             response.raise_for_status()
-            content = response.json()["choices"][0]["message"]["content"]
+            data = response.json()
+            content = data["choices"][0]["message"]["content"]
+            REPORTED_MODEL.set(_reported_model(data))
         except httpx.HTTPError as exc:
             raise ProviderError(
                 f"LLM request failed: {type(exc).__name__}", _kind_of(exc)
