@@ -55,6 +55,7 @@ from vehicle_server.chat.ratelimit import SlidingWindowLimiter
 from vehicle_server.config import Settings, load_settings
 from vehicle_server.decode import ContractError
 from vehicle_server.defs import defs_version
+from vehicle_server.errors import AUTHED, error_responses
 from vehicle_server.ingest import (
     SESSION_ID_RE,
     InvalidSessionError,
@@ -232,6 +233,7 @@ def create_app(settings: Settings | None = None, chat_service: Any = None) -> Fa
         "/sessions",
         dependencies=[AuthDep],
         status_code=201,
+        responses=error_responses(*AUTHED, 400, 403, 409, 413, 422, handler_422=True),
         openapi_extra={
             "requestBody": {
                 "required": True,
@@ -293,12 +295,17 @@ def create_app(settings: Settings | None = None, chat_service: Any = None) -> Fa
         status_code = 201 if result.created else 200
         return JSONResponse(status_code=status_code, content=result.report)
 
-    @app.get("/sessions", dependencies=[AuthDep])
+    @app.get("/sessions", dependencies=[AuthDep], responses=error_responses(*AUTHED))
     def list_sessions(request: Request, settings: SettingsDep) -> list[dict]:
         rows = _visible_rows(request, settings)
         return [index.as_dict(row) for row in rows]
 
-    @app.get("/sessions/{session_id}/report", dependencies=[AuthDep])
+    @app.get(
+        "/sessions/{session_id}/report",
+        dependencies=[AuthDep],
+        # FastAPI adds a 422 for the path parameter; declared here so it uses the shared model.
+        responses=error_responses(*AUTHED, 404, 422),
+    )
     def get_session_report(session_id: str, session_dir: SessionDirDep, format: str = "json"):
         report_path = session_dir / "report.json"
         if not report_path.is_file():
@@ -309,7 +316,11 @@ def create_app(settings: Settings | None = None, chat_service: Any = None) -> Fa
             return PlainTextResponse(report.render_text(report_dict))
         return JSONResponse(content=report_dict)
 
-    @app.get("/sessions/{session_id}/bringup", dependencies=[AuthDep])
+    @app.get(
+        "/sessions/{session_id}/bringup",
+        dependencies=[AuthDep],
+        responses=error_responses(*AUTHED, 404, 422, handler_422=True),
+    )
     def get_session_bringup(session_id: str, session_dir: SessionDirDep, gate: str | None = None):
         report_path = session_dir / "report.json"
         if not report_path.is_file():
@@ -325,7 +336,11 @@ def create_app(settings: Settings | None = None, chat_service: Any = None) -> Fa
         )
         return result.to_dict()
 
-    @app.get("/sessions/{session_id}/series", dependencies=[AuthDep])
+    @app.get(
+        "/sessions/{session_id}/series",
+        dependencies=[AuthDep],
+        responses=error_responses(*AUTHED, 404, 422, handler_422=True),
+    )
     def get_session_series(
         session_id: str,
         session_dir: SessionDirDep,
@@ -341,7 +356,11 @@ def create_app(settings: Settings | None = None, chat_service: Any = None) -> Fa
         names = _parse_signal_names(signals, available, error_status=422)
         return series.build_response(session_id, available, names, max_points, from_ms, to_ms)
 
-    @app.get("/sessions/{session_id}/track", dependencies=[AuthDep])
+    @app.get(
+        "/sessions/{session_id}/track",
+        dependencies=[AuthDep],
+        responses=error_responses(*AUTHED, 404, 422, handler_422=True),
+    )
     def get_session_track(
         session_id: str,
         session_dir: SessionDirDep,
@@ -424,14 +443,21 @@ def create_app(settings: Settings | None = None, chat_service: Any = None) -> Fa
             "segments": segments,
         }
 
-    @app.get("/sessions/{session_id}/summary", dependencies=[AuthDep])
+    @app.get(
+        "/sessions/{session_id}/summary",
+        dependencies=[AuthDep],
+        # FastAPI adds a 422 for the path parameter; declared here so it uses the shared model.
+        responses=error_responses(*AUTHED, 404, 422),
+    )
     def get_session_summary(session_id: str, session_dir: SessionDirDep) -> dict:
         try:
             return ride_summary.load_ride_summary(session_dir, session_id)
         except ride_summary.NoRideSummary as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    @app.get("/rides", dependencies=[AuthDep])
+    @app.get(
+        "/rides", dependencies=[AuthDep], responses=error_responses(*AUTHED, 422, handler_422=True)
+    )
     def list_rides(
         request: Request,
         settings: SettingsDep,
@@ -463,10 +489,7 @@ def create_app(settings: Settings | None = None, chat_service: Any = None) -> Fa
         dependencies=[AuthDep],
         tags=["chat"],
         response_model=ChatResponse,
-        responses={
-            429: {"description": "rate limited (Retry-After header)"},
-            503: {"description": "chat disabled or the `chat` extra is not installed"},
-        },
+        responses=error_responses(*AUTHED, 400, 422, 429),
     )
     async def chat(body: ChatRequest, request: Request) -> ChatResponse | JSONResponse:
         """Rider assistant (D-121): the local LLM only phrases a vehicle-mcp tool result."""
@@ -482,7 +505,12 @@ def create_app(settings: Settings | None = None, chat_service: Any = None) -> Fa
             )
         return await chat_service.answer(body, token)
 
-    @app.get("/faults", dependencies=[AuthDep], tags=["faults"])
+    @app.get(
+        "/faults",
+        dependencies=[AuthDep],
+        tags=["faults"],
+        responses=error_responses(*AUTHED, 422, handler_422=True),
+    )
     def list_faults(subsystem: str | None = None, include_unconfirmed: bool = False) -> dict:
         if subsystem is not None and subsystem not in faults.subsystems():
             raise HTTPException(
@@ -495,7 +523,12 @@ def create_app(settings: Settings | None = None, chat_service: Any = None) -> Fa
             "entries": faults.list_entries(subsystem, include_unconfirmed),
         }
 
-    @app.get("/faults/{fault_id}", dependencies=[AuthDep], tags=["faults"])
+    @app.get(
+        "/faults/{fault_id}",
+        dependencies=[AuthDep],
+        tags=["faults"],
+        responses=error_responses(*AUTHED, 404, 422),
+    )
     def get_fault(fault_id: str, include_unconfirmed: bool = False) -> dict:
         try:
             entry = faults.get_entry(fault_id, include_unconfirmed)
@@ -508,7 +541,11 @@ def create_app(settings: Settings | None = None, chat_service: Any = None) -> Fa
             raise HTTPException(status_code=404, detail=f"unknown fault: {fault_id}")
         return {"defs_version": defs_version(), "vehicle": faults.VEHICLE, "entry": entry}
 
-    @app.get("/sessions/{session_id}/stats", dependencies=[AuthDep])
+    @app.get(
+        "/sessions/{session_id}/stats",
+        dependencies=[AuthDep],
+        responses=error_responses(*AUTHED, 404, 422),
+    )
     def get_session_stats(
         session_id: str,
         session_dir: SessionDirDep,

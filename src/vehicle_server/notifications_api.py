@@ -18,6 +18,7 @@ from vehicle_server import notifications
 from vehicle_server.accounts import AccountStore
 from vehicle_server.auth import can_read_all, is_user
 from vehicle_server.config import Settings
+from vehicle_server.errors import AUTHED, error_responses
 
 
 class NotificationOut(BaseModel):
@@ -59,7 +60,11 @@ def build_router(require_token: Callable[..., str], settings: Settings) -> APIRo
 
     ScopeDep = Annotated[tuple[str, Any], Depends(scope_of)]
 
-    @router.get("/notifications", response_model=NotificationsOut)
+    @router.get(
+        "/notifications",
+        response_model=NotificationsOut,
+        responses=error_responses(*AUTHED, 422),
+    )
     def list_notifications(
         request: Request,
         scope: ScopeDep,
@@ -77,13 +82,23 @@ def build_router(require_token: Callable[..., str], settings: Settings) -> APIRo
             limit,
         )
 
-    @router.post("/notifications/read-all", status_code=204, response_class=Response)
+    @router.post(
+        "/notifications/read-all",
+        status_code=204,
+        response_class=Response,
+        responses=error_responses(*AUTHED),
+    )
     def read_all(scope: ScopeDep) -> Response:
         caller, devices = scope
         notifications.mark_all_read(settings.notifications_db_path, caller, devices)
         return Response(status_code=204)
 
-    @router.post("/notifications/{notification_id}/read", status_code=204, response_class=Response)
+    @router.post(
+        "/notifications/{notification_id}/read",
+        status_code=204,
+        response_class=Response,
+        responses=error_responses(*AUTHED, 404, 422),
+    )
     def read_one(notification_id: int, scope: ScopeDep) -> Response:
         caller, devices = scope
         if (
