@@ -1,0 +1,46 @@
+"""The provider interface and its one error type (pure: no optional dependency)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
+
+if TYPE_CHECKING:
+    from vehicle_server.chat.planner import Plan
+    from vehicle_server.chat.runner import ToolSpec
+
+ERROR_KINDS = ("auth", "rate_limit", "timeout", "network", "refusal", "bad_response", "upstream")
+
+
+class ProviderError(RuntimeError):
+    """Any provider failure. `kind` is one of ERROR_KINDS; the message is safe to log.
+
+    Never carries an upstream body, a key or a request header.
+    """
+
+    def __init__(self, message: str, kind: str = "upstream") -> None:
+        super().__init__(message)
+        self.kind = kind
+
+
+@dataclass(frozen=True)
+class ModelInfo:
+    id: str
+    label: str
+
+
+@runtime_checkable
+class Provider(Protocol):
+    async def choose_tool(
+        self, tools: list[ToolSpec], question: str, session_id: str | None
+    ) -> Plan | None:
+        """The validated plan, None when the model chose no tool; ProviderError otherwise."""
+        ...
+
+    async def phrase(self, messages: list[dict[str, str]], max_tokens: int = 1024) -> str:
+        """Free text for `messages` (system + user); ProviderError on any failure."""
+        ...
+
+    async def list_models(self) -> list[ModelInfo]: ...
+
+    async def aclose(self) -> None: ...

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from vehicle_server.chat.keywords import match_keywords
-from vehicle_server.chat.llm import Llm, LlmError
+from vehicle_server.chat.providers.base import Provider, ProviderError
 from vehicle_server.chat.runner import ToolSpec
 from vehicle_server.ingest import SESSION_ID_RE
 
@@ -91,12 +92,19 @@ def _describe(spec: ToolSpec) -> str:
     return f"- {spec.name}({fields}): {first_line[:140]}"
 
 
+DEFAULT_REPLY = '{"tool": <tool name or null>, "arguments": {...}}'
+
+
 def build_messages(
-    tools: list[ToolSpec], message: str, session_id: str | None
+    tools: list[ToolSpec],
+    message: str,
+    session_id: str | None,
+    reply: str = DEFAULT_REPLY,
+    none_word: str = "null",
 ) -> list[dict[str, str]]:
     system = (
         "You route a motorcycle rider's question to exactly one read-only tool. Reply with JSON "
-        '{"tool": <tool name or null>, "arguments": {...}} and nothing else. Use null when no '
+        f"{reply} and nothing else. Use {none_word} when no "
         "tool can answer. Only use argument names listed for the tool (* = required). Never "
         "invent session ids or signal names.\nTools:\n" + "\n".join(_describe(t) for t in tools)
     )
@@ -134,19 +142,19 @@ def _keyword_plan(message: str, tools: dict[str, ToolSpec], session_id: str | No
 
 
 async def choose_tool(
-    llm: Llm, tools: list[ToolSpec], message: str, session_id: str | None
+    providers: Sequence[Provider],
+    tools: list[ToolSpec],
+    message: str,
+    session_id: str | None,
 ) -> Plan | None:
-    """LLM choice with JSON-schema output; keyword matcher when the LLM fails or says none."""
+    """Provider choice, tried in order; the keyword matcher when all fail or say none."""
     by_name = {spec.name: spec for spec in tools}
-    try:
-        raw = await llm.complete(
-            build_messages(tools, message, session_id),
-            schema=build_schema(sorted(by_name)),
-            max_tokens=200,
-        )
-        plan = parse_choice(raw, by_name, session_id)
-        if plan is not None:
-            return plan
-    except (LlmError, InvalidChoice) as exc:
-        log.info("tool choice by LLM failed (%s); using the keyword matcher", exc)
+    for provider in providers:
+        try:
+            plan = await provider.choose_tool(tools, message, session_id)
+            if plan is not None:
+                return plan
+            break  # the model chose no tool: not a failure, do not ask the next provider
+        except ProviderError as exc:
+            log.info("tool choice by a provider failed (%s); trying the next", exc)
     return _keyword_plan(message, by_name, session_id)

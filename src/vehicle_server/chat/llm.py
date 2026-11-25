@@ -1,4 +1,5 @@
-"""Client of the local OpenAI-compatible LLM server (llama.cpp `llama-server`, D-121)."""
+"""Client of an OpenAI-compatible chat server: the local llama.cpp `llama-server` (D-121) and,
+with a base URL and a bearer key, any OpenAI-compatible distributor (D-124)."""
 
 from __future__ import annotations
 
@@ -6,9 +7,16 @@ from typing import Any, Protocol
 
 import httpx
 
+from vehicle_server.chat.providers.base import ModelInfo, ProviderError
 
-class LlmError(RuntimeError):
-    """The LLM server is unreachable, timed out or answered nonsense (message is safe to log)."""
+# Kept as the historic name: the LLM transport and the providers raise the same error.
+LlmError = ProviderError
+
+MAX_MODELS = 500
+# Statuses an endpoint answers when it does not know a `response_format` kind.
+_REJECTED = frozenset({400, 404, 415, 422})
+# Constraint ladder: JSON schema, then plain JSON mode, then nothing (the planner validates).
+_MODES = ("json_schema", "json_object", "none")
 
 
 class Llm(Protocol):
@@ -23,8 +31,34 @@ class Llm(Protocol):
     async def aclose(self) -> None: ...
 
 
+def _response_format(mode: str, schema: dict[str, Any]) -> dict[str, Any] | None:
+    if mode == "json_schema":
+        return {
+            "type": "json_schema",
+            "json_schema": {"name": "tool_choice", "strict": True, "schema": schema},
+        }
+    if mode == "json_object":
+        return {"type": "json_object"}
+    return None
+
+
+def _kind_of(exc: httpx.HTTPError) -> str:
+    if isinstance(exc, httpx.TimeoutException):
+        return "timeout"
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        if status in (401, 403):
+            return "auth"
+        return "rate_limit" if status == 429 else "upstream"
+    return "network"
+
+
 class OpenAiCompatLlm:
-    """`POST {base_url}/chat/completions`; `schema` asks for JSON-schema constrained output."""
+    """`POST {base_url}/chat/completions`; `schema` asks for JSON-schema constrained output.
+
+    An endpoint that rejects `json_schema` is retried with `json_object`, then without any
+    `response_format`; the lowest mode that worked is remembered. The caller validates the JSON.
+    """
 
     def __init__(
         self,
@@ -32,10 +66,19 @@ class OpenAiCompatLlm:
         model: str,
         timeout_s: float,
         client: httpx.AsyncClient | None = None,
+        api_key: str | None = None,
     ) -> None:
-        self._url = base_url.rstrip("/") + "/chat/completions"
+        self._base = base_url.rstrip("/")
         self._model = model
         self._client = client or httpx.AsyncClient(timeout=timeout_s)
+        self._headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        self._mode = 0
+
+    async def _post(self, body: dict[str, Any]) -> httpx.Response:
+        response = await self._client.post(
+            self._base + "/chat/completions", json=body, headers=self._headers
+        )
+        return response
 
     async def complete(
         self,
@@ -50,22 +93,46 @@ class OpenAiCompatLlm:
             "temperature": 0,
             "max_tokens": max_tokens,
         }
-        if schema is not None:
-            body["response_format"] = {
-                "type": "json_schema",
-                "json_schema": {"name": "tool_choice", "strict": True, "schema": schema},
-            }
         try:
-            response = await self._client.post(self._url, json=body)
+            response = await self._post_with_mode(body, schema)
             response.raise_for_status()
             content = response.json()["choices"][0]["message"]["content"]
         except httpx.HTTPError as exc:
-            raise LlmError(f"LLM request failed: {type(exc).__name__}") from None
+            raise ProviderError(
+                f"LLM request failed: {type(exc).__name__}", _kind_of(exc)
+            ) from None
         except (ValueError, KeyError, IndexError, TypeError):
-            raise LlmError("LLM answered with an unexpected body") from None
+            raise ProviderError("LLM answered with an unexpected body", "bad_response") from None
         if not isinstance(content, str) or not content.strip():
-            raise LlmError("LLM answered with an empty message")
+            raise ProviderError("LLM answered with an empty message", "bad_response")
         return content.strip()
+
+    async def _post_with_mode(
+        self, body: dict[str, Any], schema: dict[str, Any] | None
+    ) -> httpx.Response:
+        if schema is None:
+            return await self._post(body)
+        while True:
+            fmt = _response_format(_MODES[self._mode], schema)
+            response = await self._post(body if fmt is None else {**body, "response_format": fmt})
+            if response.status_code in _REJECTED and self._mode < len(_MODES) - 1:
+                self._mode += 1
+                continue
+            return response
+
+    async def list_models(self) -> list[ModelInfo]:
+        try:
+            response = await self._client.get(self._base + "/models", headers=self._headers)
+            response.raise_for_status()
+            rows = response.json()["data"]
+            ids = [str(row["id"]) for row in rows if isinstance(row, dict) and "id" in row]
+        except httpx.HTTPError as exc:
+            raise ProviderError(
+                f"models request failed: {type(exc).__name__}", _kind_of(exc)
+            ) from None
+        except (ValueError, KeyError, TypeError):
+            raise ProviderError("models answered with an unexpected body", "bad_response") from None
+        return [ModelInfo(id=i, label=i) for i in ids[:MAX_MODELS]]
 
     async def aclose(self) -> None:
         await self._client.aclose()
