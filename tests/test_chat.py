@@ -205,7 +205,9 @@ def test_template_for_summary_and_faults(tmp_path: Path) -> None:
     llm = FakeLlm(LlmError("down"), LlmError("down"))
     client, _ = make_client(tmp_path, llm)
     summary = ask(client, "last ride summary", session_id=SID, locale="en").json()
-    assert "ride_distance: 12.35 km" in summary["answer"]
+    assert summary["answer"] == "You rode 12.3 km in about 15 min."
+    tr = ask(client, "son sürüş özeti", session_id=SID, locale="tr").json()
+    assert tr["answer"] == "12,3 km sürdün, yaklaşık 15 dk."
     faults = ask(client, "arıza").json()
     assert "F-001: weak battery" in faults["answer"]
     assert "durup" in faults["answer"]
@@ -217,7 +219,7 @@ def test_number_guard_rejects_invented_number(tmp_path: Path) -> None:
     body = ask(client).json()
     assert body["source"] == "template"
     assert "99" not in body["answer"]
-    assert "12,35" in body["answer"]
+    assert "12,3 km" in body["answer"]
 
 
 def test_number_guard_rejects_unit_conversion(tmp_path: Path) -> None:

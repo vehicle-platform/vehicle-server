@@ -101,7 +101,8 @@ VPS-ready; there is no VPS yet). Configuration comes from the environment or a `
 ## CLI
 
 ```bash
-uv run vehicle-server import <folder-or-zip>      # ingest a session, print its report
+uv run vehicle-server import <folder-or-zip> [--device-id ID]  # ingest a session, print its report (--device-id: record it like an upload by that device)
+uv run vehicle-server notify rebuild <session_id>|--all   # regenerate the rider notifications (D-123)
 uv run vehicle-server report <session_id>         # re-print a stored session's report
 uv run vehicle-server report <session_id> --format json
 uv run vehicle-server bringup <session_id> --gate V0 [--json]  # bring-up gate check (B0/V0/V1)
@@ -159,6 +160,33 @@ Riders get a personal, revocable login instead of sharing a device token. The op
 
 Scope: a user token reads only sessions, `/rides`, summaries and `/ws/live` batches whose `device_id` is bound to a vehicle it owns (a foreign session is the same `404` as an unknown one); it never uploads (`403`); `/faults` and `/chat` work (chat hands the user's token to vehicle-mcp, so the tools see the same scope). The `/auth/me`, `/vehicles`, `/auth/logout` and `/vehicles/claim` routes answer `403` to operator and device tokens. The per-address limit uses the socket peer: behind a reverse proxy it is the proxy's address, so the per-username and per-vehicle limits are the effective ones. A server with no operator/device token is still configured once an account exists. A live `/ws/live` subscription keeps the device set it had at connect time.
 
+### Rider notifications (D-123, PROVISIONAL)
+
+After each ride ingest (upload or CLI import; a failure is logged, recorded as `notifications.error` in the report and never fails the ingest) the server writes fixed Turkish notifications into `notifications.sqlite`, built from stored computed data only: `ride_summary` (distance km with one decimal, duration "18 dk 36 sn", stops, idle time), `data_quality` (report status warn/fail and at most 3 human labels of missing inputs; "Eksik veri"; `fail` = `warning`), `outlook` (a pre-ride note from the device's last 5 rides: typical warm-up time and the last recording's state; one per device, replaced by the next ride) and `fault`. The `fault` kind is in the API but nothing writes it yet: the server has only the static catalog (`GET /faults`) and the stored reports carry no DTC or per-session fault data to match, so there is nothing to generate from. Rows are keyed per device and resolved to a vehicle at read time. Re-uploads and `vehicle-server notify rebuild <session-id>|--all` are idempotent (ids and read state are kept; stale rows of a session are removed).
+
+| Method & path | Description |
+|---|---|
+| `GET /notifications?since_id=0&limit=50` | `limit` 1..100. Returns `{notifications: [{id, vehicle_id\|null, kind: ride_summary\|fault\|data_quality\|outlook, severity: info\|warning\|critical, title, body, session_id\|null, fault_id\|null, created_utc, read}], latest_id}` ordered by `id` ascending. `latest_id` is the id of the last item returned (or `since_id` when none), so a client that polls with `since_id=latest_id` never skips a row. Scope: the operator and `reader` devices see all; a user the devices of its vehicles; a device token the devices of its own vehicle (itself when unbound). |
+| `POST /notifications/{id}/read` | `204`; `404` for an id outside the caller's scope (same as an unknown id). |
+| `POST /notifications/read-all` | `204`. |
+
+Read state is per caller (`user:<name>`, `operator` or the device id). Delivery is pull-only (no push provider).
+
+### Chat answers and rider text
+
+`src/vehicle_server/rider_text.py` holds the small Turkish/English label and unit table used by the `/chat` templates and the notifications: durations as "18 dk 36 sn", distances as km with one decimal, counts as integers. The template of `get_ride_summary` reads like "11,0 km sürdün, yaklaşık 18 dk 36 sn. 3 kez durdun, rölantide 2 dk 18 sn geçti." Formatting only converts the tool's own values (no new math), so the numbers stay inside the number guard's rounding rule.
+
+### Demo flow (synthetic session for a login)
+
+```bash
+uv run python -m tests.make_demo_session --out /tmp/demo --zip
+uv run vehicle-server vehicle add --name Demo --device demo-bike     # prints vehicle_id + claim code
+uv run vehicle-server import /tmp/demo/synthetic-demo-20260101.zip --device-id demo-bike
+# register in the app (or POST /auth/register) with the printed vehicle id + claim code
+```
+
+`import --device-id ID` records the device exactly like an upload does (index and report), so an account that owns the vehicle bound to that device sees the session and its notifications; without it a CLI import has no device and only the operator reads it.
+
 A session upload is a zip with `meta.json`, `telemetry.csv`, `events.csv`,
 `summary.json` (and optional `imu.csv`, `gps.csv` and `signals.csv`) either at the zip root or inside one
 top-level folder -- see the session contract the phone app writes to.
@@ -193,6 +221,7 @@ Example `/rides?names=ride_distance,ride_time` response:
 ```
 $VEHICLE_DATA_DIR/
   auth.sqlite                      # D-122 accounts, user tokens (hashed), vehicles, claim codes (mode 0600)
+  notifications.sqlite             # D-123 rider notifications + per-principal read state
   index.sqlite                     # one row per ingested session (has_imu, has_gps, has_vehicle_signals, has_derived)
   sessions/<session_id>/
     raw/                           # the uploaded files, verbatim

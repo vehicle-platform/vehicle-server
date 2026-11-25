@@ -331,6 +331,23 @@ class AccountStore:
             ).fetchone()
             return str(row["vehicle_id"]) if row else None
 
+    def device_vehicle_map(self) -> dict[str, str]:
+        """device_id -> vehicle_id for every bound device."""
+        with self._read() as conn:
+            if conn is None:
+                return {}
+            rows = conn.execute("SELECT device_id, vehicle_id FROM vehicle_devices").fetchall()
+            return {r["device_id"]: r["vehicle_id"] for r in rows}
+
+    def devices_of_vehicle(self, vehicle_id: str) -> frozenset[str]:
+        with self._read() as conn:
+            if conn is None:
+                return frozenset()
+            rows = conn.execute(
+                "SELECT device_id FROM vehicle_devices WHERE vehicle_id = ?", (vehicle_id,)
+            ).fetchall()
+            return frozenset(r["device_id"] for r in rows)
+
     def list_vehicles(self) -> list[VehicleInfo]:
         with self._read() as conn:
             if conn is None:

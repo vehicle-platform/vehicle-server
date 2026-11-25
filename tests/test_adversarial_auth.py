@@ -338,3 +338,12 @@ def test_user_tokens_are_not_interchangeable_by_case_or_concat(user_world):
     assert client.get("/sessions", headers=_bearer(token + "x")).status_code == 401
     assert client.get("/sessions", headers=_bearer(token[:-1])).status_code == 401
     assert client.get("/sessions", headers=_bearer(token.swapcase())).status_code == 401
+
+
+def test_foreign_notification_is_indistinguishable_from_an_unknown_one(user_world):
+    """Notification scope (D-123): another principal's id answers like a missing one."""
+    client, _store, token = user_world
+    unknown = client.post("/notifications/424242/read", headers=_bearer(token))
+    other = client.post("/notifications/1/read", headers=_bearer(TOK_B))
+    assert unknown.status_code == other.status_code == 404
+    assert unknown.json() == other.json()

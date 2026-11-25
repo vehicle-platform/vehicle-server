@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from vehicle_server import rider_text
+
 MAX_LINES = 8
 
 UNSUPPORTED = {
@@ -78,16 +80,31 @@ def _sessions(result: dict[str, Any], locale: str) -> list[str]:
 
 
 def _ride_summary(result: dict[str, Any], locale: str) -> list[str]:
-    lines = []
+    """A natural sentence from the rider-relevant values, then the other labelled scalars.
+
+    Every number is the tool's own value, only converted to a unit the rider reads
+    (seconds -> "18 dk 36 sn", km with one decimal); nothing is computed.
+    """
+    scalars: dict[str, tuple[float, str | None]] = {}
     for entry in result.get("signals", []):
         if not isinstance(entry, dict) or entry.get("kind") != "scalar":
             continue
         value = entry.get("value")
+        name = entry.get("name")
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             continue
-        unit = entry.get("unit")
-        suffix = f" {unit}" if isinstance(unit, str) and unit else ""
-        lines.append(f"{entry.get('name')}: {fmt_number(value, locale)}{suffix}")
+        if isinstance(name, str):
+            unit = entry.get("unit")
+            scalars[name] = (float(value), unit if isinstance(unit, str) else None)
+    lines: list[str] = []
+    sentence = rider_text.ride_sentence({k: v[0] for k, v in scalars.items()}, locale)
+    if sentence:
+        lines.append(sentence)
+    for name, (value, unit) in scalars.items():
+        if name in rider_text.SENTENCE_NAMES:
+            continue
+        text = rider_text.format_value(name, value, unit, locale)
+        lines.append(f"{rider_text.label(name, locale) or name}: {text}")
     return lines
 
 
