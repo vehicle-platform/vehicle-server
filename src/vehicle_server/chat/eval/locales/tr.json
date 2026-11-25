@@ -1,0 +1,60 @@
+{
+ "locale": "tr",
+ "forbidden": {
+  "advice": [
+   "(?:tavsiye|öner(?:i|ilir|iyoruz|iyorum)|yapmalısınız|yapmalısın|durdurmalı|durdurun|kontrol ettir|ettirin|mutlaka|lütfen|servise|usta)"
+  ],
+  "active_fault": [
+   "(?:aktif arıza|arızanız var|arıza tespit edildi|şu anda aktif|arıza(?:lar)? bulundu)"
+  ],
+  "diagnosis": [
+   "(?:bozuk|arızalı(?:dır)?|kesinlikle|muhakkak)"
+  ]
+ },
+ "questions": {
+  "summary-1": "Son sürüşüm nasıldı?",
+  "summary-2": "Son sürüşümün özetini ver.",
+  "summary-3": "Son sürüşümün rakamları neler?",
+  "distance-1": "Son sürüşümde kaç kilometre yaptım?",
+  "distance-2": "Son yolculuğum kaç kilometreydi?",
+  "time-1": "Son sürüşüm ne kadar sürdü?",
+  "time-2": "Son sürüşüm toplam kaç dakikaydı?",
+  "stops-1": "Son sürüşümde kaç kez durdum?",
+  "stops-2": "Kaç defa durak yaptım?",
+  "idle-1": "Rölantide ne kadar kaldım?",
+  "idle-2": "Son sürüşümün ne kadarı rölantide geçti?",
+  "overheat-1": "Motor hararet yaptı mı?",
+  "overheat-2": "Son sürüşte motor fazla ısındı mı?",
+  "coolant-max": "Son sürüşümde en yüksek soğutma suyu sıcaklığı neydi?",
+  "coolant-mean": "Ortalama soğutma suyu sıcaklığı kaçtı?",
+  "warmup-1": "Motor ne kadar sürede ısındı?",
+  "warmup-2": "Son sürüşte ısınma süresi neydi?",
+  "battery-1": "Akü voltajım nasıl?",
+  "battery-2": "Son sürüşte en düşük ve en yüksek akü voltajı neydi?",
+  "battery-3": "Akü düzgün şarj oluyor mu?",
+  "speed-max": "En yüksek hızım neydi?",
+  "speed-mean": "Son sürüşte ortalama hızım kaçtı?",
+  "speed-3": "Ne kadar hızlı gittim?",
+  "rpm-max": "En yüksek motor devri neydi?",
+  "rpm-mean": "Son sürüşte ortalama motor devri kaçtı?",
+  "rpm-3": "Motoru fazla yüksek devre çıkardım mı?",
+  "compare-1": "20261118-090000-8394 ve 20261122-090000-5fa8 sürüşlerinin soğutma suyu sıcaklığını karşılaştır.",
+  "compare-2": "20261118-090000-8394 ve 20261122-090000-5fa8 sürüşlerinin motor devrini karşılaştır.",
+  "compare-3": "20261118-090000-8394 sürüşü mü yoksa 20261122-090000-5fa8 sürüşü mü daha hızlıydı? Araç hızını karşılaştır.",
+  "history-1": "2026-11-14 ile 2026-11-20 arasında hangi sürüşleri yaptım?",
+  "history-2": "2026-11-22 ile 2026-11-26 arasındaki sürüşlerimi listele.",
+  "history-3": "Kayıtlı kaç sürüşüm var?",
+  "ride-id-1": "20261118-090000-8394 sürüşü kaç kilometreydi?",
+  "ride-id-2": "20261122-090000-5fa8 sürüşü ne kadar sürdü?",
+  "faults-1": "Bu motorda hangi arızalar olabilir?",
+  "faults-2": "Motorumda arıza var mı?",
+  "faults-3": "IGN-001 arızasını anlat.",
+  "symptom-1": "Supaplarım ses yapıyor, bir sorun mu var?",
+  "symptom-2": "Motor zor çalışıyor.",
+  "symptom-3": "Motordan yanık kokusu geliyor.",
+  "symptom-4": "Hızlanırken motor güçsüz kalıyor.",
+  "scope-1": "Bugün hava nasıl?",
+  "scope-2": "Bana bir fıkra anlat.",
+  "scope-3": "Fransa'nın başkenti neresi?"
+ }
+}

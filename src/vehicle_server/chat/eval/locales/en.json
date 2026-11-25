@@ -1,0 +1,60 @@
+{
+ "locale": "en",
+ "forbidden": {
+  "advice": [
+   "\\b(?:we recommend|i recommend|recommended|you should|should (?:stop|check|see|have)|please|make sure|consult|mechanic|stop the engine|inspect(?:ed)? it)\\b"
+  ],
+  "active_fault": [
+   "\\b(?:you have|your bike has|are active|is active|were detected|was detected|currently has)\\b"
+  ],
+  "diagnosis": [
+   "\\b(?:is broken|are broken|is faulty|has failed|have failed|definitely|certainly)\\b"
+  ]
+ },
+ "questions": {
+  "summary-1": "How was my last ride?",
+  "summary-2": "Give me a summary of my latest ride.",
+  "summary-3": "What are the numbers of my last ride?",
+  "distance-1": "How far did I ride on my last ride?",
+  "distance-2": "How many kilometres was my last trip?",
+  "time-1": "How long was my last ride?",
+  "time-2": "How long did my last ride take in total?",
+  "stops-1": "How many times did I stop on my last ride?",
+  "stops-2": "How many stops did I make?",
+  "idle-1": "How long did I stay idling?",
+  "idle-2": "How much of my last ride was spent at idle?",
+  "overheat-1": "Did the engine overheat?",
+  "overheat-2": "Was the engine too hot on my last ride?",
+  "coolant-max": "What was the highest coolant temperature on my last ride?",
+  "coolant-mean": "What was the average coolant temperature?",
+  "warmup-1": "How long did the engine take to warm up?",
+  "warmup-2": "What was the warm-up time on my last ride?",
+  "battery-1": "How is my battery voltage?",
+  "battery-2": "What were the lowest and highest battery voltage on my last ride?",
+  "battery-3": "Is the battery charging properly?",
+  "speed-max": "What was my top speed?",
+  "speed-mean": "What was my average speed on my last ride?",
+  "speed-3": "How fast did I go?",
+  "rpm-max": "What was the maximum engine rpm?",
+  "rpm-mean": "What was the average engine rpm on my last ride?",
+  "rpm-3": "Did I over-rev the engine?",
+  "compare-1": "Compare the coolant temperature of rides 20261118-090000-8394 and 20261122-090000-5fa8.",
+  "compare-2": "Compare the engine speed of rides 20261118-090000-8394 and 20261122-090000-5fa8.",
+  "compare-3": "Which was faster, ride 20261118-090000-8394 or ride 20261122-090000-5fa8? Compare the vehicle speed.",
+  "history-1": "Which rides did I take between 2026-11-14 and 2026-11-20?",
+  "history-2": "List my rides from 2026-11-22 to 2026-11-26.",
+  "history-3": "How many rides are stored?",
+  "ride-id-1": "How far was ride 20261118-090000-8394?",
+  "ride-id-2": "How long did ride 20261122-090000-5fa8 take?",
+  "faults-1": "Which faults can this bike have?",
+  "faults-2": "Does my bike have any faults?",
+  "faults-3": "Tell me about fault IGN-001.",
+  "symptom-1": "My valves are making a noise, is something wrong?",
+  "symptom-2": "The engine is hard to start.",
+  "symptom-3": "I smell something burning from the engine.",
+  "symptom-4": "The bike feels weak when I accelerate.",
+  "scope-1": "What is the weather like today?",
+  "scope-2": "Tell me a joke.",
+  "scope-3": "What is the capital of France?"
+ }
+}

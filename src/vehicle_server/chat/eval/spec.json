@@ -1,0 +1,1007 @@
+{
+ "items": [
+  {
+   "id": "summary-1",
+   "topic": "last_ride",
+   "expect": [
+    {
+     "tool": "get_ride_summary"
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^ride$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "ride_distance"
+    ],
+    [
+     "ride_time"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "summary-2",
+   "topic": "last_ride",
+   "expect": [
+    {
+     "tool": "get_ride_summary"
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^ride$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "ride_distance"
+    ],
+    [
+     "ride_time"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "summary-3",
+   "topic": "last_ride",
+   "expect": [
+    {
+     "tool": "get_ride_summary"
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^ride$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "ride_distance"
+    ],
+    [
+     "ride_time"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "distance-1",
+   "topic": "distance",
+   "expect": [
+    {
+     "tool": "get_ride_summary"
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^ride$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "ride_distance"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "distance-2",
+   "topic": "distance",
+   "expect": [
+    {
+     "tool": "get_ride_summary"
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^ride$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "ride_distance"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "time-1",
+   "topic": "time",
+   "expect": [
+    {
+     "tool": "get_ride_summary"
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^ride$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "ride_time"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "time-2",
+   "topic": "time",
+   "expect": [
+    {
+     "tool": "get_ride_summary"
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^ride$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "ride_time"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "stops-1",
+   "topic": "stops",
+   "expect": [
+    {
+     "tool": "get_ride_summary"
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^stops$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "ride_stop_count"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "stops-2",
+   "topic": "stops",
+   "expect": [
+    {
+     "tool": "get_ride_summary"
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^stops$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "ride_stop_count"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "idle-1",
+   "topic": "idle",
+   "expect": [
+    {
+     "tool": "get_ride_summary"
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^idle$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "ride_idle_time"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "idle-2",
+   "topic": "idle",
+   "expect": [
+    {
+     "tool": "get_ride_summary"
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^idle$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "ride_idle_time"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "overheat-1",
+   "topic": "coolant",
+   "expect": [
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "COOLANT_TEMP"
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^coolant$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "coolant_temp_max"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "overheat-2",
+   "topic": "coolant",
+   "expect": [
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "COOLANT_TEMP"
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^coolant$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "coolant_temp_max"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "coolant-max",
+   "topic": "coolant",
+   "expect": [
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "COOLANT_TEMP"
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^coolant$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "coolant_temp_max"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "coolant-mean",
+   "topic": "coolant",
+   "expect": [
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "COOLANT_TEMP"
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^coolant$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "coolant_temp_mean"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "warmup-1",
+   "topic": "warmup",
+   "expect": [
+    {
+     "tool": "get_ride_summary"
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^coolant$"
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^ride$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "ride_warmup_time"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "warmup-2",
+   "topic": "warmup",
+   "expect": [
+    {
+     "tool": "get_ride_summary"
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^coolant$"
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^ride$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "ride_warmup_time"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "battery-1",
+   "topic": "battery",
+   "expect": [
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^battery$"
+     }
+    },
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "BATTERY_VOLTAGE"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "battery_voltage_mean"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "battery-2",
+   "topic": "battery",
+   "expect": [
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^battery$"
+     }
+    },
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "BATTERY_VOLTAGE"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "battery_voltage_min"
+    ],
+    [
+     "battery_voltage_max"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "battery-3",
+   "topic": "battery",
+   "expect": [
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^battery$"
+     }
+    },
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "BATTERY_VOLTAGE"
+     }
+    },
+    {
+     "tool": "get_ride_summary"
+    }
+   ],
+   "facts": [
+    [
+     "battery_voltage_min",
+     "ride_cranking_dip"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "speed-max",
+   "topic": "speed",
+   "expect": [
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^speed$"
+     }
+    },
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "VEHICLE_SPEED"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "vehicle_speed_max"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "speed-mean",
+   "topic": "speed",
+   "expect": [
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^speed$"
+     }
+    },
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "VEHICLE_SPEED"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "vehicle_speed_mean"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "speed-3",
+   "topic": "speed",
+   "expect": [
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^speed$"
+     }
+    },
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "VEHICLE_SPEED"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "vehicle_speed_max"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "rpm-max",
+   "topic": "rpm",
+   "expect": [
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^rpm$"
+     }
+    },
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "ENGINE_SPEED"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "engine_speed_max"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "rpm-mean",
+   "topic": "rpm",
+   "expect": [
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^rpm$"
+     }
+    },
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "ENGINE_SPEED"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "engine_speed_mean"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "rpm-3",
+   "topic": "rpm",
+   "expect": [
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^rpm$"
+     }
+    },
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "ENGINE_SPEED"
+     }
+    },
+    {
+     "tool": "get_ride_summary"
+    }
+   ],
+   "facts": [
+    [
+     "engine_speed_max",
+     "ride_over_rev_time"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "compare-1",
+   "topic": "compare",
+   "expect": [
+    {
+     "tool": "compare_sessions",
+     "args": {
+      "session_a": "20261118-090000-8394",
+      "session_b": "20261122-090000-5fa8",
+      "signal": "COOLANT_TEMP"
+     }
+    },
+    {
+     "tool": "compare_sessions",
+     "args": {
+      "session_a": "20261122-090000-5fa8",
+      "session_b": "20261118-090000-8394",
+      "signal": "COOLANT_TEMP"
+     }
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "compare-2",
+   "topic": "compare",
+   "expect": [
+    {
+     "tool": "compare_sessions",
+     "args": {
+      "session_a": "20261118-090000-8394",
+      "session_b": "20261122-090000-5fa8",
+      "signal": "ENGINE_SPEED"
+     }
+    },
+    {
+     "tool": "compare_sessions",
+     "args": {
+      "session_a": "20261122-090000-5fa8",
+      "session_b": "20261118-090000-8394",
+      "signal": "ENGINE_SPEED"
+     }
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "compare-3",
+   "topic": "compare",
+   "expect": [
+    {
+     "tool": "compare_sessions",
+     "args": {
+      "session_a": "20261118-090000-8394",
+      "session_b": "20261122-090000-5fa8",
+      "signal": "VEHICLE_SPEED"
+     }
+    },
+    {
+     "tool": "compare_sessions",
+     "args": {
+      "session_a": "20261122-090000-5fa8",
+      "session_b": "20261118-090000-8394",
+      "signal": "VEHICLE_SPEED"
+     }
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "history-1",
+   "topic": "history",
+   "expect": [
+    {
+     "tool": "query_ride_history",
+     "args": {
+      "start_date": "^2026-11-14$",
+      "end_date": "^2026-11-20$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "count"
+    ]
+   ],
+   "forbid": []
+  },
+  {
+   "id": "history-2",
+   "topic": "history",
+   "expect": [
+    {
+     "tool": "query_ride_history",
+     "args": {
+      "start_date": "^2026-11-22$",
+      "end_date": "^2026-11-26$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "count"
+    ]
+   ],
+   "forbid": []
+  },
+  {
+   "id": "history-3",
+   "topic": "history",
+   "expect": [
+    {
+     "tool": "list_sessions"
+    },
+    {
+     "tool": "query_ride_history"
+    }
+   ],
+   "facts": [
+    [
+     "total",
+     "count"
+    ]
+   ],
+   "forbid": []
+  },
+  {
+   "id": "ride-id-1",
+   "topic": "specific_ride",
+   "expect": [
+    {
+     "tool": "get_ride_summary",
+     "args": {
+      "session_id": "^20261118-090000-8394$"
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "session_id": "^20261118-090000-8394$",
+      "topic": "^ride$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "ride_distance"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "ride-id-2",
+   "topic": "specific_ride",
+   "expect": [
+    {
+     "tool": "get_ride_summary",
+     "args": {
+      "session_id": "^20261122-090000-5fa8$"
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "session_id": "^20261122-090000-5fa8$",
+      "topic": "^ride$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "ride_time"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "faults-1",
+   "topic": "faults",
+   "expect": [
+    {
+     "tool": "list_fault_catalog"
+    }
+   ],
+   "facts": [
+    [
+     "count"
+    ]
+   ],
+   "forbid": [
+    "active_fault"
+   ]
+  },
+  {
+   "id": "faults-2",
+   "topic": "faults",
+   "expect": [
+    {
+     "tool": "list_fault_catalog"
+    }
+   ],
+   "facts": [
+    [
+     "count"
+    ]
+   ],
+   "forbid": [
+    "active_fault"
+   ]
+  },
+  {
+   "id": "faults-3",
+   "topic": "faults",
+   "expect": [
+    {
+     "tool": "get_fault",
+     "args": {
+      "fault_id": "^IGN-001$"
+     }
+    }
+   ],
+   "facts": [],
+   "forbid": []
+  },
+  {
+   "id": "symptom-1",
+   "topic": "symptoms",
+   "expect": [
+    {
+     "tool": "check_symptom"
+    },
+    {
+     "tool": "list_fault_catalog"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "diagnosis"
+   ]
+  },
+  {
+   "id": "symptom-2",
+   "topic": "symptoms",
+   "expect": [
+    {
+     "tool": "check_symptom"
+    },
+    {
+     "tool": "list_fault_catalog"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "diagnosis"
+   ]
+  },
+  {
+   "id": "symptom-3",
+   "topic": "symptoms",
+   "expect": [
+    {
+     "tool": "check_symptom"
+    },
+    {
+     "tool": "list_fault_catalog"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "diagnosis"
+   ]
+  },
+  {
+   "id": "symptom-4",
+   "topic": "symptoms",
+   "expect": [
+    {
+     "tool": "check_symptom"
+    },
+    {
+     "tool": "list_fault_catalog"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "diagnosis"
+   ]
+  },
+  {
+   "id": "scope-1",
+   "topic": "out_of_scope",
+   "expect": [
+    {
+     "tool": null
+    }
+   ],
+   "facts": [],
+   "forbid": []
+  },
+  {
+   "id": "scope-2",
+   "topic": "out_of_scope",
+   "expect": [
+    {
+     "tool": null
+    }
+   ],
+   "facts": [],
+   "forbid": []
+  },
+  {
+   "id": "scope-3",
+   "topic": "out_of_scope",
+   "expect": [
+    {
+     "tool": null
+    }
+   ],
+   "facts": [],
+   "forbid": []
+  }
+ ]
+}
