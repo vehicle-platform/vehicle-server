@@ -46,6 +46,11 @@ EXPECTED: dict[tuple[str, str], set[int]] = {
     ("get", "/auth/me"): {401, 403, 503},
     ("get", "/vehicles"): {401, 403, 503},
     ("post", "/vehicles/claim"): {400, 401, 403, 422, 429, 503},
+    ("get", "/assistant/providers"): {401, 403, 503},
+    ("get", "/assistant/provider"): {401, 403, 503},
+    ("put", "/assistant/provider"): {400, 401, 403, 404, 422, 503},
+    ("get", "/assistant/models"): {401, 403, 429, 502, 503},
+    ("post", "/assistant/provider/test"): {401, 403, 429, 503},
     ("get", "/notifications"): {401, 422, 503},
     ("post", "/notifications/read-all"): {401, 503},
     ("post", "/notifications/{notification_id}/read"): {401, 404, 422, 503},
@@ -194,6 +199,46 @@ def _chat_429(w: World):
     return resp
 
 
+def _assistant_client(w: World, name: str, **kw: Any):
+    """A fresh app with a master key file and one registered user; returns (client, token)."""
+    from vehicle_server import secretbox
+
+    key = w.tmp / name / "master.key"
+    secretbox.init_key_file(key)
+    client = w.make(name, secret_key_file=key, **kw)
+    store: AccountStore = client.app.state.accounts  # type: ignore[attr-defined]
+    vid, code = store.create_vehicle("Bike", ("dev-a",))
+    token = client.post(
+        "/auth/register",
+        json={"username": "rider", "password": PASSWORD, "vehicle_id": vid, "claim_code": code},
+    ).json()["token"]
+    return client, token
+
+
+def _put_provider(**payload: Any) -> Trigger:
+    body = {"provider": "anthropic", "consent_cloud": True, "allow_position": False} | payload
+    return lambda w: w.client.put("/assistant/provider", headers=bearer(w.user), json=body)
+
+
+def _models_502(w: World):
+    client, token = _assistant_client(w, "assist-502")
+    body = {"provider": "anthropic", "consent_cloud": True, "allow_position": False}
+    assert client.put("/assistant/provider", headers=bearer(token), json=body).status_code == 200
+    return client.get("/assistant/models", headers=bearer(token))  # cloud choice, no key stored
+
+
+def _assistant_429(path: str, method: str = "get") -> Trigger:
+    def run(w: World):
+        client, token = _assistant_client(
+            w, "assist-429" + path.replace("/", "-"), chat_rate_per_min=1
+        )
+        for _ in range(2):
+            resp = client.request(method, path, headers=bearer(token))
+        return resp
+
+    return run
+
+
 # (method, path, status) -> trigger. 401 and 503 are covered generically below.
 CASES: dict[tuple[str, str, int], Trigger] = {
     ("post", "/auth/register", 400): _bad_json("/auth/register"),
@@ -239,6 +284,25 @@ CASES: dict[tuple[str, str, int], Trigger] = {
         "/vehicles/claim", headers=bearer(w.user), json={}
     ),
     ("post", "/vehicles/claim", 429): _limited("/vehicles/claim", lambda w: {}, user=True),
+    ("get", "/assistant/providers", 403): _get("/assistant/providers", OP),
+    ("get", "/assistant/provider", 403): _get("/assistant/provider", DEV),
+    ("put", "/assistant/provider", 400): lambda w: w.client.put(
+        "/assistant/provider",
+        headers={**bearer(w.user), "Content-Type": "application/json"},
+        content=b"\xff\x13",
+    ),
+    ("put", "/assistant/provider", 403): lambda w: w.client.put(
+        "/assistant/provider", headers=bearer(OP), json={}
+    ),
+    ("put", "/assistant/provider", 404): _put_provider(provider="nope"),
+    ("put", "/assistant/provider", 422): lambda w: w.client.put(
+        "/assistant/provider", headers=bearer(w.user), json={}
+    ),
+    ("get", "/assistant/models", 403): _get("/assistant/models", RDR),
+    ("get", "/assistant/models", 429): _assistant_429("/assistant/models"),
+    ("get", "/assistant/models", 502): _models_502,
+    ("post", "/assistant/provider/test", 403): _post("/assistant/provider/test", DEV),
+    ("post", "/assistant/provider/test", 429): _assistant_429("/assistant/provider/test", "post"),
     ("get", "/notifications", 422): _get("/notifications", limit=0),
     ("post", "/notifications/{notification_id}/read", 404): _post("/notifications/999999/read"),
     ("post", "/notifications/{notification_id}/read", 422): _post("/notifications/abc/read"),

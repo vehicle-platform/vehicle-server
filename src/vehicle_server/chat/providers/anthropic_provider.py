@@ -1,0 +1,163 @@
+"""Provider over the official `anthropic` SDK (D-124).
+
+Tool choice uses structured outputs (`output_config.format`, a JSON schema): forced
+`tool_choice` is rejected by the current models. A `refusal` stop reason is a provider failure
+(the service falls back to the local model). For the models that support it the server-side
+refusal fallback is on (`betas=["server-side-fallback-2026-07-01"]`, `fallbacks="default"`),
+through `client.beta.messages.create`. The SDK's own retries stay at their default.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import anthropic
+
+from vehicle_server.chat.planner import (
+    InvalidChoice,
+    Plan,
+    build_messages,
+    parse_choice,
+)
+from vehicle_server.chat.providers.base import ModelInfo, ProviderError
+from vehicle_server.chat.runner import ToolSpec
+
+DEFAULT_MODEL = "claude-opus-5-5"
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# Models the server-side refusal fallback applies to (Claude API only).
+FALLBACK_MODELS = frozenset(
+    {
+        "claude-opus-5-5",
+        "claude-opus-5",
+        "claude-sonnet-5-5",
+        "claude-fable-5-2",
+        "claude-fable-5-1",
+    }
+)
+# Model families that accept `output_config.effort` (older ones answer 400).
+EFFORT_PREFIXES = (
+    "claude-opus-5",
+    "claude-sonnet-5",
+    "claude-haiku-5",
+    "claude-fable",
+    "claude-mythos",
+)
+CHOICE_MAX_TOKENS = 1024
+MAX_MODELS = 200
+NO_TOOL = "none"
+_REPLY = '{"tool": <tool name or "none">, "arguments_json": "<the arguments as a JSON string>"}'
+
+
+def choice_schema(tool_names: list[str]) -> dict[str, Any]:
+    """Structured-output schema: closed objects only, so the arguments travel as a JSON string."""
+    return {
+        "type": "object",
+        "properties": {
+            "tool": {"type": "string", "enum": [*tool_names, NO_TOOL]},
+            "arguments_json": {"type": "string"},
+        },
+        "required": ["tool", "arguments_json"],
+        "additionalProperties": False,
+    }
+
+
+def translate_error(exc: Exception) -> ProviderError:
+    """Typed SDK exception -> ProviderError, most specific first; nothing of the body is kept."""
+    if isinstance(exc, (anthropic.AuthenticationError, anthropic.PermissionDeniedError)):
+        return ProviderError("anthropic rejected the key", "auth")
+    if isinstance(exc, anthropic.RateLimitError):
+        return ProviderError("anthropic rate limited", "rate_limit")
+    if isinstance(exc, anthropic.APITimeoutError):
+        return ProviderError("anthropic timed out", "timeout")
+    if isinstance(exc, anthropic.APIConnectionError):
+        return ProviderError("anthropic unreachable", "network")
+    if isinstance(exc, anthropic.APIStatusError):
+        return ProviderError(f"anthropic answered {exc.status_code}", "upstream")
+    return ProviderError("anthropic request failed", "upstream")
+
+
+class AnthropicProvider:
+    def __init__(
+        self,
+        api_key: str,
+        model: str | None = None,
+        timeout_s: float = 20.0,
+        client: Any = None,
+    ) -> None:
+        self._model = model or DEFAULT_MODEL
+        self._client: Any = client or anthropic.AsyncAnthropic(api_key=api_key, timeout=timeout_s)
+
+    async def _text(
+        self,
+        system: str | None,
+        messages: list[dict[str, str]],
+        max_tokens: int,
+        schema: dict[str, Any] | None = None,
+    ) -> str:
+        kwargs: dict[str, Any] = {
+            "model": self._model,
+            "max_tokens": max_tokens,
+            "messages": messages,
+        }
+        if system:
+            kwargs["system"] = system
+        output_config: dict[str, Any] = {}
+        if self._model.startswith(EFFORT_PREFIXES):
+            output_config["effort"] = "low"  # a routing / phrasing task is simple
+        if schema is not None:
+            output_config["format"] = {"type": "json_schema", "schema": schema}
+        if output_config:
+            kwargs["output_config"] = output_config
+        try:
+            if self._model in FALLBACK_MODELS:
+                response = await self._client.beta.messages.create(
+                    betas=[FALLBACK_BETA], fallbacks="default", **kwargs
+                )
+            else:
+                response = await self._client.messages.create(**kwargs)
+        except anthropic.APIError as exc:
+            raise translate_error(exc) from None
+        if response.stop_reason == "refusal":  # check before reading the content
+            raise ProviderError("anthropic refused the request", "refusal")
+        text = "".join(b.text for b in response.content if getattr(b, "type", "") == "text")
+        if not text.strip():
+            raise ProviderError("anthropic answered without text", "bad_response")
+        return str(text.strip())
+
+    async def choose_tool(
+        self, tools: list[ToolSpec], question: str, session_id: str | None
+    ) -> Plan | None:
+        by_name = {spec.name: spec for spec in tools}
+        built = build_messages(tools, question, session_id, _REPLY, f'"{NO_TOOL}"')
+        raw = await self._text(
+            built[0]["content"], built[1:], CHOICE_MAX_TOKENS, choice_schema(sorted(by_name))
+        )
+        try:
+            data = json.loads(raw)
+            name = None if data["tool"] == NO_TOOL else data["tool"]
+            arguments = json.loads(data["arguments_json"] or "{}")
+            return parse_choice(
+                json.dumps({"tool": name, "arguments": arguments}), by_name, session_id
+            )
+        except (ValueError, KeyError, TypeError, InvalidChoice):
+            raise ProviderError("unusable tool choice", "bad_response") from None
+
+    async def phrase(self, messages: list[dict[str, str]], max_tokens: int = 1024) -> str:
+        system = "\n".join(m["content"] for m in messages if m["role"] == "system") or None
+        rest = [m for m in messages if m["role"] != "system"]
+        return await self._text(system, rest, max_tokens)
+
+    async def list_models(self) -> list[ModelInfo]:
+        try:
+            out: list[ModelInfo] = []
+            async for model in self._client.models.list():
+                out.append(ModelInfo(model.id, getattr(model, "display_name", None) or model.id))
+                if len(out) >= MAX_MODELS:
+                    break
+        except anthropic.APIError as exc:
+            raise translate_error(exc) from None
+        return out
+
+    async def aclose(self) -> None:
+        await self._client.close()

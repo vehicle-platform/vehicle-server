@@ -20,7 +20,12 @@ mdf4 = ["asammdf>=8.8.28"]
 mqtt = ["aiomqtt>=2.3"]
 # Rider assistant POST /chat (chat/, D-121): mcp (MIT) spawns vehicle-mcp over stdio, httpx (BSD-3)
 # calls the local llama.cpp server. Imported lazily, only when VEHICLE_CHAT_ENABLED=1.
-chat = ["mcp>=2.3,<3", "httpx>=0.28"]
+chat = [
+    "mcp>=2.3,<3",
+    "httpx>=0.28",
+    "anthropic>=1.0",
+    "cryptography>=44",
+]
 
 [project.scripts]
 vehicle-server = "vehicle_server.cli:main"

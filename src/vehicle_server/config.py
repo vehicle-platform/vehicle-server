@@ -44,6 +44,22 @@ def check_llm_url(url: str, allow_insecure_http: bool = False) -> str:
     return url.strip().rstrip("/")
 
 
+def parse_trusted_proxies(value: str) -> frozenset[str]:
+    """`VEHICLE_TRUSTED_PROXIES`: comma-separated IP addresses (normalised); empty = none."""
+    out: set[str] = set()
+    for item in value.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        try:
+            out.add(str(ipaddress.ip_address(item)))
+        except ValueError:
+            raise ValueError(
+                "VEHICLE_TRUSTED_PROXIES must be comma-separated IP addresses"
+            ) from None
+    return frozenset(out)
+
+
 def _is_loopback(host: str) -> bool:
     if host.lower() in {"localhost", "localhost."}:
         return True
@@ -80,6 +96,10 @@ class Settings:
     chat_rate_per_min: int = 10
     # D-122: login/register attempts per minute per username (per address: 4x, per vehicle: 2x).
     auth_rate_per_min: int = 5
+    # D-124: master key file for the users' provider API keys (unset = cloud providers disabled)
+    # and the proxy peer addresses whose `X-Forwarded-Proto: https` is believed.
+    secret_key_file: Path | None = None
+    trusted_proxies: frozenset[str] = frozenset()
     # Flutter web build served read-only at /app (no auth: static files hold no data).
     web_app_dir: Path | None = None
 
@@ -133,6 +153,8 @@ def load_settings() -> Settings:
     if auth_rate < 1:
         raise ValueError("VEHICLE_AUTH_RATE_PER_MIN must be at least 1")
     web_dir = os.environ.get("VEHICLE_WEB_APP_DIR")
+    secret_key_file = os.environ.get("VEHICLE_SECRET_KEY_FILE")
+    trusted_proxies = parse_trusted_proxies(os.environ.get("VEHICLE_TRUSTED_PROXIES", ""))
     return Settings(
         data_dir=data_dir,
         api_token=api_token,
@@ -154,4 +176,6 @@ def load_settings() -> Settings:
         chat_rate_per_min=rate,
         auth_rate_per_min=auth_rate,
         web_app_dir=Path(web_dir) if web_dir else None,
+        secret_key_file=Path(secret_key_file) if secret_key_file else None,
+        trusted_proxies=trusted_proxies,
     )
