@@ -89,8 +89,20 @@ def test_chat_template_is_readable_and_has_no_raw_names_for_known_values():
     lines = text.splitlines()
     assert lines[0].startswith("11,0 km sürdün, yaklaşık 18 dk 36 sn.")
     assert "Isınma süresi: 57 sn" in lines
-    assert "ride_mystery: 2,5 kPa" in lines  # unknown names keep their tool name
+    assert "ride_mystery" not in text  # unlabelled names stay in the tool card only
     assert "ride_distance" not in text and "1115" not in text and " s\n" not in text
+
+
+def test_ride_template_caps_extra_lines_and_skips_duplicate_units():
+    signals = [
+        {"name": "ride_distance", "kind": "scalar", "unit": "km", "value": 11.03},
+        {"name": "ride_coolant_rate_max", "kind": "scalar", "unit": "degC/min", "value": 30},
+        *[{"name": f"ride_x{i}", "kind": "scalar", "unit": "s", "value": i} for i in range(5)],
+    ]
+    text = templates.render("get_ride_summary", {"signals": signals}, "tr")
+    assert "degC/min" not in text  # the label already says (°C/dk)
+    assert "ride_x" not in text
+    assert len(text.splitlines()) <= 1 + templates.RIDE_EXTRA_LINES
 
 
 def test_converted_numbers_derive_only_from_the_result_values():
