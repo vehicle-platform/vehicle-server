@@ -1,5 +1,5 @@
 """Command-line entry point: `vehicle-server <command>` (import, serve, report, bringup, list,
-derive, golden, export, mqtt-render, vehicle, user, notify, secret)."""
+derive, golden, export, mqtt-render, vehicle, user, notify, secret, chat-eval)."""
 
 from __future__ import annotations
 
@@ -25,6 +25,34 @@ EXIT_CONFLICT = 2
 
 # `vehicle-server bringup`: exit code per gate verdict (an unknown session is EXIT_FAIL_OR_ERROR).
 BRINGUP_EXIT = {"pass": 0, "fail": 1, "incomplete": 2}
+
+
+def _cmd_chat_eval(args: argparse.Namespace) -> int:
+    """Post the T41 question set to a running /chat and write the scored JSON."""
+    import httpx
+
+    from vehicle_server.chat.eval import report, runner, spec
+
+    token = Path(args.token_file).read_text(encoding="utf-8").strip()
+    questions = spec.load(args.locale)
+    only = frozenset(args.only.split(",")) if args.only else None
+    with httpx.Client(base_url=args.base_url, timeout=args.timeout) as client:
+        run = runner.run(client, questions, token, only=only)
+    Path(args.out).write_text(
+        json.dumps(run, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    if args.summary_md:
+        text = report.markdown(run, args.title)
+        Path(args.summary_md).write_text(text, encoding="utf-8")
+    scores = run["scores"]
+    coverage = scores["fact_coverage"]
+    print(
+        f"{scores['questions']} questions: tool accuracy {scores['tool_accuracy']:.0%}, "
+        f"fact coverage {'n/a' if coverage is None else format(coverage, '.0%')}, "
+        f"forbidden answers {scores['answers_with_forbidden']}, "
+        f"p50 {scores['latency_p50_ms']} ms, p95 {scores['latency_p95_ms']} ms"
+    )
+    return EXIT_OK_OR_WARN if scores["errors"] == 0 else EXIT_FAIL_OR_ERROR
 
 
 def _cmd_import(args: argparse.Namespace) -> int:
@@ -433,6 +461,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="include GPS position columns (off by default, D-076)",
     )
     export_parser.set_defaults(func=_cmd_export)
+
+    eval_parser = subparsers.add_parser(
+        "chat-eval", help="score the rider assistant's /chat on a fixed question set (T41)"
+    )
+    eval_parser.add_argument("--base-url", required=True, help="e.g. http://127.0.0.1:8000")
+    eval_parser.add_argument("--token-file", required=True, help="file holding a user token")
+    eval_parser.add_argument("--locale", choices=("en", "tr"), default="en")
+    eval_parser.add_argument("--out", required=True, help="results JSON (holds the raw answers)")
+    eval_parser.add_argument("--summary-md", default=None, help="aggregate-only markdown summary")
+    eval_parser.add_argument("--title", default="Chat evaluation", help="summary heading")
+    eval_parser.add_argument("--only", default=None, help="comma-separated question ids")
+    eval_parser.add_argument("--timeout", type=float, default=120.0, help="seconds per question")
+    eval_parser.set_defaults(func=_cmd_chat_eval)
 
     _add_account_parsers(subparsers)
 

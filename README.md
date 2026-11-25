@@ -316,6 +316,20 @@ VEHICLE_CHAT_ENABLED=1 VEHICLE_API_TOKEN=... uv run vehicle-server serve
 The LLM only phrases tool results; it never computes. If `llama-server` is down, `/chat` still
 answers from the keyword matcher and templates. Code: `src/vehicle_server/chat/`.
 
+### Chat evaluation (T41)
+
+`vehicle-server chat-eval --base-url http://127.0.0.1:8000 --token-file <user token file> --locale en|tr --out results.json [--summary-md summary.md]`
+posts a fixed question set (44 questions: last ride, distance/time/stops/idle, coolant, battery,
+speed, rpm, warm-up, comparison, history, faults, symptoms, out of scope) to a running `/chat`
+and scores it: tool accuracy (name and argument patterns), fact coverage (the required values
+appear in the answer, unit conversions allowed), forbidden-pattern hits (internal identifiers,
+file paths, excess decimals, advice words, a file path as the model name), number-guard
+outcome, and latency p50/p95. The expectations are in `src/vehicle_server/chat/eval/spec.json`,
+the questions per locale in `chat/eval/locales/`. Use a server whose `VEHICLE_CHAT_SELF_URL`
+points at itself and a raised `VEHICLE_CHAT_RATE_PER_MIN` (a 44-question run takes minutes).
+Baselines and later runs: `vehicle-defs/docs/test-results/chat-eval/`. The results JSON holds
+the raw answers: commit it only for the English run.
+
 ### Chat in Docker
 
 The image installs the `chat` extra and `vehicle-mcp` (own uv tool venv, pinned release tag

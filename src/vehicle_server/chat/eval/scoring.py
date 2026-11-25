@@ -1,0 +1,231 @@
+"""Pure scoring of one `/chat` response against its question item."""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from vehicle_server.chat.eval.spec import Expectation, Item
+from vehicle_server.chat.numbers import numbers_grounded
+
+# Patterns that are wrong in every locale: internal identifiers, file paths, excess precision.
+ALWAYS_FORBIDDEN: dict[str, re.Pattern[str]] = {
+    "internal_prefix": re.compile(r"\b(?:did|derived|sensor|window|const)\.[A-Za-z]"),
+    "snake_case": re.compile(r"\b[A-Za-z]+(?:_[A-Za-z0-9]+)+\b"),
+    "file_path": re.compile(r"\.gguf\b|(?:^|[\s(])/[\w.-]+/[\w./-]+|\b[A-Za-z]:\\"),
+    "long_decimals": re.compile(r"\d[.,]\d{3,}"),
+}
+MODEL_PATH = re.compile(r"[\\/]|\.gguf\b")
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+
+
+@dataclass
+class ItemScore:
+    id: str
+    topic: str
+    question: str
+    answer: str
+    source: str
+    tool: str | None
+    arguments: dict[str, Any]
+    model: str | None
+    latency_ms: int
+    server_ms: int | None
+    tool_ok: bool
+    tool_name_ok: bool
+    guard: str  # pass | fallback | none
+    guard_ok: bool | None
+    facts_required: int
+    facts_hit: int
+    facts_missing: list[str] = field(default_factory=list)
+    forbidden_hits: list[str] = field(default_factory=list)
+    error: str | None = None
+
+
+def _pattern_ok(pattern: re.Pattern[str], value: Any) -> bool:
+    return isinstance(value, str) and pattern.search(value) is not None
+
+
+def matches(expect: Expectation, tool: str | None, arguments: dict[str, Any]) -> bool:
+    if expect.tool != tool:
+        return False
+    return all(_pattern_ok(p, arguments.get(key)) for key, p in expect.args.items())
+
+
+def tool_scores(item: Item, tool: str | None, arguments: dict[str, Any]) -> tuple[bool, bool]:
+    """(tool and arguments acceptable, tool name acceptable)."""
+    name_ok = any(e.tool == tool for e in item.expect)
+    return any(matches(e, tool, arguments) for e in item.expect), name_ok
+
+
+def find_value(node: Any, name: str) -> float | None:
+    """First numeric value of an entry `{name, value}` or a dict key called `name`."""
+    if isinstance(node, dict):
+        if node.get("name") == name and _is_number(node.get("value")):
+            return float(node["value"])
+        if name in node and _is_number(node[name]):
+            return float(node[name])
+        for child in node.values():
+            found = find_value(child, name)
+            if found is not None:
+                return found
+    elif isinstance(node, list):
+        for child in node:
+            found = find_value(child, name)
+            if found is not None:
+                return found
+    return None
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def answer_numbers(text: str) -> list[tuple[float, int]]:
+    """(value, decimals as written) of every number; the last separator is the decimal point.
+
+    A single separator followed by exactly three digits is also read as a thousands separator.
+    """
+    out: list[tuple[float, int]] = []
+    for raw in _NUMBER.findall(text):
+        parts = re.split(r"[.,]", raw)
+        if len(parts) == 1:
+            out.append((float(raw), 0))
+            continue
+        head, tail = "".join(parts[:-1]), parts[-1]
+        out.append((float(f"{head}.{tail}"), len(tail)))
+        if len(tail) == 3 and len(parts) == 2:
+            out.append((float(head + tail), 0))
+    return out
+
+
+def candidates(value: float) -> list[float]:
+    """The value as the answer may show it: as is, or converted to minutes/hours/parts."""
+    total = int(round(value))
+    return [
+        value,
+        value / 60,
+        value / 3600,
+        float(total // 3600),
+        float((total % 3600) // 60),
+        float(total % 60),
+        float(total // 60),
+    ]
+
+
+def fact_in_answer(value: float, answer: str) -> bool:
+    numbers = answer_numbers(answer)
+    for candidate in candidates(value):
+        for found, decimals in numbers:
+            if math.isclose(round(candidate, decimals), found, abs_tol=1e-9):
+                return True
+    return False
+
+
+def score_facts(item: Item, result: Any, answer: str) -> tuple[int, int, list[str]]:
+    """(required, hit, missing descriptions). A fact absent from the result is a miss."""
+    hit = 0
+    missing = []
+    for alternatives in item.facts:
+        label = "|".join(alternatives)
+        values = [v for v in (find_value(result, n) for n in alternatives) if v is not None]
+        if not values:
+            missing.append(f"{label}: not in result")
+        elif any(fact_in_answer(v, answer) for v in values):
+            hit += 1
+        else:
+            missing.append(f"{label}: not in answer")
+    return len(item.facts), hit, missing
+
+
+def forbidden_hits(item: Item, answer: str, model: str | None) -> list[str]:
+    hits = [name for name, pattern in ALWAYS_FORBIDDEN.items() if pattern.search(answer)]
+    hits += sorted({f"group:{g}" for g, p in item.forbid if p.search(answer)})
+    if model is not None and MODEL_PATH.search(model):
+        hits.append("model_path")
+    return hits
+
+
+def score_response(item: Item, body: dict[str, Any], latency_ms: int, locale: str) -> ItemScore:
+    answer = str(body.get("answer", ""))
+    call = body.get("tool") if isinstance(body.get("tool"), dict) else None
+    tool = call.get("name") if call else None
+    arguments = call.get("arguments", {}) if call else {}
+    model_ref = body.get("model") if isinstance(body.get("model"), dict) else None
+    model = model_ref.get("model") if model_ref else None
+    result = body.get("result")
+    source = str(body.get("source", ""))
+    tool_ok, name_ok = tool_scores(item, tool, arguments)
+    required, hit, missing = score_facts(item, result, answer) if tool else (len(item.facts), 0, [])
+    if not tool and item.facts:
+        missing = [f"{'|'.join(f)}: no tool" for f in item.facts]
+    guard_ok = numbers_grounded(answer, result, locale) if tool and result is not None else None
+    guard = "pass" if source == "llm" else "fallback" if source == "template" else "none"
+    return ItemScore(
+        id=item.id,
+        topic=item.topic,
+        question=item.question,
+        answer=answer,
+        source=source,
+        tool=tool,
+        arguments=arguments,
+        model=model,
+        latency_ms=latency_ms,
+        server_ms=body.get("elapsed_ms") if isinstance(body.get("elapsed_ms"), int) else None,
+        tool_ok=tool_ok,
+        tool_name_ok=name_ok,
+        guard=guard,
+        guard_ok=guard_ok,
+        facts_required=required,
+        facts_hit=hit,
+        facts_missing=missing,
+        forbidden_hits=forbidden_hits(item, answer, model),
+    )
+
+
+def percentile(values: list[float], fraction: float) -> float | None:
+    """Nearest-rank percentile; None for no values."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    rank = max(1, math.ceil(fraction * len(ordered)))
+    return ordered[rank - 1]
+
+
+def aggregate(scores: list[ItemScore]) -> dict[str, Any]:
+    total = len(scores)
+    answered = [s for s in scores if s.error is None]
+    latencies = [float(s.latency_ms) for s in answered]
+    required = sum(s.facts_required for s in answered)
+    hit = sum(s.facts_hit for s in answered)
+    by_source: dict[str, int] = {}
+    for s in answered:
+        by_source[s.source] = by_source.get(s.source, 0) + 1
+    by_topic: dict[str, dict[str, int]] = {}
+    for s in scores:
+        row = by_topic.setdefault(
+            s.topic, {"n": 0, "tool_ok": 0, "facts_required": 0, "facts_hit": 0}
+        )
+        row["n"] += 1
+        row["tool_ok"] += int(s.tool_ok)
+        row["facts_required"] += s.facts_required
+        row["facts_hit"] += s.facts_hit
+    return {
+        "questions": total,
+        "errors": total - len(answered),
+        "tool_accuracy": sum(s.tool_ok for s in scores) / total if total else 0.0,
+        "tool_name_accuracy": sum(s.tool_name_ok for s in scores) / total if total else 0.0,
+        "fact_coverage": hit / required if required else None,
+        "facts_required": required,
+        "facts_hit": hit,
+        "forbidden_hits": sum(len(s.forbidden_hits) for s in answered),
+        "answers_with_forbidden": sum(1 for s in answered if s.forbidden_hits),
+        "guard_fallbacks": sum(1 for s in answered if s.guard == "fallback"),
+        "llm_answers": by_source.get("llm", 0),
+        "sources": by_source,
+        "latency_p50_ms": percentile(latencies, 0.5),
+        "latency_p95_ms": percentile(latencies, 0.95),
+        "by_topic": by_topic,
+    }
