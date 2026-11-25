@@ -145,7 +145,7 @@ All endpoints except `GET /health`, `POST /auth/register` and `POST /auth/login`
 | `GET /faults/{fault_id}` | One catalog entry as `{defs_version, vehicle, entry}`. `404` if unknown or not applied to the CL250; an unconfirmed entry is `404` (message says unconfirmed) unless `include_unconfirmed=true`. |
 | `GET /sessions/{id}/bringup` | Bring-up gate check of a stored session (see *Bring-up gate check*). Query: `gate` (`B0`, `V0` or `V1`, case-insensitive). Returns the same JSON as `vehicle-server bringup --json`. `404` unknown session, `422` missing or unknown gate. |
 | `GET /sessions/{id}/stats` | Exact statistics over full-resolution points. Query: `signals` (comma-separated `did.<NAME>`, `sensor.<name>`, `derived.<signal>`; default all available), `start_ms`/`end_ms` (inclusive window relative to `t0_device_ms`, the same axis as `/series`). Returns `{session_id, t0_device_ms, start_ms, end_ms, series: [{name, kind, unit, count, mean, std, min, max, p05, p50, p95, t_first_ms, t_last_ms}]}`. `std` is the population standard deviation and percentiles use linear interpolation, computed before any downsampling; an empty window has `count: 0` and null statistics/times. `404` unknown session or unknown/position-looking series name (listed). Never contains a GPS position. |
-| `POST /chat` | Rider assistant (D-121, off unless `VEHICLE_CHAT_ENABLED=1`, needs the `chat` extra). Body `{"message": 1..500 chars, "session_id": optional, "locale": "tr"|"en" (default "tr")}`. Pipeline: the local LLM (llama.cpp `llama-server`) picks one read-only vehicle-mcp tool (JSON-schema output; Turkish/English keyword matcher when the LLM fails), vehicle-mcp runs it over stdio with the caller's token, the LLM phrases the result in short Turkish, and a number guard falls back to a fixed template if any number in the answer is not in the tool result. `200 {"answer", "source": "llm"|"template"|"unsupported"|"error", "tool": {"name","arguments"}|null, "result", "elapsed_ms"}`; `400`, `401`, `422`, `429` (`Retry-After`, per-token sliding window), `503 {"detail": "chat disabled"}`. |
+| `POST /chat` | Rider assistant (D-121; the caller's own provider when a user chose one, D-124, see "Assistant providers"; off unless `VEHICLE_CHAT_ENABLED=1`, needs the `chat` extra). Body `{"message": 1..500 chars, "session_id": optional, "locale": "tr"|"en" (default "tr")}`. Pipeline: the local LLM (llama.cpp `llama-server`) picks one read-only vehicle-mcp tool (JSON-schema output; Turkish/English keyword matcher when the LLM fails), vehicle-mcp runs it over stdio with the caller's token, the LLM phrases the result in short Turkish, and a number guard falls back to a fixed template if any number in the answer is not in the tool result. `200 {"answer", "source": "llm"|"template"|"unsupported"|"error", "tool": {"name","arguments"}|null, "result", "elapsed_ms"}`; `400`, `401`, `422`, `429` (`Retry-After`, per-token sliding window), `503 {"detail": "chat disabled"}`. |
 | `GET /ws/live` (WebSocket) | Live stream (sources: none, mock, or `mqtt` when `VEHICLE_MQTT_URL` is set, D-109) for vehicle-analyzer (D-081). First message `{"type": "hello", "token": "<operator or device token>"}` within 5 s, optional frame filters `"channels": [1, 2]` and `"ids": [...]`; the token is never put in the URL. Then `{"type": "batch", "payload": StreamBatchDto}` messages and every 5 s `{"type": "heartbeat", "payload": {"source", "dropped", "timestamp_us"}}`. Close `1008` bad hello or token, `1011` no token configured. One bounded queue per client: a slow client loses its oldest batches (`dropped`), never blocks the others. |
 
 ### User accounts (D-122, PROVISIONAL)
@@ -330,6 +330,79 @@ because `llama` is not a loopback host; it is acceptable only here, where the tr
 the compose-internal network. Set `VEHICLE_WEB_APP_DIR` to the Flutter web build directory to
 serve it at `/app` (mounted read-only). Start with `docker compose --profile chat up -d --build`.
 
+## Assistant providers (D-124)
+
+The rider assistant stays on the **local model** (llama-server, free, nothing leaves your servers)
+unless a user brings their own provider. Same pipeline for every provider (D-121 item 1): one
+read-only tool is chosen with JSON-constrained output, the answer is phrased, the number guard
+and the template fallback apply, the LLM never computes. A provider error, refusal or timeout
+falls back to the local model (`VEHICLE_LLM_URL`), then to the keyword matcher and templates.
+`/chat` itself is unchanged and shows no model brand.
+
+Adapters: `AnthropicProvider` (official `anthropic` SDK, structured outputs for tool choice,
+`claude-opus-5-5` by default at `effort: low`; for `claude-opus-5-5`/`claude-sonnet-5-5` and the
+other models that support it the server-side refusal fallback is on:
+`betas=["server-side-fallback-2026-07-01"]`, `fallbacks="default"`) and
+`OpenAICompatibleProvider` (generic `/chat/completions` with an optional bearer key; asks for a
+JSON schema, falls back to `{"type": "json_object"}` plus validation, then to plain text plus
+validation, when the endpoint rejects it).
+
+| Preset id | Base URL | Cloud | `/models` |
+|---|---|---|---|
+| `local` | the server's `VEHICLE_LLM_URL` | no | the llama-server model |
+| `anthropic` | official SDK (`api.anthropic.com`), default model `claude-opus-5-5` | yes | SDK Models API |
+| `openrouter` | `https://openrouter.ai/api/v1` | yes | yes |
+| `google-gemini` | `https://generativelanguage.googleapis.com/v1beta/openai` | yes | yes |
+| `openai` | `https://api.openai.com/v1` | yes | yes |
+| `deepseek` | `https://api.deepseek.com` | yes | yes |
+| `moonshot` | `https://api.moonshot.ai/v1` | yes | no (type the model) |
+| `zhipu` | `https://api.z.ai/api/paas/v4` | yes | no (type the model) |
+| `mistral` | `https://api.mistral.ai/v1` | yes | yes |
+| `groq` | `https://api.groq.com/openai/v1` | yes | yes |
+| `ollama` | `http://127.0.0.1:11434/v1` | no | yes |
+| `custom` | the user's own URL (https, or http to loopback / private LAN) | by host | yes |
+
+URLs were checked against each provider's official documentation. Alibaba Qwen/DashScope is not a
+preset: its international endpoint is now workspace-specific, so use `custom` with your own URL.
+Default models are left empty (the rider picks from the models list) except Anthropic's.
+
+**Keys.** Stored per user in `auth.sqlite` (`user_llm_settings`), encrypted with Fernet
+(`cryptography`); the master key is a 0600 file named by `VEHICLE_SECRET_KEY_FILE`, outside the
+data dir. Without a readable valid key file, cloud providers are disabled (`available: false`,
+`PUT` answers `503 {"detail": "cloud providers disabled"}`). Create it once and back it up:
+
+```bash
+uv run vehicle-server secret init --file /etc/vehicle/secret.key   # refuses to overwrite
+export VEHICLE_SECRET_KEY_FILE=/etc/vehicle/secret.key
+```
+
+Keys are write-only: reads show `has_key` and the last four characters. A key is accepted over
+the API only from a loopback peer or over HTTPS (`request.url.scheme == "https"`, or
+`X-Forwarded-Proto: https` **only** from a peer listed in `VEHICLE_TRUSTED_PROXIES`, comma-separated
+IPs, default none; set it to your TLS proxy's address). Otherwise `403 insecure transport`. A
+stored key is bound to the provider and URL it was saved for: switching either drops it. On a
+plain-http LAN set the key with the CLI (stdin or prompt, never argv):
+
+```bash
+printf '%s\n' "$KEY" | uv run vehicle-server user set-llm rider --provider anthropic --consent
+# options: --model M  --base-url U (custom only)  --allow-position
+```
+
+**API** (user tokens only; operator and device tokens get `403`):
+
+| Route | Notes |
+|---|---|
+| `GET /assistant/providers` | `{"providers": [{id, label, kind, cloud, base_url, default_model, has_models_endpoint, data_note, available, unavailable_reason}]}` |
+| `GET /assistant/provider` | `{provider, model, base_url, has_key, key_hint, consent_cloud, allow_position, updated_utc}`; default `local`. |
+| `PUT /assistant/provider` | Body `{provider, model?, base_url? (custom only), api_key? (omit = keep, "" = delete), consent_cloud, allow_position}` -> same shape. `400 consent required` (cloud without `consent_cloud`), `403 insecure transport`, `404` unknown provider, `422`, `503 cloud providers disabled`. |
+| `GET /assistant/models` | `{"models": [{id, label}]}` of the current provider; `502 {"detail": "provider error"}` (no upstream text), `429`. |
+| `POST /assistant/provider/test` | One tiny request: `{"ok", "latency_ms", "detail"}`; `detail` is `ok` or `failed: <kind>`, never upstream text. `429`. |
+
+Choosing a cloud provider needs `consent_cloud: true`: the question and the tool results go to
+that provider (D-076). Tools whose result carries a position are withheld from a cloud provider
+unless `allow_position` is true (`chat/policy.py` `POSITION_TOOLS`, empty today because
+vehicle-mcp exposes no position tool).
+
 ## Environment variables
 
 | Variable | Default | Meaning |
@@ -347,6 +420,8 @@ serve it at `/app` (mounted read-only). Start with `docker compose --profile cha
 | `VEHICLE_LLM_MODEL` | `local` | Model name sent in the request (llama-server ignores it). |
 | `VEHICLE_LLM_TIMEOUT_S` | `20` | Per-request LLM timeout; on timeout the keyword matcher and templates answer. |
 | `VEHICLE_MCP_COMMAND` | `vehicle-mcp` | Command (shlex-split) spawned per chat request; it gets `VEHICLE_SERVER_URL` and the caller's token in its environment. |
+| `VEHICLE_SECRET_KEY_FILE` | *(unset)* | D-124: master key file (0600, `vehicle-server secret init`) for the users' provider keys; unset or unreadable = cloud providers disabled. |
+| `VEHICLE_TRUSTED_PROXIES` | *(empty)* | D-124: comma-separated peer IPs whose `X-Forwarded-Proto: https` is believed when a key is sent. |
 | `VEHICLE_CHAT_SELF_URL` | `http://127.0.0.1:8000` | This server's own base URL, passed to vehicle-mcp. |
 | `VEHICLE_CHAT_RATE_PER_MIN` | `10` | `/chat` requests per token per 60 s (sliding window, in memory). |
 | `VEHICLE_AUTH_RATE_PER_MIN` | `5` | D-122: login/register attempts per username per 60 s (per client address 4x, per vehicle id 2x). |

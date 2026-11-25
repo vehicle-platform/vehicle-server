@@ -29,6 +29,7 @@ _DESCRIPTIONS = {
     413: "upload too large",
     422: "validation error",
     429: "rate limited",
+    502: "the LLM provider failed (no upstream text is returned)",
     503: "no token source configured, or the feature is disabled",
 }
 

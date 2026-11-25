@@ -1,5 +1,5 @@
 """Command-line entry point: `vehicle-server <command>` (import, serve, report, bringup, list,
-derive, golden, export, mqtt-render, vehicle, user, notify)."""
+derive, golden, export, mqtt-render, vehicle, user, notify, secret)."""
 
 from __future__ import annotations
 
@@ -222,6 +222,8 @@ def _cmd_user(args: argparse.Namespace) -> int:
             for user in store.list_users():
                 state = "disabled" if user.disabled else "active"
                 print(f"{user.username}  {state}  vehicles={user.vehicles}  {user.created_utc}")
+        elif args.user_command == "set-llm":
+            return _cmd_set_llm(args, store)
         elif args.user_command in ("disable", "enable"):
             store.set_disabled(args.username, args.user_command == "disable")
             print(f"{args.user_command}d {args.username}")
@@ -231,6 +233,65 @@ def _cmd_user(args: argparse.Namespace) -> int:
     except accounts.AccountError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_FAIL_OR_ERROR
+    return EXIT_OK_OR_WARN
+
+
+def _read_api_key() -> str | None:
+    """The provider key: prompted on a terminal, one stdin line otherwise. Never an argv value.
+
+    An empty answer means "keep the stored key" (None).
+    """
+    if sys.stdin.isatty():
+        line = getpass.getpass("API key (empty = keep the stored one): ")
+    else:
+        line = sys.stdin.readline().rstrip("\r\n")
+    return line.strip() or None
+
+
+def _cmd_set_llm(args: argparse.Namespace, store: accounts.AccountStore) -> int:
+    """`user set-llm`: the documented way to set a key on a plain-http LAN server (D-124)."""
+    from fastapi import HTTPException
+
+    from vehicle_server import assistant_api, secretbox
+    from vehicle_server.llm_settings import LlmSettingsStore
+
+    settings = load_settings()
+    try:
+        box = secretbox.load_secretbox(settings.secret_key_file)
+    except secretbox.SecretKeyError as exc:
+        print(f"note: cloud providers are disabled ({exc})", file=sys.stderr)
+        box = None
+    body = assistant_api.ProviderIn(
+        provider=args.provider,
+        model=args.model,
+        base_url=args.base_url,
+        api_key=_read_api_key(),
+        consent_cloud=args.consent,
+        allow_position=args.allow_position,
+    )
+    try:
+        saved = assistant_api.save_provider(
+            LlmSettingsStore(store), box, args.username, body, secure=True
+        )
+    except HTTPException as exc:
+        print(f"error: {exc.detail}", file=sys.stderr)
+        return EXIT_FAIL_OR_ERROR
+    hint = f" key=...{saved.key_hint}" if saved.key_hint else " key=none"
+    print(f"{args.username}: provider={saved.provider} model={saved.model or '-'}{hint}")
+    return EXIT_OK_OR_WARN
+
+
+def _cmd_secret(args: argparse.Namespace) -> int:
+    from vehicle_server import secretbox
+
+    path = Path(args.file)
+    try:
+        secretbox.init_key_file(path)
+    except (secretbox.SecretKeyError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_FAIL_OR_ERROR
+    print(f"wrote a new master key to {path} (mode 0600); set VEHICLE_SECRET_KEY_FILE={path}")
+    print("Back it up: without it the stored provider keys cannot be decrypted.")
     return EXIT_OK_OR_WARN
 
 
@@ -279,7 +340,22 @@ def _add_account_parsers(subparsers: Any) -> None:
     for name in ("disable", "enable", "reset-password"):
         sub = user_sub.add_parser(name)
         sub.add_argument("username")
+    set_llm = user_sub.add_parser(
+        "set-llm", help="set the assistant provider of a user; the API key is read from stdin"
+    )
+    set_llm.add_argument("username")
+    set_llm.add_argument("--provider", required=True, metavar="ID")
+    set_llm.add_argument("--model")
+    set_llm.add_argument("--base-url", dest="base_url")
+    set_llm.add_argument("--consent", action="store_true", help="consent to a cloud provider")
+    set_llm.add_argument("--allow-position", action="store_true", help="allow position tools")
     user_parser.set_defaults(func=_cmd_user)
+
+    secret_parser = subparsers.add_parser("secret", help="master key of the stored API keys")
+    secret_sub = secret_parser.add_subparsers(dest="secret_command", required=True)
+    init = secret_sub.add_parser("init", help="create a new 0600 master key file")
+    init.add_argument("--file", required=True, metavar="PATH")
+    secret_parser.set_defaults(func=_cmd_secret)
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -9,10 +9,12 @@ from collections.abc import Callable
 from typing import Any
 
 from vehicle_server.chat import templates
-from vehicle_server.chat.llm import Llm, LlmError
+from vehicle_server.chat.llm import Llm
 from vehicle_server.chat.models import ChatRequest, ChatResponse, Source, ToolCall
 from vehicle_server.chat.numbers import numbers_grounded
 from vehicle_server.chat.planner import Plan, choose_tool
+from vehicle_server.chat.providers.base import Provider, ProviderError
+from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
 from vehicle_server.chat.runner import ToolError, ToolRunner, ToolSpec
 
 log = logging.getLogger(__name__)
@@ -52,28 +54,46 @@ def _jsonable(result: Any) -> dict[str, Any] | list[Any] | str | None:
 
 
 class ChatService:
-    def __init__(self, llm: Llm, runner_factory: RunnerFactory) -> None:
-        self._llm = llm
+    def __init__(self, default: Llm | Provider, runner_factory: RunnerFactory) -> None:
+        """`default` is the server's own model (local llama-server): the fallback of every user."""
+        self._default: Provider = (
+            default if isinstance(default, Provider) else OpenAICompatibleProvider(default)
+        )
         self._runner_factory = runner_factory
 
     async def aclose(self) -> None:
-        await self._llm.aclose()
+        await self._default.aclose()
 
-    async def answer(self, request: ChatRequest, token: str) -> ChatResponse:
+    async def answer(
+        self,
+        request: ChatRequest,
+        token: str,
+        primary: Provider | None = None,
+        withheld: frozenset[str] = frozenset(),
+    ) -> ChatResponse:
+        """`primary` is the caller's own provider (tried first, the default is the fallback);
+        `withheld` are tool names never offered (position tools for a cloud provider)."""
         started = time.monotonic()
         runner = self._runner_factory(token)
+        chain = [primary, self._default] if primary is not None else [self._default]
         try:
-            response = await self._run(request, runner)
+            response = await self._run(request, runner, chain, withheld)
         finally:
             await runner.aclose()
         response.elapsed_ms = int((time.monotonic() - started) * 1000)
         return response
 
-    async def _run(self, request: ChatRequest, runner: ToolRunner) -> ChatResponse:
+    async def _run(
+        self,
+        request: ChatRequest,
+        runner: ToolRunner,
+        chain: list[Provider],
+        withheld: frozenset[str],
+    ) -> ChatResponse:
         locale = request.locale
         try:
-            tools = await runner.list_tools()
-            plan = await choose_tool(self._llm, tools, request.message, request.session_id)
+            tools = [t for t in await runner.list_tools() if t.name not in withheld]
+            plan = await choose_tool(chain, tools, request.message, request.session_id)
             if plan is None:
                 return self._plain(templates.UNSUPPORTED[locale], "unsupported")
             plan = await self._with_session(plan, tools, runner)
@@ -83,7 +103,7 @@ class ChatService:
         except ToolError as exc:
             log.warning("chat tool step failed: %s", exc)
             return self._plain(templates.ERROR[locale], "error")
-        return await self._phrase(request, plan, result)
+        return await self._phrase(request, plan, result, chain)
 
     async def _with_session(
         self, plan: Plan, tools: list[ToolSpec], runner: ToolRunner
@@ -102,29 +122,30 @@ class ChatService:
             return None
         return Plan(plan.tool, {**plan.arguments, "session_id": newest})
 
-    async def _phrase(self, request: ChatRequest, plan: Plan, result: Any) -> ChatResponse:
+    async def _phrase(
+        self, request: ChatRequest, plan: Plan, result: Any, chain: list[Provider]
+    ) -> ChatResponse:
         locale = request.locale
         answer: str | None = None
-        try:
-            text = await self._llm.complete(
-                [
-                    {"role": "system", "content": _SYSTEM[locale]},
-                    {
-                        "role": "user",
-                        "content": (
-                            f"Question: {request.message}\nTool: {plan.tool}\n"
-                            f"Result JSON: {_clip(result)}"
-                        ),
-                    },
-                ],
-                max_tokens=250,
-            )
+        messages = [
+            {"role": "system", "content": _SYSTEM[locale]},
+            {
+                "role": "user",
+                "content": (
+                    f"Question: {request.message}\nTool: {plan.tool}\nResult JSON: {_clip(result)}"
+                ),
+            },
+        ]
+        for provider in chain:
+            try:
+                text = await provider.phrase(messages)
+            except ProviderError as exc:
+                log.info("phrasing by a provider failed (%s); trying the next", exc)
+                continue
             if len(text) <= MAX_ANSWER_CHARS and numbers_grounded(text, result, locale):
                 answer = text
-            else:
-                log.info("LLM answer rejected by the number guard or length check")
-        except LlmError as exc:
-            log.info("phrasing by LLM failed (%s); using the template", exc)
+                break
+            log.info("LLM answer rejected by the number guard or length check")
         return ChatResponse(
             answer=answer or templates.render(plan.tool, result, locale),
             source="llm" if answer else "template",

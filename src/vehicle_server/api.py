@@ -28,6 +28,7 @@ from starlette.staticfiles import StaticFiles
 from vehicle_server import (
     __version__,
     accounts_api,
+    assistant_api,
     bringup,
     faults,
     gps_track,
@@ -63,6 +64,7 @@ from vehicle_server.ingest import (
     ingest_path,
 )
 from vehicle_server.position import is_position_name
+from vehicle_server.secretbox import SecretKeyError, load_secretbox
 
 _UPLOAD_CHUNK_BYTES = 1024 * 1024
 
@@ -178,8 +180,13 @@ def _bearer_token(request: Request) -> str:
     return request.headers.get("authorization", "").partition(" ")[2]
 
 
-def create_app(settings: Settings | None = None, chat_service: Any = None) -> FastAPI:
-    """`chat_service` replaces the production ChatService (tests inject fakes, D-121)."""
+def create_app(
+    settings: Settings | None = None,
+    chat_service: Any = None,
+    provider_factory: Any = None,
+) -> FastAPI:
+    """`chat_service` replaces the production ChatService (tests inject fakes, D-121);
+    `provider_factory` replaces the builder of the users' providers (D-124)."""
     settings = settings or load_settings()
     if settings.chat_enabled and chat_service is None and chat_available():
         from vehicle_server.chat.wiring import build_chat_service  # lazy: needs the `chat` extra
@@ -208,6 +215,14 @@ def create_app(settings: Settings | None = None, chat_service: Any = None) -> Fa
     app = FastAPI(title="vehicle-server", version=__version__, lifespan=lifespan)
     app.state.settings = settings
     app.state.accounts = AccountStore(settings.auth_db_path)
+    app.state.provider_factory = provider_factory or assistant_api.default_factory
+    app.state.secretbox = None
+    app.state.secret_reason = "cloud providers disabled: VEHICLE_SECRET_KEY_FILE is not set"
+    if settings.secret_key_file is not None:
+        try:
+            app.state.secretbox = load_secretbox(settings.secret_key_file)
+        except SecretKeyError as exc:
+            app.state.secret_reason = f"cloud providers disabled: {exc}"
     app.state.live_hub = hub
     app.state.live_cache = live_cache
 
@@ -224,6 +239,7 @@ def create_app(settings: Settings | None = None, chat_service: Any = None) -> Fa
 
     app.include_router(accounts_api.build_router(require_token, settings))
     app.include_router(notifications_api.build_router(require_token, settings))
+    app.include_router(assistant_api.build_router(require_token, settings))
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -503,7 +519,12 @@ def create_app(settings: Settings | None = None, chat_service: Any = None) -> Fa
                 content={"detail": "rate limited"},
                 headers={"Retry-After": str(max(1, math.ceil(retry_after)))},
             )
-        return await chat_service.answer(body, token)
+        primary, withheld = assistant_api.chat_provider(request.app, settings, request.state.caller)
+        try:
+            return await chat_service.answer(body, token, primary, withheld)
+        finally:
+            if primary is not None:
+                await primary.aclose()
 
     @app.get(
         "/faults",

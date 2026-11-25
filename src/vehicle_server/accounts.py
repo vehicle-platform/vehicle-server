@@ -17,7 +17,7 @@ import re
 import secrets
 import sqlite3
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -76,6 +76,17 @@ CREATE TABLE IF NOT EXISTS claim_codes (
     code_hash TEXT NOT NULL,
     expires_utc TEXT NOT NULL,
     used INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS user_llm_settings (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    model TEXT,
+    base_url TEXT,
+    api_key_enc TEXT,
+    key_hint TEXT,
+    consent_cloud INTEGER NOT NULL DEFAULT 0,
+    allow_position INTEGER NOT NULL DEFAULT 0,
+    updated_utc TEXT NOT NULL
 );
 """
 
@@ -277,6 +288,17 @@ class AccountStore:
             conn.execute("COMMIT")
         finally:
             conn.close()
+
+    def reader(self) -> AbstractContextManager[sqlite3.Connection | None]:
+        """A read connection (None when no database exists yet) for sibling modules (D-124)."""
+        return self._read()
+
+    def transaction(self) -> AbstractContextManager[sqlite3.Connection]:
+        """One IMMEDIATE write transaction on the full schema, for sibling modules (D-124)."""
+        return self._write()
+
+    def now_iso(self) -> str:
+        return _iso(self._clock())
 
     # -- queries
 
