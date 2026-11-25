@@ -19,6 +19,21 @@ class UnconfirmedFault(Exception):
     """The entry exists but is not displayable."""
 
 
+def serialize(entry: dict[str, Any]) -> dict[str, Any]:
+    """JSON form of one entry: ``complaints`` (English phrases) as a list plus
+    ``complaints_i18n`` (locale -> phrases from ``COMPLAINTS_I18N``; only locales
+    that have phrases for this entry). vehicle-mcp ``check_symptom`` reads
+    ``complaints_i18n[locale]``."""
+    out = dict(entry)
+    out["complaints"] = list(entry.get("complaints", ()))
+    out["complaints_i18n"] = {
+        locale: list(by_id[entry["id"]])
+        for locale, by_id in sorted(_faults.COMPLAINTS_I18N.items())
+        if entry["id"] in by_id
+    }
+    return out
+
+
 def subsystems() -> list[str]:
     return sorted({_faults.FAULTS[i]["subsystem"] for i in _faults.APPLIES_CL250})
 
@@ -31,7 +46,7 @@ def list_entries(subsystem: str | None, include_unconfirmed: bool) -> list[dict[
             continue
         if not include_unconfirmed and not entry["displayable"]:
             continue
-        out.append(entry)
+        out.append(serialize(entry))
     return out
 
 
@@ -42,4 +57,4 @@ def get_entry(fault_id: str, include_unconfirmed: bool) -> dict[str, Any] | None
     entry = _faults.FAULTS[fault_id]
     if not entry["displayable"] and not include_unconfirmed:
         raise UnconfirmedFault(fault_id)
-    return entry
+    return serialize(entry)

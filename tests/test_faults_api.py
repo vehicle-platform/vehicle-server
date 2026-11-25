@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from vehicle_server import faults
 from vehicle_server.api import create_app
 from vehicle_server.config import Settings
 from vehicle_server.defs import vehicle_defs
@@ -28,7 +29,7 @@ def test_default_lists_only_displayable(client: TestClient) -> None:
     assert body["defs_version"]
     assert len(body["entries"]) == len(SHOWN)
     assert all(e["displayable"] for e in body["entries"])
-    assert body["entries"] == SHOWN
+    assert body["entries"] == [faults.serialize(e) for e in SHOWN]
 
 
 def test_include_unconfirmed(client: TestClient) -> None:
@@ -40,7 +41,7 @@ def test_include_unconfirmed(client: TestClient) -> None:
 def test_subsystem_filter(client: TestClient) -> None:
     sub = APPLIED[0]["subsystem"]
     body = client.get(f"/faults?subsystem={sub}&include_unconfirmed=true", headers=AUTH).json()
-    assert body["entries"] == [e for e in APPLIED if e["subsystem"] == sub]
+    assert body["entries"] == [faults.serialize(e) for e in APPLIED if e["subsystem"] == sub]
 
 
 def test_bad_subsystem_422(client: TestClient) -> None:
@@ -51,7 +52,7 @@ def test_single_entry_ok(client: TestClient) -> None:
     entry = SHOWN[0]
     r = client.get(f"/faults/{entry['id']}", headers=AUTH)
     assert r.status_code == 200
-    assert r.json()["entry"] == entry
+    assert r.json()["entry"] == faults.serialize(entry)
 
 
 def test_single_unknown_404(client: TestClient) -> None:
@@ -75,3 +76,25 @@ def test_auth_required(client: TestClient) -> None:
     assert client.get(f"/faults/{SHOWN[0]['id']}").status_code == 401
     bad = {"Authorization": "Bearer wrong"}
     assert client.get("/faults", headers=bad).status_code == 401
+
+
+def test_complaints_served(client: TestClient) -> None:
+    body = client.get("/faults?include_unconfirmed=true", headers=AUTH).json()
+    by_id = {e["id"]: e for e in body["entries"]}
+    for fid in gen.APPLIES_CL250:
+        entry = by_id[fid]
+        assert entry["complaints"] == list(gen.FAULTS[fid]["complaints"])
+        for locale, phrases in entry["complaints_i18n"].items():
+            assert phrases == list(gen.COMPLAINTS_I18N[locale][fid])
+    assert any(e["complaints"] for e in body["entries"])
+    assert any("tr" in e["complaints_i18n"] for e in body["entries"])
+
+
+def test_engine_mechanical_empty_symptoms_and_needs(client: TestClient) -> None:
+    body = client.get("/faults?subsystem=engine_mechanical&include_unconfirmed=true", headers=AUTH)
+    assert body.status_code == 200
+    entries = body.json()["entries"]
+    assert entries
+    assert all(e["symptoms"] == [] and e["needs"] == [] for e in entries)
+    assert all(e["detectable_now"] is False for e in entries)
+    assert all(e["complaints"] for e in entries)
