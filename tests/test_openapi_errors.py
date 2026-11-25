@@ -48,6 +48,7 @@ EXPECTED: dict[tuple[str, str], set[int]] = {
     ("post", "/vehicles/claim"): {400, 401, 403, 422, 429, 503},
     ("get", "/assistant/providers"): {401, 403, 503},
     ("get", "/assistant/provider"): {401, 403, 503},
+    ("get", "/assistant/active"): {401, 403, 503},
     ("put", "/assistant/provider"): {400, 401, 403, 404, 422, 503},
     ("get", "/assistant/models"): {401, 403, 429, 502, 503},
     ("post", "/assistant/provider/test"): {401, 403, 429, 503},
@@ -286,6 +287,7 @@ CASES: dict[tuple[str, str, int], Trigger] = {
     ("post", "/vehicles/claim", 429): _limited("/vehicles/claim", lambda w: {}, user=True),
     ("get", "/assistant/providers", 403): _get("/assistant/providers", OP),
     ("get", "/assistant/provider", 403): _get("/assistant/provider", DEV),
+    ("get", "/assistant/active", 403): _get("/assistant/active", DEV),
     ("put", "/assistant/provider", 400): lambda w: w.client.put(
         "/assistant/provider",
         headers={**bearer(w.user), "Content-Type": "application/json"},

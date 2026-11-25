@@ -28,6 +28,7 @@ from vehicle_server.chat.providers.base import ModelInfo, ProviderError
 from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
 from vehicle_server.chat.service import ChatService
 from vehicle_server.config import Settings, parse_trusted_proxies
+from vehicle_server.llm_settings import LlmSettings, LlmSettingsStore
 
 from .test_chat import SID, SUMMARY, TOOLS, FakeLlm, FakeRunner, choice
 
@@ -500,7 +501,12 @@ def test_chat_uses_the_users_provider(tmp_path: Path) -> None:
     configure(w, token)
     out = ask(w, token)
     assert out["answer"] == "Sürüş yaklaşık 12,3 km sürdü." and out["source"] == "llm"
-    assert set(out) == {"answer", "source", "tool", "result", "elapsed_ms"}  # no brand fields
+    assert set(out) == {"answer", "source", "model", "tool", "result", "elapsed_ms"}
+    assert out["model"] == {
+        "provider_id": "anthropic",
+        "label": "Anthropic Claude",
+        "model": "claude-opus-5-5",
+    }
     assert out["result"] == SUMMARY and default.calls == []
     assert user.closed
 
@@ -527,6 +533,8 @@ def test_chat_falls_back_to_local_on_provider_error(tmp_path: Path, kind: str) -
     out = ask(w, token)
     assert out["source"] == "llm" and out["answer"] == "Sürüş 900 saniye sürdü."
     assert len(default.calls) == 2  # tool choice + phrasing both fell back
+    # the model field names the provider that really answered: the local model, not the cloud
+    assert out["model"] == {"provider_id": "local", "label": "Local model", "model": None}
 
 
 def test_chat_falls_back_to_keywords_and_template_when_both_fail(tmp_path: Path) -> None:
@@ -912,3 +920,66 @@ def test_cli_secret_init_and_user_set_llm(
     with pytest.raises(SystemExit) as nocons:
         cli.main(["user", "set-llm", "rider", "--provider", "anthropic"])
     assert nocons.value.code == 1 and "consent required" in capsys.readouterr().err
+
+
+def test_chat_model_is_null_without_an_llm_answer(tmp_path: Path) -> None:
+    default = FakeLlm(ProviderError("down"), ProviderError("down"))
+    user = FakeProvider(error=ProviderError("x", "refusal"))
+    w = make_chat(tmp_path, default, user)
+    token = w.user()
+    configure(w, token)
+    out = ask(w, token, "oturumlar")
+    assert out["source"] == "template" and out["model"] is None
+    out = ask(w, token, "merhaba")
+    assert out["source"] == "unsupported" and out["model"] is None
+
+
+def test_chat_model_for_the_operator_is_the_local_default(tmp_path: Path) -> None:
+    default = FakeLlm(choice("get_ride_summary", session_id=SID), "Sürüş 900 saniye sürdü.")
+    w = make_chat(tmp_path, default, FakeProvider(PLAN, "unused"))
+    resp = w.client().post("/chat", headers=bearer(OP), json={"message": "son sürüş özeti"})
+    assert resp.json()["model"] == {"provider_id": "local", "label": "Local model", "model": None}
+
+
+def test_active_provider_follows_the_selection(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    token, client = w.user(), w.client()
+    url = "/assistant/active"
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers=bearer(OP)).status_code == 403
+    out = client.get(url, headers=bearer(token))
+    assert out.status_code == 200
+    assert out.json() == {
+        "provider_id": "local",
+        "label": "Local model",
+        "model": "local",
+        "cloud": False,
+        "selected_provider_id": "local",
+        "fallback_reason": None,
+    }
+    configure(w, token, model="claude-x")
+    assert client.get(url, headers=bearer(token)).json() == {
+        "provider_id": "anthropic",
+        "label": "Anthropic Claude",
+        "model": "claude-x",
+        "cloud": True,
+        "selected_provider_id": "anthropic",
+        "fallback_reason": None,
+    }
+
+
+@pytest.mark.parametrize(
+    ("key_file", "consent", "reason"),
+    [(True, False, "consent_required"), (False, True, "cloud_disabled")],
+)
+def test_active_provider_reports_the_local_fallback(
+    tmp_path: Path, key_file: bool, consent: bool, reason: str
+) -> None:
+    w = World(tmp_path, key_file=key_file)
+    token = w.user()
+    LlmSettingsStore(w.store).put(
+        "rider", LlmSettings(provider="anthropic", model="claude-x", consent_cloud=consent)
+    )
+    out = w.client().get("/assistant/active", headers=bearer(token)).json()
+    assert out["provider_id"] == "local" and out["cloud"] is False
+    assert out["selected_provider_id"] == "anthropic" and out["fallback_reason"] == reason

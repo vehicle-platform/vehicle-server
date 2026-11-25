@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from vehicle_server.accounts import AccountStore
 from vehicle_server.auth import is_user, username_of
+from vehicle_server.chat.models import ModelUsed
 from vehicle_server.chat.policy import withheld_tools
 from vehicle_server.chat.providers.base import Provider, ProviderError
 from vehicle_server.chat.providers.presets import (
@@ -95,6 +96,22 @@ class ProviderIn(BaseModel):
     api_key: str | None = Field(default=None, max_length=512)
     consent_cloud: bool
     allow_position: bool
+
+
+class ActiveOut(BaseModel):
+    """What `/chat` uses for this user right now, before the first message (D-127 item 1)."""
+
+    provider_id: str
+    label: str
+    model: str | None
+    cloud: bool
+    selected_provider_id: str
+    fallback_reason: str | None = Field(
+        description=(
+            "Null when the selected provider is the one in use; else why the local model is: "
+            "`consent_required`, `cloud_disabled`, `no_key`, `unknown_provider`."
+        )
+    )
 
 
 class ModelOut(BaseModel):
@@ -271,6 +288,12 @@ def build_router(require_token: Callable[..., str], settings: Settings) -> APIRo
         secure = is_secure_transport(request, settings.trusted_proxies)
         return _out(save_provider(store, box, user, body, secure))
 
+    @router.get(
+        "/assistant/active", response_model=ActiveOut, responses=error_responses(*AUTHED, 403)
+    )
+    def get_active(request: Request, store: StoreDep, user: UserDep) -> ActiveOut:
+        return active_choice(request.app, settings, store.get(user))
+
     _probe_routes(router, settings, StoreDep, UserDep)
     return router
 
@@ -368,27 +391,83 @@ def build_for_user(
         return None
 
 
+def _model_ref(preset: Preset, row: LlmSettings, settings: Settings) -> ModelUsed:
+    if preset.kind == "local":
+        return ModelUsed(provider_id=preset.id, label=preset.label, model=settings.llm_model)
+    return ModelUsed(
+        provider_id=preset.id, label=preset.label, model=row.model or preset.default_model
+    )
+
+
+def _fallback_reason(app: Any, preset: Preset, row: LlmSettings) -> str | None:
+    """Why a non-local choice cannot be used (None when it can); same checks as `/chat`."""
+    cloud = is_cloud(preset, row.base_url)
+    if cloud and not row.consent_cloud:
+        return "consent_required"
+    if cloud and app.state.secretbox is None:
+        return "cloud_disabled"
+    if row.api_key_enc is None and preset.kind == "anthropic":
+        return "no_key"
+    return None
+
+
+def active_choice(app: Any, settings: Settings, row: LlmSettings) -> ActiveOut:
+    """The provider and model `/chat` would use for these settings (no provider is built)."""
+    local = PRESETS[0]
+    preset = get_preset(row.provider)
+    if preset is None or preset.kind == "local":
+        ref = _model_ref(local, row, settings)
+        return ActiveOut(
+            provider_id=ref.provider_id,
+            label=ref.label,
+            model=ref.model,
+            cloud=False,
+            selected_provider_id=local.id if preset is None else preset.id,
+            fallback_reason=None if preset is not None else "unknown_provider",
+        )
+    reason = _fallback_reason(app, preset, row)
+    if reason is not None:
+        ref = _model_ref(local, row, settings)
+        return ActiveOut(
+            provider_id=ref.provider_id,
+            label=ref.label,
+            model=ref.model,
+            cloud=False,
+            selected_provider_id=preset.id,
+            fallback_reason=reason,
+        )
+    ref = _model_ref(preset, row, settings)
+    return ActiveOut(
+        provider_id=ref.provider_id,
+        label=ref.label,
+        model=ref.model,
+        cloud=is_cloud(preset, row.base_url),
+        selected_provider_id=preset.id,
+        fallback_reason=None,
+    )
+
+
 def chat_provider(
     app: Any, settings: Settings, caller: str
-) -> tuple[Provider | None, frozenset[str]]:
-    """The caller's own provider for /chat and the tool names to withhold from it.
+) -> tuple[Provider | None, frozenset[str], ModelUsed | None]:
+    """The caller's own provider for /chat, the tool names to withhold from it and its label.
 
-    (None, ()) means: use the server default (operator, device, local choice, or a cloud
+    (None, (), None) means: use the server default (operator, device, local choice, or a cloud
     choice that lacks consent, the master key or a usable key).
     """
     if not is_user(caller):
-        return None, frozenset()
+        return None, frozenset(), None
     accounts: AccountStore = app.state.accounts
     row = LlmSettingsStore(accounts).get(username_of(caller))
     preset = get_preset(row.provider)
     if preset is None or preset.kind == "local":
-        return None, frozenset()
+        return None, frozenset(), None
     cloud = is_cloud(preset, row.base_url)
     if cloud and not row.consent_cloud:
-        return None, frozenset()
+        return None, frozenset(), None
     if cloud and app.state.secretbox is None:
-        return None, frozenset()
+        return None, frozenset(), None
     provider = build_for_user(app, settings, preset, row)
     if provider is None:
-        return None, frozenset()
-    return provider, withheld_tools(cloud, row.allow_position)
+        return None, frozenset(), None
+    return provider, withheld_tools(cloud, row.allow_position), _model_ref(preset, row, settings)

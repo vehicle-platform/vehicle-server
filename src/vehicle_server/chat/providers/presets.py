@@ -37,7 +37,7 @@ def _cloud_note(who: str, where: str) -> str:
 PRESETS: tuple[Preset, ...] = (
     Preset(
         "local",
-        "Local model / Yerel model",
+        "Local model",
         "local",
         False,
         None,

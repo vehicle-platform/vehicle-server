@@ -145,7 +145,7 @@ All endpoints except `GET /health`, `POST /auth/register` and `POST /auth/login`
 | `GET /faults/{fault_id}` | One catalog entry as `{defs_version, vehicle, entry}`. `404` if unknown or not applied to the CL250; an unconfirmed entry is `404` (message says unconfirmed) unless `include_unconfirmed=true`. |
 | `GET /sessions/{id}/bringup` | Bring-up gate check of a stored session (see *Bring-up gate check*). Query: `gate` (`B0`, `V0` or `V1`, case-insensitive). Returns the same JSON as `vehicle-server bringup --json`. `404` unknown session, `422` missing or unknown gate. |
 | `GET /sessions/{id}/stats` | Exact statistics over full-resolution points. Query: `signals` (comma-separated `did.<NAME>`, `sensor.<name>`, `derived.<signal>`; default all available), `start_ms`/`end_ms` (inclusive window relative to `t0_device_ms`, the same axis as `/series`). Returns `{session_id, t0_device_ms, start_ms, end_ms, series: [{name, kind, unit, count, mean, std, min, max, p05, p50, p95, t_first_ms, t_last_ms}]}`. `std` is the population standard deviation and percentiles use linear interpolation, computed before any downsampling; an empty window has `count: 0` and null statistics/times. `404` unknown session or unknown/position-looking series name (listed). Never contains a GPS position. |
-| `POST /chat` | Rider assistant (D-121; the caller's own provider when a user chose one, D-124, see "Assistant providers"; off unless `VEHICLE_CHAT_ENABLED=1`, needs the `chat` extra). Body `{"message": 1..500 chars, "session_id": optional, "locale": "tr"|"en" (default "tr")}`. Pipeline: the local LLM (llama.cpp `llama-server`) picks one read-only vehicle-mcp tool (JSON-schema output; Turkish/English keyword matcher when the LLM fails), vehicle-mcp runs it over stdio with the caller's token, the LLM phrases the result in short Turkish, and a number guard falls back to a fixed template if any number in the answer is not in the tool result. `200 {"answer", "source": "llm"|"template"|"unsupported"|"error", "tool": {"name","arguments"}|null, "result", "elapsed_ms"}`; `400`, `401`, `422`, `429` (`Retry-After`, per-token sliding window), `503 {"detail": "chat disabled"}`. |
+| `POST /chat` | Rider assistant (D-121; the caller's own provider when a user chose one, D-124, see "Assistant providers"; off unless `VEHICLE_CHAT_ENABLED=1`, needs the `chat` extra). Body `{"message": 1..500 chars, "session_id": optional, "locale": "tr"|"en" (default "tr")}`. Pipeline: the local LLM (llama.cpp `llama-server`) picks one read-only vehicle-mcp tool (JSON-schema output; Turkish/English keyword matcher when the LLM fails), vehicle-mcp runs it over stdio with the caller's token, the LLM phrases the result in short Turkish, and a number guard falls back to a fixed template if any number in the answer is not in the tool result. `200 {"answer", "source": "llm"|"template"|"unsupported"|"error", "model": {"provider_id", "label", "model": string|null}|null, "tool": {"name","arguments"}|null, "result", "elapsed_ms"}` (`model` names the provider that phrased the answer after any fallback, D-127 item 1; `null` for a template, keyword, unsupported or error answer; the local entry carries the model id llama-server reports, else `VEHICLE_LLM_MODEL`); `400`, `401`, `422`, `429` (`Retry-After`, per-token sliding window), `503 {"detail": "chat disabled"}`. |
 | `GET /ws/live` (WebSocket) | Live stream (sources: none, mock, or `mqtt` when `VEHICLE_MQTT_URL` is set, D-109) for vehicle-analyzer (D-081). First message `{"type": "hello", "token": "<operator or device token>"}` within 5 s, optional frame filters `"channels": [1, 2]` and `"ids": [...]`; the token is never put in the URL. Then `{"type": "batch", "payload": StreamBatchDto}` messages and every 5 s `{"type": "heartbeat", "payload": {"source", "dropped", "timestamp_us"}}`. Close `1008` bad hello or token, `1011` no token configured. One bounded queue per client: a slow client loses its oldest batches (`dropped`), never blocks the others. |
 
 ### User accounts (D-122, PROVISIONAL)
@@ -337,7 +337,14 @@ unless a user brings their own provider. Same pipeline for every provider (D-121
 read-only tool is chosen with JSON-constrained output, the answer is phrased, the number guard
 and the template fallback apply, the LLM never computes. A provider error, refusal or timeout
 falls back to the local model (`VEHICLE_LLM_URL`), then to the keyword matcher and templates.
-`/chat` itself is unchanged and shows no model brand.
+`POST /chat` reports the answering model (D-127 item 1): `"model": {"provider_id": "anthropic",
+"label": "Anthropic Claude", "model": "claude-opus-5-5"}` for the provider that produced the
+phrased answer after any fallback (a failed cloud call that the local model answered reports
+`provider_id: "local"`), `null` when a template, the keyword matcher or an error answered. For the
+local entry `model` is the id llama-server puts in its reply (`model` field), else
+`VEHICLE_LLM_MODEL`. The phrasing prompt carries the tool result as `name (unit): value` lines.
+The keyword matcher reads its word lists from `src/vehicle_server/chat/locales/<locale>.json`
+(D-125) and also routes overheating and idle-time questions.
 
 Adapters: `AnthropicProvider` (official `anthropic` SDK, structured outputs for tool choice,
 `claude-opus-5-5` by default at `effort: low`; for `claude-opus-5-5`/`claude-sonnet-5-5` and the
@@ -393,6 +400,7 @@ printf '%s\n' "$KEY" | uv run vehicle-server user set-llm rider --provider anthr
 | Route | Notes |
 |---|---|
 | `GET /assistant/providers` | `{"providers": [{id, label, kind, cloud, base_url, default_model, has_models_endpoint, data_note, available, unavailable_reason}]}` |
+| `GET /assistant/active` | What `/chat` uses for this user right now, before the first message: `{provider_id, label, model, cloud, selected_provider_id, fallback_reason}`. Differs from the selection only when the chosen cloud provider cannot be used: `provider_id` is then `local` and `fallback_reason` is `consent_required`, `cloud_disabled` or `no_key` (else `null`). User tokens only (`403` otherwise). |
 | `GET /assistant/provider` | `{provider, model, base_url, has_key, key_hint, consent_cloud, allow_position, updated_utc}`; default `local`. |
 | `PUT /assistant/provider` | Body `{provider, model?, base_url? (custom only), api_key? (omit = keep, "" = delete), consent_cloud, allow_position}` -> same shape. `400 consent required` (cloud without `consent_cloud`), `403 insecure transport`, `404` unknown provider, `422`, `503 cloud providers disabled`. |
 | `GET /assistant/models` | `{"models": [{id, label}]}` of the current provider; `502 {"detail": "provider error"}` (no upstream text), `429`. |
@@ -690,12 +698,27 @@ few points are `insufficient_samples`. Golden B includes the 17 computed window 
 
 `uv run python -m tests.make_demo_session --out <dir>` writes a deterministic 20-minute
 session named `synthetic-demo-20260101` (add `--zip` for a zip, `--date YYYY-MM-DD` to change
-the day). It is synthetic, never a real ride, has no GPS block or position column, and its
+the day, `--scenario NAME` to pick a scenario, see below). It is synthetic, never a real ride, has no GPS block or position column, and its
 values come from the pinned defs catalog. It exercises all five D-079 windows (including one
 `engine_zero` and one `unknown` close), a qualifying and a short warm idle, cruises in gears
 4-6, two D-075 stops and a final engine stop with a post-stop cool-down. Import it with
 `uv run vehicle-server import <dir-or-zip>`, then view the ride in vehicle-analyzer view E
 (summary and Health windows card) and on the phone under Server rides.
+
+`--scenario NAME` (D-127 item 4) writes another deterministic session named
+`synthetic-<scenario>-YYYYMMDD` (its own session id, so all scenarios can sit in one data
+directory; same signals, DIDs and scales from the catalog, no GPS and no window choreography).
+`baseline` is the default and stays byte-identical to the session above.
+
+| Scenario | Shape |
+|---|---|
+| `baseline` | The D-079 window session above (20 min). |
+| `highway` | About 38 min, steady 95-110 km/h in top gear, one fuel stop, charging healthy. |
+| `city-hot` | About 34 min at 36 degC ambient, 14 stop-and-go cycles with long idles, coolant climbing past 110 degC. |
+| `weak-charging` | About 20 min; battery voltage sags from the rest level toward the floor and never rises with rpm (the CHG-001 / CHG-002 direction in `faults/catalog.yaml`). |
+| `cold-start` | About 21 min from -2 degC, high fast-idle, long warm-up. |
+
+`uv run python -m tests.make_demo_session --out <dir> --scenario city-hot [--zip] [--date YYYY-MM-DD]`
 
 `parquet/derived_summary.parquet` is long format, one row per scalar or per cell: `session_id`,
 `record` (e.g. `RIDE_USAGE`), `did` (int64, from `RIDE_SUMMARY_RECORDS`), `signal`, `cell`

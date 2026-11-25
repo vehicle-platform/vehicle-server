@@ -9,8 +9,8 @@ from collections.abc import Callable
 from typing import Any
 
 from vehicle_server.chat import templates
-from vehicle_server.chat.llm import Llm
-from vehicle_server.chat.models import ChatRequest, ChatResponse, Source, ToolCall
+from vehicle_server.chat.llm import REPORTED_MODEL, Llm
+from vehicle_server.chat.models import ChatRequest, ChatResponse, ModelUsed, Source, ToolCall
 from vehicle_server.chat.numbers import numbers_grounded
 from vehicle_server.chat.planner import Plan, choose_tool
 from vehicle_server.chat.providers.base import Provider, ProviderError
@@ -41,9 +41,55 @@ _SYSTEM = {
 
 RunnerFactory = Callable[[str], ToolRunner]
 
+LOCAL_REF = ModelUsed(provider_id="local", label="Local model", model=None)
+USER_REF = ModelUsed(provider_id="user", label="Your provider", model=None)
 
-def _clip(result: Any) -> str:
-    text = json.dumps(result, ensure_ascii=False, separators=(",", ":"), default=str)
+
+# Keys whose number is in the sibling `unit` (ride-summary entries, signal statistics).
+_UNIT_KEYS = frozenset({"value", "min", "max", "mean", "std", "p05", "p50", "p95"})
+
+
+def _scalar_text(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if value is None:
+        return "null"
+    return str(value)
+
+
+def _flatten(node: Any, path: str, unit: str | None, out: list[str]) -> None:
+    """`path (unit): value` lines; a list of named entries is keyed by the entry names.
+
+    Numbers keep their JSON text, so the number guard sees the very same digits.
+    """
+    if isinstance(node, dict):
+        own_unit = node.get("unit")
+        entry_unit = own_unit if isinstance(own_unit, str) else None
+        for key, value in node.items():
+            if key == "unit" and isinstance(value, str):
+                continue
+            child = f"{path}.{key}" if path else str(key)
+            _flatten(value, child, entry_unit if key in _UNIT_KEYS else None, out)
+    elif isinstance(node, list):
+        for index, item in enumerate(node):
+            name = item.get("name") if isinstance(item, dict) else None
+            label = name if isinstance(name, str) else str(index)
+            _flatten(item, f"{path}[{label}]", None, out)
+    else:
+        suffix = f" ({unit})" if unit else ""
+        out.append(f"{path}{suffix}: {_scalar_text(node)}")
+
+
+def format_result(result: Any) -> str:
+    """The tool result as `name (unit): value` lines for the phrasing prompt (D-127 item 3).
+
+    A bare JSON blob let a small model pair a value with the wrong field or unit ("average
+    speed of 1115.83 seconds"); one labelled line per value keeps them together. Never
+    computes or converts a value. Clipped to MAX_RESULT_CHARS.
+    """
+    lines: list[str] = []
+    _flatten(result, "", None, lines)
+    text = "\n".join(lines) if lines else json.dumps(result, ensure_ascii=False, default=str)
     return text if len(text) <= MAX_RESULT_CHARS else text[:MAX_RESULT_CHARS] + "...(truncated)"
 
 
@@ -54,8 +100,17 @@ def _jsonable(result: Any) -> dict[str, Any] | list[Any] | str | None:
 
 
 class ChatService:
-    def __init__(self, default: Llm | Provider, runner_factory: RunnerFactory) -> None:
-        """`default` is the server's own model (local llama-server): the fallback of every user."""
+    def __init__(
+        self,
+        default: Llm | Provider,
+        runner_factory: RunnerFactory,
+        default_ref: ModelUsed = LOCAL_REF,
+    ) -> None:
+        """`default` is the server's own model (local llama-server): the fallback of every user.
+
+        `default_ref` names it in the `model` field of a response (D-127 item 1).
+        """
+        self._default_ref = default_ref
         self._default: Provider = (
             default if isinstance(default, Provider) else OpenAICompatibleProvider(default)
         )
@@ -70,12 +125,16 @@ class ChatService:
         token: str,
         primary: Provider | None = None,
         withheld: frozenset[str] = frozenset(),
+        primary_ref: ModelUsed | None = None,
     ) -> ChatResponse:
         """`primary` is the caller's own provider (tried first, the default is the fallback);
-        `withheld` are tool names never offered (position tools for a cloud provider)."""
+        `primary_ref` names it in the response; `withheld` are tool names never offered
+        (position tools for a cloud provider)."""
         started = time.monotonic()
         runner = self._runner_factory(token)
-        chain = [primary, self._default] if primary is not None else [self._default]
+        chain: list[tuple[Provider, ModelUsed]] = [(self._default, self._default_ref)]
+        if primary is not None:
+            chain.insert(0, (primary, primary_ref or USER_REF))
         try:
             response = await self._run(request, runner, chain, withheld)
         finally:
@@ -87,13 +146,15 @@ class ChatService:
         self,
         request: ChatRequest,
         runner: ToolRunner,
-        chain: list[Provider],
+        chain: list[tuple[Provider, ModelUsed]],
         withheld: frozenset[str],
     ) -> ChatResponse:
         locale = request.locale
         try:
             tools = [t for t in await runner.list_tools() if t.name not in withheld]
-            plan = await choose_tool(chain, tools, request.message, request.session_id)
+            plan = await choose_tool(
+                [provider for provider, _ in chain], tools, request.message, request.session_id
+            )
             if plan is None:
                 return self._plain(templates.UNSUPPORTED[locale], "unsupported")
             plan = await self._with_session(plan, tools, runner)
@@ -123,20 +184,27 @@ class ChatService:
         return Plan(plan.tool, {**plan.arguments, "session_id": newest})
 
     async def _phrase(
-        self, request: ChatRequest, plan: Plan, result: Any, chain: list[Provider]
+        self,
+        request: ChatRequest,
+        plan: Plan,
+        result: Any,
+        chain: list[tuple[Provider, ModelUsed]],
     ) -> ChatResponse:
         locale = request.locale
         answer: str | None = None
+        used: ModelUsed | None = None
         messages = [
             {"role": "system", "content": _SYSTEM[locale]},
             {
                 "role": "user",
                 "content": (
-                    f"Question: {request.message}\nTool: {plan.tool}\nResult JSON: {_clip(result)}"
+                    f"Question: {request.message}\nTool: {plan.tool}\n"
+                    f"Result (name (unit): value):\n{format_result(result)}"
                 ),
             },
         ]
-        for provider in chain:
+        for provider, ref in chain:
+            REPORTED_MODEL.set(None)
             try:
                 text = await provider.phrase(messages)
             except ProviderError as exc:
@@ -144,11 +212,14 @@ class ChatService:
                 continue
             if len(text) <= MAX_ANSWER_CHARS and numbers_grounded(text, result, locale):
                 answer = text
+                reported = REPORTED_MODEL.get()
+                used = ref.model_copy(update={"model": reported or ref.model})
                 break
             log.info("LLM answer rejected by the number guard or length check")
         return ChatResponse(
             answer=answer or templates.render(plan.tool, result, locale),
             source="llm" if answer else "template",
+            model=used,
             tool=ToolCall(name=plan.tool, arguments=plan.arguments),
             result=_jsonable(result),
             elapsed_ms=0,
