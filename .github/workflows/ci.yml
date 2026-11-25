@@ -60,11 +60,29 @@ jobs:
         env:
           VEHICLE_API_TOKEN: ci-smoke-check-placeholder
 
+  # Builds the real image (chat extra + vehicle-mcp from its git tag) and smoke-tests it.
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Build the image
+        run: docker build --tag vehicle-server:ci .
+
+      - name: Smoke test (server CLI, vehicle-mcp entry point and its tool venv)
+        run: |
+          docker run --rm vehicle-server:ci vehicle-server --help
+          docker run --rm --entrypoint sh vehicle-server:ci -c \
+            'test -x /usr/local/bin/vehicle-mcp && /opt/uv-tools/vehicle-mcp/bin/python -c "import vehicle_mcp; print(vehicle_mcp.__name__)"'
+
   # Aggregate required check (QUALITY CI-4): one stable name for the ruleset.
   # `skipped` counts as OK; `failure` and `cancelled` fail it.
   ci-ok:
     if: always()
-    needs: [test]
+    needs: [test, docker-build]
     runs-on: ubuntu-latest
     steps:
       - name: Every needed job succeeded or was skipped
