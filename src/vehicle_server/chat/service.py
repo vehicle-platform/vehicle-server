@@ -119,7 +119,7 @@ class ChatService:
                 ],
                 max_tokens=250,
             )
-            if len(text) <= MAX_ANSWER_CHARS and numbers_grounded(text, result):
+            if len(text) <= MAX_ANSWER_CHARS and numbers_grounded(text, result, locale):
                 answer = text
             else:
                 log.info("LLM answer rejected by the number guard or length check")

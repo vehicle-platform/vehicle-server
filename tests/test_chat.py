@@ -578,3 +578,73 @@ async def test_mcp_runner_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ToolError):
         await runner.list_tools()
     assert time.monotonic() - t0 < 0.9
+
+
+@pytest.mark.parametrize(
+    ("text", "values"),
+    [
+        ("üç kez durdun", [3]),
+        ("uc kez", [3]),
+        ("ÜÇ", [3]),
+        ("sıfır", [0]),
+        ("yüz yirmi üç", [123]),
+        ("iki bin", [2000]),
+        ("bin", [1000]),
+        ("bin beş yüz", [1500]),
+        ("iki yüz bin", [200000]),
+        ("yüz bir", [101]),
+        ("on bir", [11]),
+        ("doksan dokuz", [99]),
+        ("bir buçuk saat", [1.5]),
+        ("iki buçuk", [2.5]),
+        ("yarım saat", [0.5]),
+        ("üç beş", [3, 5]),
+        ("yirmi on", [20, 10]),
+        ("bir sorun yok", []),
+        ("bir kez durdu", []),
+        ("bir yüz", [100]),
+    ],
+)
+def test_turkish_number_words(text: str, values: list[float]) -> None:
+    assert [alts[0][0] for alts in numbers.extract_numbers(text, "tr")] == values
+
+
+@pytest.mark.parametrize(
+    ("text", "values"),
+    [
+        ("three stops", [3]),
+        ("Three Stops", [3]),
+        ("zero", [0]),
+        ("twenty-one", [21]),
+        ("one hundred and five", [105]),
+        ("a hundred", [100]),
+        ("two thousand", [2000]),
+        ("thirteen", [13]),
+        ("one of the stops", []),
+        ("on the road", []),
+        ("a stop", []),
+        ("three four", [3, 4]),
+        ("bir sorun", []),
+        ("üç", []),
+    ],
+)
+def test_english_number_words(text: str, values: list[float]) -> None:
+    assert [alts[0][0] for alts in numbers.extract_numbers(text, "en")] == values
+
+
+def test_number_words_are_off_without_a_locale() -> None:
+    assert numbers.extract_numbers("üç three") == []
+    assert numbers.numbers_grounded("üç kez", {"n": 1})
+
+
+def test_number_word_guard_is_exact_and_locale_aware() -> None:
+    assert numbers.numbers_grounded("üç kez durdun", {"stops": 3}, "tr")
+    assert not numbers.numbers_grounded("üç kez durdun", {"stops": 4}, "tr")
+    assert not numbers.numbers_grounded("iki buçuk saat", {"h": 2}, "tr")
+    assert numbers.numbers_grounded("iki buçuk saat", {"h": 2.5}, "tr")
+    assert not numbers.numbers_grounded("three stops", {"stops": 4}, "en")
+    assert numbers.numbers_grounded("three stops, 3 km", {"stops": 3, "km": 3.0}, "en")
+    assert numbers.numbers_grounded("on the road", {"stops": 3}, "en")
+    assert not numbers.numbers_grounded("on iki durak", {"stops": 3}, "tr")
+    assert numbers.numbers_grounded("bir sorun yok", {"stops": 3}, "tr")
+    assert numbers.numbers_grounded("yüz yirmi üç", {"v": 123}, "tr")
