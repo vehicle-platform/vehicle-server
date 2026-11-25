@@ -68,8 +68,13 @@ def format_count(value: float) -> str:
     return str(int(round(value)))
 
 
-def format_value(name: str, value: float, unit: str | None, locale: str = "tr") -> str:
-    """One signal value as text: the table decides the kind, else the tool's own unit."""
+def format_value(
+    name: str, value: float, unit: str | None, locale: str = "tr", label_has_unit: bool = False
+) -> str:
+    """One signal value as text: the table decides the kind, else the tool's own unit.
+
+    `label_has_unit`: the label already names the unit ("... (°C/dk)"), so no suffix is added.
+    """
     kind = _SIGNALS.get(name, ("", "", "num"))[2]
     if kind == "duration":
         return format_duration(value, locale)
@@ -77,7 +82,7 @@ def format_value(name: str, value: float, unit: str | None, locale: str = "tr") 
         return format_km(value, locale)
     if kind == "count":
         return format_count(value)
-    suffix = _UNIT_TEXT.get(kind) or (f" {unit}" if unit else "")
+    suffix = "" if label_has_unit else (_UNIT_TEXT.get(kind) or (f" {unit}" if unit else ""))
     if kind in ("c", "v"):
         return _number(value, 1, locale) + suffix
     return _number(value, 2, locale, strip=True) + suffix

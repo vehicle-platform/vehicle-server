@@ -7,6 +7,7 @@ from typing import Any
 from vehicle_server import rider_text
 
 MAX_LINES = 8
+RIDE_EXTRA_LINES = 3  # labelled values after the ride sentence
 
 UNSUPPORTED = {
     "tr": "Bunu motorun verilerinden cevaplayamıyorum.",
@@ -100,11 +101,15 @@ def _ride_summary(result: dict[str, Any], locale: str) -> list[str]:
     sentence = rider_text.ride_sentence({k: v[0] for k, v in scalars.items()}, locale)
     if sentence:
         lines.append(sentence)
+    extras = 0
     for name, (value, unit) in scalars.items():
-        if name in rider_text.SENTENCE_NAMES:
+        label = rider_text.label(name, locale)
+        # Rider text only: unlabelled (engineering) names stay in the tool card, not here.
+        if name in rider_text.SENTENCE_NAMES or label is None or extras >= RIDE_EXTRA_LINES:
             continue
-        text = rider_text.format_value(name, value, unit, locale)
-        lines.append(f"{rider_text.label(name, locale) or name}: {text}")
+        text = rider_text.format_value(name, value, unit, locale, label_has_unit="(" in label)
+        lines.append(f"{label}: {text}")
+        extras += 1
     return lines
 
 
