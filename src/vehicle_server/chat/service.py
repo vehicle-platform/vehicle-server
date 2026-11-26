@@ -15,8 +15,15 @@ from vehicle_server.chat import answers, budget, chips, followup, guard, memoryc
 from vehicle_server.chat import state as convstate
 from vehicle_server.chat.carry import Carry
 from vehicle_server.chat.keywords import has_word, normalize
-from vehicle_server.chat.llm import REPORTED_MODEL, Llm
-from vehicle_server.chat.models import ChatRequest, ChatResponse, ModelUsed, Source, ToolCall
+from vehicle_server.chat.llm import REPORTED_MODEL, REPORTED_TIMINGS, Llm
+from vehicle_server.chat.models import (
+    ChatRequest,
+    ChatResponse,
+    LlmTimings,
+    ModelUsed,
+    Source,
+    ToolCall,
+)
 from vehicle_server.chat.planner import Plan, choose_tool, system_text
 from vehicle_server.chat.providers.base import Provider, ProviderError
 from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
@@ -170,10 +177,20 @@ class ChatService:
         chain: list[tuple[Provider, ModelUsed]] = [(self._default, self._default_ref)]
         if primary is not None:
             chain.insert(0, (primary, primary_ref or USER_REF))
+        timings_bucket: list[LlmTimings] = []
+        timings_token = REPORTED_TIMINGS.set(timings_bucket)
         try:
             response = await self._run(request, runner, chain, withheld, carry or Carry())
         finally:
+            REPORTED_TIMINGS.reset(timings_token)
             await runner.aclose()
+        if timings_bucket:
+            response.timings = LlmTimings(
+                prompt_n=sum(t.prompt_n for t in timings_bucket),
+                cache_n=sum(t.cache_n for t in timings_bucket),
+                prompt_ms=round(sum(t.prompt_ms for t in timings_bucket), 3),
+                predicted_ms=round(sum(t.predicted_ms for t in timings_bucket), 3),
+            )
         response.elapsed_ms = int((time.monotonic() - started) * 1000)
         return response
 

@@ -13,6 +13,36 @@ def _secs(ms: float | None) -> str:
     return "n/a" if ms is None else f"{ms / 1000:.1f} s"
 
 
+def _ms(ms: float | None) -> str:
+    return "n/a" if ms is None else f"{ms:.1f} ms"
+
+
+def _timings_rows(scores: dict[str, Any]) -> list[str]:
+    t = scores.get("timings") if isinstance(scores.get("timings"), dict) else None
+    if not t or not t.get("responses"):
+        return [
+            "| prompt cache share | n/a |",
+            "| prompt eval (TTFT) p50 / p95 | n/a |",
+            "| generation (predicted) p50 / p95 | n/a |",
+        ]
+    prompt_n = t.get("prompt_n")
+    cache_n = t.get("cache_n")
+    total = prompt_n + cache_n if isinstance(prompt_n, int) and isinstance(cache_n, int) else None
+    share = _pct(t.get("cached_share"))
+    detail = (
+        f" ({cache_n}/{total} tokens, {t['responses']} timed)"
+        if total is not None
+        else f" ({t['responses']} timed)"
+    )
+    ttft = f"{_ms(t.get('prompt_ms_p50'))} / {_ms(t.get('prompt_ms_p95'))}"
+    gen = f"{_ms(t.get('predicted_ms_p50'))} / {_ms(t.get('predicted_ms_p95'))}"
+    return [
+        f"| prompt cache share | {share}{detail} |",
+        f"| prompt eval (TTFT) p50 / p95 | {ttft} |",
+        f"| generation (predicted) p50 / p95 | {gen} |",
+    ]
+
+
 def _suite_lines(run: dict[str, Any]) -> list[str]:
     meta, s = run["meta"], run["scores"]
     suite_prefix = f"Suite `{meta['suite']}`, " if meta.get("suite") else ""
@@ -29,6 +59,7 @@ def _suite_lines(run: dict[str, Any]) -> list[str]:
         f"({s['forbidden_hits']} hits) |",
         f"| LLM answers / template fallbacks | {s['llm_answers']} / {s['guard_fallbacks']} |",
         f"| latency p50 / p95 | {_secs(s['latency_p50_ms'])} / {_secs(s['latency_p95_ms'])} |",
+        *_timings_rows(s),
         f"| request errors | {s['errors']} |",
         "",
         "| topic | questions | tool ok | facts hit |",

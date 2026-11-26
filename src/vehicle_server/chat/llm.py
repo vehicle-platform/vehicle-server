@@ -3,11 +3,13 @@ with a base URL and a bearer key, any OpenAI-compatible distributor (D-124)."""
 
 from __future__ import annotations
 
+import math
 from contextvars import ContextVar
 from typing import Any, Protocol
 
 import httpx
 
+from vehicle_server.chat.models import LlmTimings
 from vehicle_server.chat.providers.base import ModelInfo, ProviderError
 
 # Kept as the historic name: the LLM transport and the providers raise the same error.
@@ -23,6 +25,8 @@ _MODES = ("json_schema", "json_object", "none")
 # The `model` field of the last OpenAI-compatible reply in this task's context (D-127 item 1).
 # A ContextVar, not an attribute: one client serves concurrent requests.
 REPORTED_MODEL: ContextVar[str | None] = ContextVar("reported_model", default=None)
+# Per-request list collecting llama-server `timings` objects across LLM calls in one turn (T72).
+REPORTED_TIMINGS: ContextVar[list[LlmTimings] | None] = ContextVar("reported_timings", default=None)
 MAX_REPORTED_MODEL_CHARS = 200
 
 
@@ -31,6 +35,39 @@ def _reported_model(data: Any) -> str | None:
     if isinstance(value, str) and value.strip() and len(value) <= MAX_REPORTED_MODEL_CHARS:
         return value.strip()
     return None
+
+
+def _nonneg_int(value: Any) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
+
+
+def _nonneg_float(value: Any) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        fval = float(value)
+        if math.isfinite(fval) and fval >= 0.0:
+            return fval
+    return None
+
+
+def _extract_timings(data: Any) -> LlmTimings | None:
+    """Parse llama-server's `timings` block; absent or malformed fields return None."""
+    raw = data.get("timings") if isinstance(data, dict) else None
+    if not isinstance(raw, dict):
+        return None
+    prompt_n = _nonneg_int(raw.get("prompt_n"))
+    cache_n = _nonneg_int(raw.get("cache_n"))
+    prompt_ms = _nonneg_float(raw.get("prompt_ms"))
+    predicted_ms = _nonneg_float(raw.get("predicted_ms"))
+    if prompt_n is None or cache_n is None or prompt_ms is None or predicted_ms is None:
+        return None
+    return LlmTimings(
+        prompt_n=prompt_n,
+        cache_n=cache_n,
+        prompt_ms=prompt_ms,
+        predicted_ms=predicted_ms,
+    )
 
 
 class Llm(Protocol):
@@ -119,6 +156,11 @@ class OpenAiCompatLlm:
             data = response.json()
             content = data["choices"][0]["message"]["content"]
             REPORTED_MODEL.set(_reported_model(data))
+            timings = _extract_timings(data)
+            if timings is not None:
+                bucket = REPORTED_TIMINGS.get()
+                if bucket is not None:
+                    bucket.append(timings)
         except httpx.HTTPError as exc:
             raise ProviderError(
                 f"LLM request failed: {type(exc).__name__}", _kind_of(exc)

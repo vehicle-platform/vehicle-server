@@ -52,6 +52,15 @@ class ModelUsed(BaseModel):
     )
 
 
+class LlmTimings(BaseModel):
+    """Per-request llama.cpp timing counters summed across LLM calls in one turn (T72)."""
+
+    prompt_n: int = Field(ge=0, description="Uncached prompt tokens evaluated.")
+    cache_n: int = Field(ge=0, description="Prompt tokens reused from the KV cache.")
+    prompt_ms: float = Field(ge=0.0, description="Prompt evaluation time in milliseconds (TTFT).")
+    predicted_ms: float = Field(ge=0.0, description="Token generation time in milliseconds.")
+
+
 class ChatResponse(BaseModel):
     answer: str
     source: Source
@@ -67,6 +76,13 @@ class ChatResponse(BaseModel):
         default=None, description="The raw tool result the numbers in the answer come from."
     )
     elapsed_ms: int
+    timings: LlmTimings | None = Field(
+        default=None,
+        description=(
+            "Aggregated llama-server prompt and generation timings when reported by the backend; "
+            "null when no LLM call ran or the backend omitted timings (T72)."
+        ),
+    )
     conversation_id: str | None = Field(
         default=None, description="The stored conversation; null for a temporary chat."
     )

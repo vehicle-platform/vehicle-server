@@ -111,10 +111,12 @@ def assemble(
             tiers[name] = ""
             dropped.append(name)
     blocks = []
-    if tiers["state"]:
-        blocks.append(f"Conversation state: {tiers['state']}")
+    # Order from most stable across turns to most dynamic to preserve KV-cache prefix (T72):
+    # saved rider memory -> conversation state -> recent turns.
     if tiers["memory"]:
         blocks.append(f"Rider facts (saved by the rider):\n{tiers['memory']}")
+    if tiers["state"]:
+        blocks.append(f"Conversation state: {tiers['state']}")
     if tiers["turns"]:
         blocks.append(f"Recent turns:\n{tiers['turns']}")
     tokens = {
