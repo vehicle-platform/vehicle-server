@@ -64,7 +64,19 @@ EXPECTED: dict[tuple[str, str], set[int]] = {
     ("get", "/sessions/{session_id}/summary"): {401, 404, 422, 503},
     ("get", "/sessions/{session_id}/stats"): {401, 404, 422, 503},
     ("get", "/rides"): {401, 422, 503},
-    ("post", "/chat"): {400, 401, 422, 429, 503},
+    ("post", "/chat"): {400, 401, 403, 404, 422, 429, 503},
+    ("get", "/conversations"): {401, 403, 422, 503},
+    ("delete", "/conversations"): {401, 403, 503},
+    ("get", "/conversations/export"): {401, 403, 503},
+    ("get", "/conversations/search"): {401, 403, 422, 503},
+    ("get", "/conversations/{conversation_id}"): {401, 403, 404, 422, 503},
+    ("patch", "/conversations/{conversation_id}"): {400, 401, 403, 404, 422, 503},
+    ("delete", "/conversations/{conversation_id}"): {401, 403, 404, 422, 503},
+    ("get", "/assistant/memory"): {401, 403, 503},
+    ("put", "/assistant/memory"): {400, 401, 403, 409, 422, 503},
+    ("delete", "/assistant/memory"): {401, 403, 503},
+    ("put", "/assistant/memory/{key}"): {400, 401, 403, 409, 422, 503},
+    ("delete", "/assistant/memory/{key}"): {401, 403, 404, 422, 503},
     ("get", "/faults"): {401, 422, 503},
     ("get", "/faults/{fault_id}"): {401, 404, 422, 503},
 }
@@ -175,12 +187,12 @@ def _limited(path: str, body: Callable[[World], dict], user: bool = False) -> Tr
     return run
 
 
-def _bad_json(path: str, user: bool = False) -> Trigger:
+def _bad_json(path: str, user: bool = False, method: str = "post") -> Trigger:
     """A body that is not decodable JSON: Starlette answers 400 before validation."""
 
     def run(w: World):
         headers = {**bearer(w.user if user else OP), "Content-Type": "application/json"}
-        return w.client.post(path, headers=headers, content=b"\xff\x13")
+        return w.client.request(method, path, headers=headers, content=b"\xff\x13")
 
     return run
 
@@ -198,6 +210,33 @@ def _chat_429(w: World):
     for _ in range(2):
         resp = client.post("/chat", headers=bearer(OP), json={"message": "hello"})
     return resp
+
+
+def _chat_scope(w: World, who: str) -> Any:
+    """`/chat` with a conversation id on a chat-enabled app: operator -> 403, user -> 404."""
+    service = ChatService(FakeLlm(LlmError("down"), LlmError("down")), lambda _t: FakeRunner())
+    client = w.make("chat-scope-" + who, chat=service, chat_enabled=True)
+    store: AccountStore = client.app.state.accounts  # type: ignore[attr-defined]
+    vid, code = store.create_vehicle("Bike", ("dev-a",))
+    token = client.post(
+        "/auth/register",
+        json={"username": "rider", "password": PASSWORD, "vehicle_id": vid, "claim_code": code},
+    ).json()["token"]
+    headers = bearer(OP if who == "op" else token)
+    return client.post(
+        "/chat", headers=headers, json={"message": "hello", "conversation_id": "a" * 32}
+    )
+
+
+def _memory_full(name: str) -> Trigger:
+    return lambda w: _fill_memory(w, name)
+
+
+def _fill_memory(w: World, name: str) -> Any:
+    client, token = _assistant_client(w, name)
+    for i in range(50):
+        client.put(f"/assistant/memory/k{i}", headers=bearer(token), json={"value": "v"})
+    return client.put("/assistant/memory/extra", headers=bearer(token), json={"value": "v"})
 
 
 def _assistant_client(w: World, name: str, **kw: Any):
@@ -246,6 +285,13 @@ CASES: dict[tuple[str, str, int], Trigger] = {
     ("post", "/auth/login", 400): _bad_json("/auth/login"),
     ("post", "/vehicles/claim", 400): _bad_json("/vehicles/claim", user=True),
     ("post", "/chat", 400): _bad_json("/chat"),
+    ("patch", "/conversations/{conversation_id}", 400): _bad_json(
+        "/conversations/" + "a" * 32, user=True, method="patch"
+    ),
+    ("put", "/assistant/memory", 400): _bad_json("/assistant/memory", user=True, method="put"),
+    ("put", "/assistant/memory/{key}", 400): _bad_json(
+        "/assistant/memory/k", user=True, method="put"
+    ),
     ("post", "/auth/register", 403): lambda w: w.client.post(
         "/auth/register",
         json={
@@ -336,7 +382,73 @@ CASES: dict[tuple[str, str, int], Trigger] = {
     ("get", "/sessions/{session_id}/stats", 404): _get(f"/sessions/{UNKNOWN_SID}/stats"),
     ("get", "/sessions/{session_id}/stats", 422): _get("/sessions/{sid}/stats", start_ms="x"),
     ("get", "/rides", 422): _get("/rides", names="zz"),
+    ("post", "/chat", 403): lambda w: _chat_scope(w, "op"),
+    ("post", "/chat", 404): lambda w: _chat_scope(w, "user"),
     ("post", "/chat", 422): _post("/chat", json={}),
+    ("get", "/conversations", 403): _get("/conversations"),
+    ("get", "/conversations", 422): lambda w: w.client.get(
+        "/conversations", headers=bearer(w.user), params={"limit": 0}
+    ),
+    ("delete", "/conversations", 403): lambda w: w.client.delete(
+        "/conversations", headers=bearer(OP)
+    ),
+    ("get", "/conversations/export", 403): _get("/conversations/export"),
+    ("get", "/conversations/search", 403): _get("/conversations/search", q="a"),
+    ("get", "/conversations/search", 422): lambda w: w.client.get(
+        "/conversations/search", headers=bearer(w.user), params={"q": ""}
+    ),
+    ("get", "/conversations/{conversation_id}", 403): _get("/conversations/" + "a" * 32),
+    ("get", "/conversations/{conversation_id}", 404): lambda w: w.client.get(
+        "/conversations/" + "a" * 32, headers=bearer(w.user)
+    ),
+    ("get", "/conversations/{conversation_id}", 422): lambda w: w.client.get(
+        "/conversations/nope", headers=bearer(w.user)
+    ),
+    ("patch", "/conversations/{conversation_id}", 403): lambda w: w.client.patch(
+        "/conversations/" + "a" * 32, headers=bearer(OP), json={"title": "x"}
+    ),
+    ("patch", "/conversations/{conversation_id}", 404): lambda w: w.client.patch(
+        "/conversations/" + "a" * 32, headers=bearer(w.user), json={"title": "x"}
+    ),
+    ("patch", "/conversations/{conversation_id}", 422): lambda w: w.client.patch(
+        "/conversations/" + "a" * 32, headers=bearer(w.user), json={}
+    ),
+    ("delete", "/conversations/{conversation_id}", 403): lambda w: w.client.delete(
+        "/conversations/" + "a" * 32, headers=bearer(OP)
+    ),
+    ("delete", "/conversations/{conversation_id}", 404): lambda w: w.client.delete(
+        "/conversations/" + "a" * 32, headers=bearer(w.user)
+    ),
+    ("delete", "/conversations/{conversation_id}", 422): lambda w: w.client.delete(
+        "/conversations/nope", headers=bearer(w.user)
+    ),
+    ("get", "/assistant/memory", 403): _get("/assistant/memory"),
+    ("put", "/assistant/memory", 403): lambda w: w.client.put(
+        "/assistant/memory", headers=bearer(OP), json={"key": "k", "value": "v"}
+    ),
+    ("put", "/assistant/memory", 409): _memory_full("memory-full-a"),
+    ("put", "/assistant/memory", 422): lambda w: w.client.put(
+        "/assistant/memory", headers=bearer(w.user), json={}
+    ),
+    ("delete", "/assistant/memory", 403): lambda w: w.client.delete(
+        "/assistant/memory", headers=bearer(OP)
+    ),
+    ("put", "/assistant/memory/{key}", 403): lambda w: w.client.put(
+        "/assistant/memory/k", headers=bearer(OP), json={"value": "v"}
+    ),
+    ("put", "/assistant/memory/{key}", 409): _memory_full("memory-full-b"),
+    ("put", "/assistant/memory/{key}", 422): lambda w: w.client.put(
+        "/assistant/memory/k", headers=bearer(w.user), json={}
+    ),
+    ("delete", "/assistant/memory/{key}", 403): lambda w: w.client.delete(
+        "/assistant/memory/k", headers=bearer(OP)
+    ),
+    ("delete", "/assistant/memory/{key}", 404): lambda w: w.client.delete(
+        "/assistant/memory/k", headers=bearer(w.user)
+    ),
+    ("delete", "/assistant/memory/{key}", 422): lambda w: w.client.delete(
+        "/assistant/memory/Bad-Key", headers=bearer(w.user)
+    ),
     ("post", "/chat", 429): _chat_429,
     ("get", "/faults", 422): _get("/faults", subsystem="zz"),
     ("get", "/faults/{fault_id}", 404): _get("/faults/NOPE"),

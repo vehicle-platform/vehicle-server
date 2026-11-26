@@ -177,6 +177,7 @@ def _conversation_routes(require_token: Callable[..., str]) -> APIRouter:
     ConvId = Annotated[str, Field(pattern=ID_PATTERN)]
     errors = error_responses(*AUTHED, 403)
     errors_404 = error_responses(*AUTHED, 403, 404, 422, handler_422=True)
+    errors_body = error_responses(*AUTHED, 400, 403, 404, 422, handler_422=True)
 
     @router.get(
         "/conversations",
@@ -240,7 +241,7 @@ def _conversation_routes(require_token: Callable[..., str]) -> APIRouter:
     @router.patch(
         "/conversations/{conversation_id}",
         response_model=ConversationOut,
-        responses=errors_404,
+        responses=errors_body,
     )
     def rename(
         conversation_id: ConvId, body: RenameIn, store: StoreDep, user: UserDep
@@ -278,7 +279,7 @@ def _memory_routes(require_token: Callable[..., str]) -> APIRouter:
     @router.put(
         "/assistant/memory",
         response_model=FactOut,
-        responses=error_responses(*AUTHED, 403, 409, 422, handler_422=True),
+        responses=error_responses(*AUTHED, 400, 403, 409, 422, handler_422=True),
     )
     def put_fact(body: FactIn, store: StoreDep, user: UserDep) -> FactOut:
         return _save(store, user, body.key, body.value)
@@ -290,7 +291,7 @@ def _memory_routes(require_token: Callable[..., str]) -> APIRouter:
     @router.put(
         "/assistant/memory/{key}",
         response_model=FactOut,
-        responses=error_responses(*AUTHED, 403, 409, 422, handler_422=True),
+        responses=error_responses(*AUTHED, 400, 403, 409, 422, handler_422=True),
     )
     def put_fact_by_key(
         key: Annotated[str, Field(pattern=KEY_PATTERN)],
