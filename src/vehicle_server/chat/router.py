@@ -3,8 +3,9 @@ arguments before any LLM is asked.
 
 A 1.5B local model chooses tools unreliably and every choice costs seconds, so the common
 rider questions are routed by locale keyword tables (`locales/<locale>.json`, section
-`routes`, D-125); the LLM only sees what no rule matched. This module holds the
-language-independent rules. A rule that needs a tool the server does not offer is skipped.
+`routes`, D-125; matching: `keywords.has_word`); the LLM only sees what no rule matched. This
+module holds the language-independent rules. A rule that needs a tool the server does not offer
+is skipped.
 """
 
 from __future__ import annotations
@@ -14,13 +15,12 @@ from functools import cache
 from typing import Any
 
 from vehicle_server import i18n
-from vehicle_server.chat.keywords import LOCALES, _series, normalize
+from vehicle_server.chat.keywords import LOCALES, _series, has_word, normalize
 from vehicle_server.chat.planner import Plan
 
 SESSION_ID_FIND = re.compile(r"\b\d{8}-\d{6}-[0-9a-f]{4}\b")
 DATE_FIND = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 FAULT_ID_FIND = re.compile(r"\b[A-Za-z]{2,5}-\d{3}\b")
-SHORT_WORD = 4  # words up to this length must start at a word boundary
 
 # topic -> catalog DID whose statistics answer it (names checked against the defs at import)
 SIGNAL_TOPICS = {
@@ -48,18 +48,8 @@ def load_routes() -> dict[str, tuple[str, ...]]:
     return {rule: tuple(words) for rule, words in merged.items()}
 
 
-def _has(text: str, words: tuple[str, ...]) -> bool:
-    for word in words:
-        if len(word) <= SHORT_WORD:
-            if re.search(r"\b" + re.escape(word), text):
-                return True
-        elif word in text:
-            return True
-    return False
-
-
 def _parts(text: str, routes: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
-    return tuple(p for p in STAT_PARTS if _has(text, routes[f"stat_{p}"]))
+    return tuple(p for p in STAT_PARTS if has_word(text, routes[f"stat_{p}"]))
 
 
 def route(
@@ -73,7 +63,7 @@ def route(
     base = {"session_id": pinned} if pinned else {}
 
     def has(rule: str) -> bool:
-        return _has(text, routes[rule])
+        return has_word(text, routes[rule])
 
     def plan(
         tool: str, arguments: dict[str, Any], focus: str, parts: tuple[str, ...] = ()

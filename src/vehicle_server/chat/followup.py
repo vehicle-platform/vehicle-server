@@ -19,14 +19,13 @@ from functools import cache
 from typing import Any
 
 from vehicle_server import i18n
-from vehicle_server.chat.keywords import LOCALES, normalize
+from vehicle_server.chat.keywords import LOCALES, has_word, normalize
 from vehicle_server.chat.planner import Plan
 from vehicle_server.chat.router import (
     CARD_TOPICS,
     SIGNAL_TOPICS,
     SIGNALS,
     STAT_PARTS,
-    _has,
     load_routes,
     route,
 )
@@ -81,13 +80,13 @@ async def resolve(
         return None
     text = normalize(message)
     words = load_followups()
-    wants_compare = _has(text, words["compare"])
+    wants_compare = has_word(text, words["compare"])
     if not _is_followup_shape(text) and not wants_compare:
         return None
     if wants_compare:
         return await _compare(text, state, tool_names, list_rides)
     for rule, offset in (("previous", 1), ("next", -1)):
-        if _has(text, words[rule]):
+        if has_word(text, words[rule]):
             return await _neighbour(offset, state, tool_names, list_rides)
     return _refocus(message, text, state, tool_names, locale)
 
@@ -114,15 +113,15 @@ async def _compare(
     if "compare_sessions" not in names:
         return None
     signal = state.arguments.get("signal") or next(
-        (SIGNALS[t] for t in SIGNAL_TOPICS if _has(text, routes[t])), None
+        (SIGNALS[t] for t in SIGNAL_TOPICS if has_word(text, routes[t])), None
     )
     if signal is None:
         return None
     target: Ride | None = None
-    if _has(text, words["yesterday"]) and state.ride_date:
+    if has_word(text, words["yesterday"]) and state.ride_date:
         day = (date.fromisoformat(state.ride_date) - timedelta(days=1)).isoformat()
         target = next(((s, c) for s, c in await list_rides() if c[:10] == day), None)
-    elif _has(text, words["previous"]) or _has(text, words["last"]):
+    elif has_word(text, words["previous"]) or has_word(text, words["last"]):
         target = await _shifted(state, list_rides, 1)
     if target is None:
         return None
@@ -153,12 +152,12 @@ def _refocus(
     """what about <topic> / and the <part>: the same ride, a new topic or statistic part."""
     assert state.session_id is not None
     words, routes = load_followups(), load_routes()
-    topic = next((t for t in (*SIGNAL_TOPICS, *CARD_TOPICS) if _has(text, routes[t])), None)
-    cue = _has(text, words["cue"])
+    topic = next((t for t in (*SIGNAL_TOPICS, *CARD_TOPICS) if has_word(text, routes[t])), None)
+    cue = has_word(text, words["cue"])
     if topic and (cue or len(text.split()) <= 4):
         plan = route(message, names, state.session_id, locale)
         return _made(plan, state.session_id, state.ride_date, names)
-    parts = tuple(p for p in STAT_PARTS if _has(text, routes[f"stat_{p}"]))
+    parts = tuple(p for p in STAT_PARTS if has_word(text, routes[f"stat_{p}"]))
     if parts and (cue or len(text.split()) <= 4) and state.tool == "compute_signal_stats":
         base = _rebuild(state, state.session_id)
         if base is not None:

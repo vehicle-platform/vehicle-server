@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,22 @@ def test_tool_arguments_pattern_is_checked() -> None:
     assert not ok and name_ok
     assert scoring.tool_scores(item, None, {}) == (False, False)
     assert scoring.tool_scores(_item("scope-1"), None, {})[0]
+
+
+def test_did_prefix_is_removed_before_matching() -> None:
+    """Anchored external patterns (`^COOLANT_TEMP$`) match the server's `did.` namespace."""
+    anchored = spec.Expectation(
+        "compute_signal_stats", {"signal": re.compile("^COOLANT_TEMP$")}, {}
+    )
+    assert scoring.matches(anchored, "compute_signal_stats", {"signal": "did.COOLANT_TEMP"})
+    assert scoring.matches(anchored, "compute_signal_stats", {"signal": "COOLANT_TEMP"})
+    assert not scoring.matches(anchored, "compute_signal_stats", {"signal": "did.ENGINE_SPEED"})
+    # only one leading prefix goes: a doubled or inner `did.` stays and fails the anchor
+    assert not scoring.matches(anchored, "compute_signal_stats", {"signal": "did.did.COOLANT_TEMP"})
+    assert not scoring.matches(anchored, "compute_signal_stats", {"signal": "x.did.COOLANT_TEMP"})
+    # other namespaces are left alone
+    other = spec.Expectation("t", {"signal": re.compile("^derived\\.x$")}, {})
+    assert scoring.matches(other, "t", {"signal": "derived.x"})
 
 
 def test_facts_accept_unit_conversion_and_locale_separator() -> None:
@@ -168,5 +185,122 @@ def test_cli_chat_eval_writes_json_and_summary(
     assert exit_info.value.code == 0
     data = json.loads(out.read_text())
     assert data["meta"]["locale"] == "tr" and len(data["items"]) == 2
+    assert data["meta"]["suite"] == "dev"
     assert md.read_text().startswith("# Chat evaluation")
     assert "tool accuracy" in capsys.readouterr().out
+
+
+def test_cli_chat_eval_external_spec_and_include_dev(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    token = tmp_path / "token.txt"
+    token.write_text("tok\n")
+    ext_dir = tmp_path / "ext"
+    (ext_dir / "locales").mkdir(parents=True)
+    ext_spec = ext_dir / "spec.json"
+    ext_spec.write_text(
+        json.dumps(
+            {
+                "extra_header": "ignored",
+                "items": [
+                    {
+                        "id": "ext-1",
+                        "topic": "out_of_scope",
+                        "expect": [{"tool": None}],
+                        "facts": [],
+                        "forbid": [],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (ext_dir / "locales" / "en.json").write_text(
+        json.dumps(
+            {
+                "locale": "en",
+                "questions": {"ext-1": "What is the weather?"},
+                "forbidden": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        httpx, "Client", lambda **kw: real_client(transport=httpx.MockTransport(_fake_chat), **kw)
+    )
+    out, md = tmp_path / "multi.json", tmp_path / "multi.md"
+    argv = [
+        "chat-eval",
+        "--base-url",
+        "http://test",
+        "--token-file",
+        str(token),
+        "--locale",
+        "en",
+        "--spec",
+        str(ext_spec),
+        "--locales-dir",
+        str(ext_dir / "locales"),
+        "--include-dev",
+        "--only",
+        "scope-1,ext-1",
+        "--out",
+        str(out),
+        "--summary-md",
+        str(md),
+    ]
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(argv)
+    assert exit_info.value.code == 0
+    data = json.loads(out.read_text())
+    assert data["meta"]["suites"] == ["dev", "heldout"]
+    assert set(data["suites"].keys()) == {"dev", "heldout"}
+    assert [i["id"] for i in data["suites"]["dev"]["items"]] == ["scope-1"]
+    assert [i["id"] for i in data["suites"]["heldout"]["items"]] == ["ext-1"]
+    md_text = md.read_text()
+    assert "## Suite: dev" in md_text and "## Suite: heldout" in md_text
+    stdout = capsys.readouterr().out
+    assert "[dev]" in stdout and "[heldout]" in stdout
+
+
+def _write_external(tmp_path: Path, items: Any) -> tuple[Path, Path]:
+    ext = tmp_path / "ext"
+    (ext / "locales").mkdir(parents=True, exist_ok=True)
+    (ext / "spec.json").write_text(json.dumps({"items": items}), encoding="utf-8")
+    (ext / "locales" / "en.json").write_text(
+        json.dumps({"questions": {"x-1": "Hello?"}, "forbidden": {}}), encoding="utf-8"
+    )
+    return ext / "spec.json", ext / "locales"
+
+
+def test_external_loader_fails_loudly(tmp_path: Path) -> None:
+    spec_path, locales = _write_external(tmp_path, [])
+    with pytest.raises(ValueError, match="non-empty `items`"):
+        spec.load_external("en", spec_path, locales)
+    with pytest.raises(ValueError, match="cannot read external eval file"):
+        spec.load_external("en", tmp_path / "missing.json", locales)
+    spec_path, locales = _write_external(tmp_path, [{"id": "x-1", "topic": "t"}])  # no `expect`
+    with pytest.raises(ValueError, match="invalid external eval spec"):
+        spec.load_external("en", spec_path, locales)
+    (locales / "en.json").write_text("{not json", encoding="utf-8")
+    with pytest.raises(ValueError, match="cannot read external eval file"):
+        spec.load_external("en", spec_path, locales)
+
+
+def test_cli_chat_eval_missing_external_spec_exits_nonzero(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    token = tmp_path / "token.txt"
+    token.write_text("tok\n")
+    base = ["chat-eval", "--base-url", "http://test", "--token-file", str(token)]
+    out = ["--out", str(tmp_path / "out.json")]
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main([*base, "--spec", str(tmp_path / "nope.json"), *out])
+    assert exit_info.value.code == 1
+    assert "cannot read external eval file" in capsys.readouterr().err
+    assert not (tmp_path / "out.json").exists()
+    with pytest.raises(SystemExit) as exit_info:  # --include-dev without --spec
+        cli.main([*base, "--include-dev", *out])
+    assert exit_info.value.code == 1

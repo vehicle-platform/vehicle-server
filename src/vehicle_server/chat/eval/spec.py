@@ -3,14 +3,23 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass, field
 from importlib import resources
+from pathlib import Path
 from typing import Any
 
 from vehicle_server import i18n
 
+log = logging.getLogger(__name__)
+
 LOCALES = i18n.LOCALES
+
+_KNOWN_SPEC_KEYS = frozenset({"items"})
+_KNOWN_ITEM_KEYS = frozenset({"id", "topic", "expect", "facts", "forbid", "setup"})
+_KNOWN_EXPECT_KEYS = frozenset({"tool", "args", "ranks"})
+_KNOWN_LOCALE_KEYS = frozenset({"locale", "questions", "forbidden"})
 
 
 @dataclass(frozen=True)
@@ -39,6 +48,7 @@ class Item:
 class QuestionSet:
     locale: i18n.Locale
     items: tuple[Item, ...]
+    suite: str = "dev"
 
 
 def _read(*parts: str) -> dict[str, Any]:
@@ -49,45 +59,132 @@ def _read(*parts: str) -> dict[str, Any]:
     return data
 
 
-def _expectation(raw: dict[str, Any]) -> Expectation:
+def _read_path(path: Path) -> dict[str, Any]:
+    """An external JSON file; a missing, unreadable or malformed file is a ValueError."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"cannot read external eval file {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} must hold a JSON object")
+    return data
+
+
+def _warn_unknown(obj: dict[str, Any], known: frozenset[str], context: str) -> None:
+    extra = sorted(set(obj) - known)
+    if extra:
+        log.warning("ignoring unknown field(s) in %s: %s", context, ", ".join(extra))
+
+
+def _resolve_code(locale: str) -> i18n.Locale:
+    code = next((known for known in LOCALES if known == locale), None)
+    if code is None:
+        raise ValueError(f"locale must be one of {LOCALES}")
+    return code
+
+
+def _expectation(
+    raw: dict[str, Any], *, warn_unknown: bool = False, context: str = ""
+) -> Expectation:
+    if warn_unknown:
+        _warn_unknown(raw, _KNOWN_EXPECT_KEYS, context)
     args = {key: re.compile(pattern) for key, pattern in raw.get("args", {}).items()}
     return Expectation(raw["tool"], args, dict(raw.get("ranks", {})))
 
 
-def load(locale: str) -> QuestionSet:
-    """Join spec.json with the locale's questions; every spec id needs a question."""
-    code = next((known for known in LOCALES if known == locale), None)
-    if code is None:
-        raise ValueError(f"locale must be one of {LOCALES}")
-    spec = _read("spec.json")
-    texts = i18n.load_resource("vehicle_server.chat.eval", code, fallback=False)
+def _forbid_patterns(
+    raw: dict[str, Any],
+    groups: dict[str, list[str]],
+    *,
+    allow_missing_group: bool,
+) -> tuple[tuple[str, re.Pattern[str]], ...]:
+    patterns: list[tuple[str, re.Pattern[str]]] = []
+    for group in raw.get("forbid", []):
+        if group not in groups:
+            if allow_missing_group:
+                log.warning("ignoring unknown forbid group %r in item %s", group, raw["id"])
+                continue
+            raise KeyError(group)
+        for pattern in groups[group]:
+            patterns.append((group, re.compile(pattern, re.IGNORECASE)))
+    return tuple(patterns)
+
+
+def _build_question_set(
+    code: i18n.Locale,
+    spec: dict[str, Any],
+    texts: dict[str, Any],
+    *,
+    suite: str,
+    warn_unknown: bool,
+) -> QuestionSet:
+    if warn_unknown:
+        _warn_unknown(spec, _KNOWN_SPEC_KEYS, f"{suite} spec")
+        _warn_unknown(texts, _KNOWN_LOCALE_KEYS, f"{suite} locale {code}")
     questions: dict[str, str] = texts["questions"]
-    groups: dict[str, list[str]] = texts["forbidden"]
+    groups: dict[str, list[str]] = texts.get("forbidden", {})
+    raw_items: list[dict[str, Any]] = spec["items"]
     items = []
-    for raw in spec["items"]:
-        if raw["id"] not in questions:
-            raise ValueError(f"locale {locale} has no question for {raw['id']}")
-        patterns = tuple(
-            (group, re.compile(pattern, re.IGNORECASE))
-            for group in raw.get("forbid", [])
-            for pattern in groups[group]
+    for raw in raw_items:
+        item_id = str(raw["id"])
+        if warn_unknown:
+            _warn_unknown(raw, _KNOWN_ITEM_KEYS, f"{suite} item {item_id}")
+        if item_id not in questions:
+            raise ValueError(f"locale {code} has no question for {item_id}")
+        patterns = _forbid_patterns(raw, groups, allow_missing_group=warn_unknown)
+        expects = tuple(
+            _expectation(e, warn_unknown=warn_unknown, context=f"{suite} item {item_id} expect")
+            for e in raw["expect"]
         )
         items.append(
             Item(
-                id=raw["id"],
-                topic=raw["topic"],
-                question=questions[raw["id"]],
-                expect=tuple(_expectation(e) for e in raw["expect"]),
+                id=item_id,
+                topic=str(raw["topic"]),
+                question=questions[item_id],
+                expect=expects,
                 facts=tuple(tuple(f) for f in raw.get("facts", [])),
                 forbid=patterns,
                 setup=tuple(raw.get("setup", [])),
             )
         )
-    known = {raw["id"] for raw in spec["items"]}
-    for raw in spec["items"]:
+    known = {str(raw["id"]) for raw in raw_items}
+    for raw in raw_items:
         if not set(raw.get("setup", [])) <= known:
             raise ValueError(f"{raw['id']} has an unknown setup question")
-    extra = set(questions) - {raw["id"] for raw in spec["items"]}
+    extra = set(questions) - known
     if extra:
-        raise ValueError(f"locale {locale} has questions without a spec: {sorted(extra)}")
-    return QuestionSet(code, tuple(items))
+        raise ValueError(f"locale {code} has questions without a spec: {sorted(extra)}")
+    return QuestionSet(code, tuple(items), suite=suite)
+
+
+def load(locale: str) -> QuestionSet:
+    """Join built-in dev spec.json with the locale's questions; every spec id needs a question."""
+    code = _resolve_code(locale)
+    spec = _read("spec.json")
+    texts = i18n.load_resource("vehicle_server.chat.eval", code, fallback=False)
+    return _build_question_set(code, spec, texts, suite="dev", warn_unknown=False)
+
+
+def load_external(
+    locale: str,
+    spec_path: Path,
+    locales_dir: Path,
+    *,
+    suite: str = "heldout",
+) -> QuestionSet:
+    """Load an external eval spec + locale file at runtime; unknown fields warn and are ignored.
+
+    A missing or invalid spec path, an empty item list or a broken item raises ValueError
+    (never an empty suite).
+    """
+    code = _resolve_code(locale)
+    spec = _read_path(spec_path)
+    texts = _read_path(locales_dir / f"{code}.json")
+    if not isinstance(spec.get("items"), list) or not spec["items"]:
+        raise ValueError(f"{spec_path} must hold a non-empty `items` list")
+    if not isinstance(texts.get("questions"), dict):
+        raise ValueError(f"{locales_dir / f'{code}.json'} must hold a `questions` object")
+    try:
+        return _build_question_set(code, spec, texts, suite=suite, warn_unknown=True)
+    except (KeyError, TypeError, re.error) as exc:
+        raise ValueError(f"invalid external eval spec {spec_path}: {exc!r}") from exc

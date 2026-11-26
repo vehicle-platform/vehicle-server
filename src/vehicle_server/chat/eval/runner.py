@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -134,6 +134,7 @@ def run(
     models = sorted({s.model for s in scores if s.model})
     return {
         "meta": {
+            "suite": questions.suite,
             "locale": questions.locale,
             "started_utc": started,
             "models_seen": models,
@@ -141,4 +142,27 @@ def run(
         },
         "scores": aggregate(scores),
         "items": [s.__dict__ for s in scores],
+    }
+
+
+def run_suites(
+    client: httpx.Client,
+    suites: Sequence[QuestionSet],
+    token: str,
+    sleep: Callable[[float], None] = time.sleep,
+    only: frozenset[str] | None = None,
+) -> dict[str, Any]:
+    """Run multiple question suites sequentially and report each suite separately."""
+    started = datetime.now(UTC).isoformat(timespec="seconds")
+    results: dict[str, dict[str, Any]] = {}
+    for qset in suites:
+        results[qset.suite] = run(client, qset, token, sleep=sleep, only=only)
+    locales = sorted({q.locale for q in suites})
+    return {
+        "meta": {
+            "locale": locales[0] if len(locales) == 1 else locales,
+            "suites": [q.suite for q in suites],
+            "started_utc": started,
+        },
+        "suites": results,
     }

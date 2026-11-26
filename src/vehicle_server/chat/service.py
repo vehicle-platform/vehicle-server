@@ -11,16 +11,16 @@ from functools import cache
 from typing import Any
 
 from vehicle_server import i18n
-from vehicle_server.chat import answers, budget, chips, followup, memorycmd, templates
+from vehicle_server.chat import answers, budget, chips, followup, guard, memorycmd, templates
 from vehicle_server.chat import state as convstate
 from vehicle_server.chat.carry import Carry
-from vehicle_server.chat.keywords import normalize
+from vehicle_server.chat.keywords import has_word, normalize
 from vehicle_server.chat.llm import REPORTED_MODEL, Llm
 from vehicle_server.chat.models import ChatRequest, ChatResponse, ModelUsed, Source, ToolCall
 from vehicle_server.chat.planner import Plan, choose_tool, system_text
 from vehicle_server.chat.providers.base import Provider, ProviderError
 from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
-from vehicle_server.chat.router import CARD_TOPICS, SIGNAL_TOPICS, _has, load_routes
+from vehicle_server.chat.router import CARD_TOPICS, SIGNAL_TOPICS, load_routes
 from vehicle_server.chat.runner import ToolError, ToolRunner, ToolSpec
 
 log = logging.getLogger(__name__)
@@ -213,6 +213,9 @@ class ChatService:
     ) -> Plan | ChatResponse:
         """The plan for this question, or the final response when no tool call is needed."""
         request, carry, locale = turn.request, turn.carry, turn.request.locale
+        if guard.refuses(request.message):  # before any tool: no data answer to such a request
+            text = answers.fixed("refused", locale)
+            return self._finish(self._plain(text, "template"), None, locale, carry)
         names = {t.name for t in tools}
         resolution = (
             await followup.resolve(
@@ -285,7 +288,7 @@ class ChatService:
             return None
         routes = load_routes()
         text = normalize(request.message)
-        topic = next((t for t in (*SIGNAL_TOPICS, *CARD_TOPICS) if _has(text, routes[t])), None)
+        topic = next((t for t in (*SIGNAL_TOPICS, *CARD_TOPICS) if has_word(text, routes[t])), None)
         if topic is None:
             return None
         args: dict[str, Any] = {"topic": CARD_TOPICS.get(topic, topic)}
