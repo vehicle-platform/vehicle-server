@@ -30,6 +30,7 @@ from starlette.staticfiles import StaticFiles
 from vehicle_server import (
     __version__,
     accounts_api,
+    alerts_api,
     assistant_api,
     bringup,
     conversations_api,
@@ -44,6 +45,7 @@ from vehicle_server import (
     stream,
 )
 from vehicle_server.accounts import AccountStore
+from vehicle_server.alerts.service import AlertService
 from vehicle_server.auth import (
     auth_configured,
     can_read_all,
@@ -217,7 +219,12 @@ def create_app(
     mqtt_on = settings.mqtt_url is not None
     if mqtt_on and settings.live_source == "mock":
         raise ValueError("VEHICLE_MQTT_URL and VEHICLE_LIVE_SOURCE=mock cannot be combined")
-    hub = stream.LiveHub("mqtt" if mqtt_on else settings.live_source)
+    hub = stream.LiveHub(
+        "mqtt" if mqtt_on else settings.live_source,
+        mock_scenario=settings.live_mock_scenario,
+        mock_device_id=settings.live_mock_device_id,
+    )
+    alert_service = AlertService(settings.notifications_db_path, hub)
     live_cache = mqtt_live.LiveCache()
     mqtt_factory = (
         mqtt_live.aiomqtt_factory(settings.mqtt_url, settings.mqtt_username, settings.mqtt_password)
@@ -231,7 +238,11 @@ def create_app(
             warm = asyncio.create_task(asyncio.to_thread(_warm_summary, settings))
             app.state.warm_task = warm  # keep a reference until it finishes
         ingest = mqtt_live.LiveIngest(live_cache, hub)
-        async with stream.running_source(hub), mqtt_live.running_mqtt(mqtt_factory, ingest):
+        async with (
+            alert_service.running(),
+            stream.running_source(hub),
+            mqtt_live.running_mqtt(mqtt_factory, ingest),
+        ):
             yield
         if chat_service is not None:
             await chat_service.aclose()
@@ -249,6 +260,7 @@ def create_app(
         except SecretKeyError as exc:
             app.state.secret_reason = f"cloud providers disabled: {exc}"
     app.state.live_hub = hub
+    app.state.alert_service = alert_service
     app.state.live_cache = live_cache
 
     if settings.cors_origins:
@@ -264,6 +276,7 @@ def create_app(
 
     app.include_router(accounts_api.build_router(require_token, settings))
     app.include_router(notifications_api.build_router(require_token, settings))
+    app.include_router(alerts_api.build_router(require_token, settings))
     app.include_router(assistant_api.build_router(require_token, settings))
     app.include_router(conversations_api.build_router(require_token, settings))
 

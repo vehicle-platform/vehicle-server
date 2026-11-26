@@ -21,7 +21,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +30,7 @@ from vehicle_server.config import Settings
 
 log = logging.getLogger(__name__)
 
-KINDS = ("ride_summary", "fault", "data_quality", "outlook")
+KINDS = ("ride_summary", "fault", "data_quality", "outlook", "anomaly")
 SEVERITIES = ("info", "warning", "critical")
 MAX_LIMIT = 100
 OUTLOOK_RIDES = 5
@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS notifications (
     title TEXT NOT NULL,
     body TEXT NOT NULL,
     created_utc TEXT NOT NULL,
-    dedupe_key TEXT NOT NULL UNIQUE
+    dedupe_key TEXT NOT NULL UNIQUE,
+    rule_id TEXT
 );
 CREATE INDEX IF NOT EXISTS notifications_device ON notifications(device_id);
 CREATE TABLE IF NOT EXISTS notification_reads (
@@ -68,10 +69,21 @@ class Draft:
     body: str
     session_id: str | None = None
     fault_id: str | None = None
+    rule_id: str | None = None  # anomaly only: the defs alert rule (D-129) that fired
 
 
 def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Adds columns that older databases lack (the schema above is `CREATE IF NOT EXISTS`)."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(notifications)")}
+    if "rule_id" not in columns:
+        try:
+            conn.execute("ALTER TABLE notifications ADD COLUMN rule_id TEXT")
+        except sqlite3.OperationalError:  # a concurrent opener added it first
+            pass
 
 
 @contextmanager
@@ -82,6 +94,7 @@ def _connect(path: Path) -> Iterator[sqlite3.Connection]:
     conn.execute("PRAGMA foreign_keys = ON")
     try:
         conn.executescript(_SCHEMA)
+        _migrate(conn)
         yield conn
         conn.commit()
     finally:
@@ -233,7 +246,8 @@ def generate_for_session(settings: Settings, session_id: str) -> int:
     with _connect(settings.notifications_db_path) as conn:
         keep = {d.kind for d in drafts}
         stale = conn.execute(
-            "SELECT id, kind FROM notifications WHERE session_id = ? AND device_id IS ?",
+            "SELECT id, kind FROM notifications WHERE session_id = ? AND device_id IS ? "
+            "AND kind != 'anomaly'",  # anomaly rows belong to the alert replay (D-129)
             (session_id, row.device_id),
         ).fetchall()
         for old in stale:
@@ -255,6 +269,58 @@ def generate_safely(settings: Settings, session_id: str) -> str | None:
         log.warning("notification generation failed for %s: %s", session_id, type(exc).__name__)
         return f"{type(exc).__name__}: {exc}"[:200]
     return None
+
+
+def add_anomaly(
+    db_path: Path,
+    device_id: str | None,
+    draft: Draft,
+    dedupe_suffix: str,
+    created_utc: str | None = None,
+) -> int | None:
+    """Stores one in-ride anomaly (D-129); returns its id, None when the key already exists.
+
+    Unlike the per-ride kinds an anomaly is an event: the key carries `dedupe_suffix` (the event
+    time), so the same rule can notify again later while a replay of the same ride is idempotent.
+    """
+    key = "|".join(
+        [device_id or "", draft.session_id or "", "anomaly", draft.rule_id or "", dedupe_suffix]
+    )
+    with _connect(db_path) as conn:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO notifications (device_id, session_id, kind, fault_id, severity, "
+            "title, body, created_utc, dedupe_key, rule_id) VALUES (?, ?, 'anomaly', ?, ?, ?, ?, "
+            "?, ?, ?)",
+            (
+                device_id,
+                draft.session_id,
+                draft.fault_id,
+                draft.severity,
+                draft.title,
+                draft.body,
+                created_utc or _now(),
+                key,
+                draft.rule_id,
+            ),
+        )
+        return cur.lastrowid if cur.rowcount else None
+
+
+def has_live_anomaly(
+    db_path: Path, device_id: str | None, rule_id: str, around: datetime, window_s: float
+) -> bool:
+    """True when a live anomaly (no session) of the rule exists on the device near `around`."""
+    if not db_path.is_file():
+        return False
+    low = (around - timedelta(seconds=window_s)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    high = (around + timedelta(seconds=window_s)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with _connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT 1 FROM notifications WHERE kind = 'anomaly' AND session_id IS NULL "
+            "AND device_id IS ? AND rule_id = ? AND created_utc BETWEEN ? AND ? LIMIT 1",
+            (device_id, rule_id, low, high),
+        ).fetchone()
+    return row is not None
 
 
 # ---------------------------------------------------------------- reading
@@ -298,6 +364,7 @@ def list_notifications(
             "body": r["body"],
             "session_id": r["session_id"],
             "fault_id": r["fault_id"],
+            "rule_id": r["rule_id"],
             "created_utc": r["created_utc"],
             "read": bool(r["is_read"]),
         }

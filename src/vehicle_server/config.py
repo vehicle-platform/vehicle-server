@@ -75,6 +75,10 @@ class Settings:
     api_token: str | None
     max_upload_mb: int
     live_source: str = "none"
+    # Demo shaping of the mock live source (D-129): normal | overheat | weak-charging | dropout,
+    # and the device id the mock's samples are attributed to (None: operator-only visibility).
+    live_mock_scenario: str = "normal"
+    live_mock_device_id: str | None = None
     cors_origins: tuple[str, ...] = ()
     # (device_id, token) pairs from VEHICLE_DEVICE_TOKENS_FILE, read once at startup (D-077).
     device_tokens: tuple[tuple[str, str], ...] = ()
@@ -137,6 +141,11 @@ def load_settings() -> Settings:
     api_token = os.environ.get("VEHICLE_API_TOKEN") or None
     max_upload_mb = int(os.environ.get("VEHICLE_MAX_UPLOAD_MB", "100"))
     live_source = os.environ.get("VEHICLE_LIVE_SOURCE", "none")
+    mock_scenario = os.environ.get("VEHICLE_LIVE_MOCK_SCENARIO", "normal") or "normal"
+    from vehicle_server.mock_stream import SCENARIOS
+
+    if mock_scenario not in SCENARIOS:
+        raise ValueError(f"VEHICLE_LIVE_MOCK_SCENARIO must be one of {', '.join(SCENARIOS)}")
     cors_origins = tuple(
         o.strip() for o in os.environ.get("VEHICLE_CORS_ORIGINS", "").split(",") if o.strip()
     )
@@ -168,6 +177,8 @@ def load_settings() -> Settings:
         api_token=api_token,
         max_upload_mb=max_upload_mb,
         live_source=live_source,
+        live_mock_scenario=mock_scenario,
+        live_mock_device_id=os.environ.get("VEHICLE_LIVE_MOCK_DEVICE_ID") or None,
         cors_origins=cors_origins,
         device_tokens=device_tokens,
         reader_ids=reader_ids,

@@ -24,12 +24,13 @@ from vehicle_server.errors import AUTHED, error_responses
 class NotificationOut(BaseModel):
     id: int
     vehicle_id: str | None
-    kind: Literal["ride_summary", "fault", "data_quality", "outlook"]
+    kind: Literal["ride_summary", "fault", "data_quality", "outlook", "anomaly"]
     severity: Literal["info", "warning", "critical"]
     title: str
     body: str
     session_id: str | None
     fault_id: str | None
+    rule_id: str | None
     created_utc: str
     read: bool
 
