@@ -348,6 +348,32 @@ def _cmd_notify(args: argparse.Namespace) -> int:
     return exit_code
 
 
+def _cmd_alerts(args: argparse.Namespace) -> int:
+    from vehicle_server.alerts import replay
+
+    settings = load_settings()
+    if args.all:
+        session_ids = [row.session_id for row in index.list_sessions(settings.index_db_path)]
+        session_ids.reverse()  # oldest first
+    else:
+        session_ids = [args.session_id]
+    exit_code = EXIT_OK_OR_WARN
+    for session_id in session_ids:
+        try:
+            result = replay.replay_session(settings, session_id, store=not args.dry_run)
+        except FileNotFoundError:
+            print(f"error: unknown session: {session_id}", file=sys.stderr)
+            exit_code = EXIT_FAIL_OR_ERROR
+            continue
+        print(
+            f"{session_id}  alerts={len(result.alerts)} stored={result.stored} "
+            f"already_live={result.skipped_live}"
+        )
+        for event in result.events:
+            print("  " + replay.describe(event))
+    return exit_code
+
+
 def _add_account_parsers(subparsers: Any) -> None:
     vehicle_parser = subparsers.add_parser("vehicle", help="vehicles and claim codes (D-122)")
     vehicle_sub = vehicle_parser.add_subparsers(dest="vehicle_command", required=True)
@@ -386,6 +412,20 @@ def _add_account_parsers(subparsers: Any) -> None:
     secret_parser.set_defaults(func=_cmd_secret)
 
 
+def _add_alerts_parser(subparsers: Any) -> None:
+    alerts_parser = subparsers.add_parser("alerts", help="in-ride alert rules (D-129)")
+    alerts_sub = alerts_parser.add_subparsers(dest="alerts_command", required=True)
+    replay_parser = alerts_sub.add_parser(
+        "replay", help="re-run the alert rules over stored sessions and store anomaly notifications"
+    )
+    replay_parser.add_argument("session_id", nargs="?")
+    replay_parser.add_argument("--all", action="store_true", help="every stored session")
+    replay_parser.add_argument(
+        "--dry-run", action="store_true", help="print the events, store nothing"
+    )
+    alerts_parser.set_defaults(func=_cmd_alerts)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vehicle-server")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -406,6 +446,8 @@ def build_parser() -> argparse.ArgumentParser:
     rebuild.add_argument("session_id", nargs="?")
     rebuild.add_argument("--all", action="store_true", help="every stored session")
     notify_parser.set_defaults(func=_cmd_notify)
+
+    _add_alerts_parser(subparsers)
 
     serve_parser = subparsers.add_parser("serve", help="run the HTTP API (uvicorn)")
     serve_parser.add_argument("--host", default="0.0.0.0")
@@ -487,6 +529,8 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("derive needs exactly one of <session_id> or --all")
     if args.command == "notify" and bool(args.all) == bool(args.session_id):
         parser.error("notify rebuild needs exactly one of <session_id> or --all")
+    if args.command == "alerts" and bool(args.all) == bool(args.session_id):
+        parser.error("alerts replay needs exactly one of <session_id> or --all")
     sys.exit(args.func(args))
 
 

@@ -66,9 +66,12 @@ def _build_app():
 
 APP, SESSION_ID = _build_app()
 schema = schemathesis.openapi.from_asgi("/openapi.json", APP)
+# GET /alerts/stream (SSE) never ends by design; its contract is tested in test_alert_service.py
+# and its anonymous refusal is covered below and in the auth matrix.
+schema_finite = schema.exclude(path="/alerts/stream")
 
 
-@schema.parametrize()
+@schema_finite.parametrize()
 @settings(
     max_examples=EXAMPLES,
     deadline=None,

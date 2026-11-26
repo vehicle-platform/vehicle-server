@@ -52,6 +52,7 @@ EXPECTED: dict[tuple[str, str], set[int]] = {
     ("put", "/assistant/provider"): {400, 401, 403, 404, 422, 503},
     ("get", "/assistant/models"): {401, 403, 429, 502, 503},
     ("post", "/assistant/provider/test"): {401, 403, 429, 503},
+    ("get", "/alerts/stream"): {401, 429, 503},
     ("get", "/notifications"): {401, 422, 503},
     ("post", "/notifications/read-all"): {401, 503},
     ("post", "/notifications/{notification_id}/read"): {401, 404, 422, 503},
@@ -192,6 +193,13 @@ def _login_429(w: World):
     return resp
 
 
+def _alerts_429(w: World):
+    service = w.client.app.state.alert_service
+    while service.subscribe(None) is not None:
+        pass
+    return w.client.get("/alerts/stream", headers=bearer(OP))
+
+
 def _chat_429(w: World):
     service = ChatService(FakeLlm(LlmError("down"), LlmError("down")), lambda _t: FakeRunner())
     client = w.make("chat", chat=service, chat_enabled=True, chat_rate_per_min=1)
@@ -305,6 +313,7 @@ CASES: dict[tuple[str, str, int], Trigger] = {
     ("get", "/assistant/models", 502): _models_502,
     ("post", "/assistant/provider/test", 403): _post("/assistant/provider/test", DEV),
     ("post", "/assistant/provider/test", 429): _assistant_429("/assistant/provider/test", "post"),
+    ("get", "/alerts/stream", 429): _alerts_429,
     ("get", "/notifications", 422): _get("/notifications", limit=0),
     ("post", "/notifications/{notification_id}/read", 404): _post("/notifications/999999/read"),
     ("post", "/notifications/{notification_id}/read", 422): _post("/notifications/abc/read"),

@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from vehicle_server import ble_schema, derived, index, notifications, parquet, report
+from vehicle_server.alerts import replay as alert_replay
 from vehicle_server.config import Settings
 from vehicle_server.decode import ContractError
 
@@ -346,6 +347,11 @@ def _store_session(
     error = notifications.generate_safely(settings, session_id)
     if error is not None:
         report_dict["notifications"] = {"error": error}
+    # D-129: the alert rules re-run over the stored ride (anomaly notifications); same contract.
+    alert_error = alert_replay.replay_safely(settings, session_id)
+    if alert_error is not None:
+        report_dict["alerts"] = {"error": alert_error}
+    if error is not None or alert_error is not None:
         (final_dir / "report.json").write_text(json.dumps(report_dict, indent=2) + "\n")
 
     return IngestResult(

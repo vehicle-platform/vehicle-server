@@ -1,0 +1,122 @@
+"""Turns live stream batches into engine samples, and engine events into API payloads.
+
+Live signal names reach the hub in two spellings: the mock feeds the CAN signal names of the
+platform bus (`COOLANT_TEMP`), the MQTT path feeds VSS paths (D-109). Both are mapped to the
+`did.<NAME>` names of the alert rules through the defs only: a VSS path maps via the `dbc2vss`
+leaves of `gen/vss/vss_dbc.json`, and a CAN name is used when the rules reference `did.<name>`
+(the DID and the platform-bus signal carry the same name and physical unit). Nothing is typed
+by hand (invariant 2). A `<NAME>_VALID` companion (mock states, `Vehicle.Motorcycle.Validity.*`
+over MQTT) that says "invalid" drops the sample of `<NAME>`; an unknown companion counts as valid.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from functools import cache
+from typing import Any
+
+from vehicle_server import notifications
+from vehicle_server.alerts.engine import AlertEvent
+from vehicle_server.defs import DEFS_ROOT
+from vehicle_server.schemas.stream import StreamBatchDto
+
+
+def _walk(node: dict[str, Any], path: str, out: dict[str, str]) -> None:
+    if node.get("type") == "branch":
+        for name, child in node.get("children", {}).items():
+            _walk(child, f"{path}.{name}", out)
+    else:
+        mapping = node.get("dbc2vss")
+        if isinstance(mapping, dict) and isinstance(mapping.get("signal"), str):
+            out[path] = mapping["signal"]
+
+
+@cache
+def vss_to_can() -> dict[str, str]:
+    """VSS path -> CAN signal name, from the defs-generated tree."""
+    tree = json.loads((DEFS_ROOT / "gen" / "vss" / "vss_dbc.json").read_text(encoding="utf-8"))
+    out: dict[str, str] = {}
+    _walk(tree["Vehicle"], "Vehicle", out)
+    return out
+
+
+def can_name(live_name: str) -> str:
+    """The CAN signal name behind a live name (a VSS path or already a CAN name)."""
+    return vss_to_can().get(live_name, live_name)
+
+
+def _flag_says_invalid(value: float | int | str) -> bool:
+    if isinstance(value, str):
+        return value.upper() == "INVALID"
+    return value == 0  # False over MQTT, 0 as a decoded enum
+
+
+def extract_samples(batch: StreamBatchDto, wanted: frozenset[str]) -> dict[str, float]:
+    """The valid numeric samples of a batch, keyed by the rule signal names in `wanted`."""
+    values: dict[str, float] = {}
+    invalid: set[str] = set()
+    for sig in batch.signals:
+        name = can_name(sig.name)
+        if name.endswith("_VALID"):
+            if _flag_says_invalid(sig.value):
+                invalid.add(name[: -len("_VALID")])
+            continue
+        key = f"did.{name}"
+        if key not in wanted or not sig.is_valid:
+            continue
+        if isinstance(sig.value, bool) or not isinstance(sig.value, int | float):
+            continue
+        values[key] = float(sig.value)
+    for name in invalid:
+        values.pop(f"did.{name}", None)
+    return values
+
+
+def iso_utc(ts: float) -> str:
+    return datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def _number(value: float) -> str:
+    return f"{value:.1f}"
+
+
+def body_text(event: AlertEvent, signal_label: str, sustain_s: float) -> str:
+    """Detail line with the value that fired the alert (numbers from the event only)."""
+    if event.condition == "absent" or event.value is None:
+        return f"No valid reading of {signal_label} for {sustain_s:g} s."
+    text = f"Measured {_number(event.value)} {event.unit}"
+    if event.threshold is not None:
+        text += f" (threshold {_number(event.threshold)} {event.unit})"
+    return text + "."
+
+
+def event_payload(
+    event: AlertEvent, device_id: str | None, alert_id: int | None, body: str
+) -> dict[str, Any]:
+    """The JSON shape shared by `GET /alerts/stream` and the `/ws/live` `alert` message."""
+    return {
+        "event": event.kind,
+        "id": alert_id,
+        "rule_id": event.rule_id,
+        "class": event.alert_class,
+        "severity": event.severity,
+        "text": event.text,
+        "detail": body,
+        "value": None if event.value is None else round(event.value, 3),
+        "unit": event.unit,
+        "device_id": device_id,
+        "ts": iso_utc(event.ts),
+        "speak": event.speak,
+        "reason": event.reason,
+    }
+
+
+def notification_draft(event: AlertEvent, body: str) -> notifications.Draft:
+    return notifications.Draft(
+        kind="anomaly",
+        severity=event.severity,
+        title=event.text,
+        body=body,
+        rule_id=event.rule_id,
+    )

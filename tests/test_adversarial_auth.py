@@ -314,6 +314,8 @@ def test_revoked_or_disabled_user_token_is_401_on_every_route(user_world, method
 def test_user_token_never_gets_upload_or_operator_reach(user_world, method, path):
     """A live user token is never a 5xx and never an upload; foreign ids look unknown."""
     client, _store, token = user_world
+    if path == "/alerts/stream":
+        return  # an SSE stream never ends; its scope is tested in tests/test_alert_service.py
     resp = client.request(method, path, headers=_bearer(token))
     assert resp.status_code < 500
     if (method, path) == ("post", "/sessions"):

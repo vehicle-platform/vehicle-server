@@ -23,6 +23,10 @@ from vehicle_server.schemas.stream import (
     StreamBatchDto,
 )
 
+# Demo scenarios (VEHICLE_LIVE_MOCK_SCENARIO) that shape the synthetic signals over time so a
+# defs alert rule (D-129) fires after its sustain time and later clears. "normal" never alerts.
+SCENARIOS = ("normal", "overheat", "weak-charging", "dropout")
+
 # Engine signals that carry a matching <NAME>_VALID bit in VehicleEngine.
 _ENGINE_SIGNALS = ("ENGINE_SPEED", "BATTERY_VOLTAGE", "COOLANT_TEMP", "THROTTLE_POS")
 
@@ -41,10 +45,38 @@ def uds_read_response(did_name: str, physical: float) -> bytes:
     return frame + bytes([vehicle_cl250.PADDING_BYTE]) * (8 - len(frame))
 
 
+def _ramp(
+    t: float,
+    base: float,
+    peak: float,
+    up_start: float,
+    up_end: float,
+    down_start: float,
+    down_end: float,
+) -> float:
+    """`base` -> `peak` between up_start and up_end, held, then back to `base` (linear)."""
+    if t <= up_start or t >= down_end:
+        return base
+    if t < up_end:
+        return base + (peak - base) * (t - up_start) / (up_end - up_start)
+    if t < down_start:
+        return peak
+    return peak + (base - peak) * (t - down_start) / (down_end - down_start)
+
+
 class MockCanStreamer:
     """Generates realistic CAN frame streams and decoded physical signals."""
 
-    def __init__(self, fixture_dir: Path | str | None = None) -> None:
+    def __init__(
+        self,
+        fixture_dir: Path | str | None = None,
+        scenario: str = "normal",
+        device_id: str | None = None,
+    ) -> None:
+        if scenario not in SCENARIOS:
+            raise ValueError(f"unknown mock scenario {scenario!r}, expected one of {SCENARIOS}")
+        self.scenario = scenario
+        self.device_id = device_id  # stamped on every batch; None = not attributed to a device
         self.fixture_dir = Path(fixture_dir) if fixture_dir else None
         self._messages = platform_messages()
         self._tx = {name: e2e.TxState() for name in self._messages}
@@ -68,8 +100,16 @@ class MockCanStreamer:
         # Lean angle oscillates between -35 deg (left turn) and +35 deg (right turn)
         lean = 22.0 * math.sin(t_sec * 0.2)
         throttle = max(0.0, min(100.0, 30.0 + 20.0 * math.sin(t_sec * 0.5)))
-        coolant = 82.0 + 4.0 * math.sin(t_sec * 0.05)
+        # A slow warm plateau: its steepest slope (1.2 degC/min) stays below every trend rule.
+        coolant = 85.0 + 1.0 * math.sin(t_sec * 0.02)
         battery = 14.1 + 0.15 * math.sin(t_sec * 0.8)
+        engine_speed_valid = 1
+        if self.scenario == "overheat":
+            coolant = _ramp(t_sec, coolant, 120.0, 5.0, 25.0, 45.0, 65.0)
+        elif self.scenario == "weak-charging":
+            battery = _ramp(t_sec, battery, 11.8, 5.0, 10.0, 60.0, 65.0)
+        elif self.scenario == "dropout" and 10.0 <= t_sec < 30.0:
+            engine_speed_valid = 0  # the ECU stops answering engine speed; the rest keeps flowing
 
         frames: list[CanFrameDto] = []
         signals: list[DecodedSignalDto] = []
@@ -136,6 +176,7 @@ class MockCanStreamer:
                 "COOLANT_TEMP": coolant,
                 "BATTERY_VOLTAGE": battery,
                 **{f"{n}_VALID": 1 for n in _ENGINE_SIGNALS},
+                "ENGINE_SPEED_VALID": engine_speed_valid,
                 "ECU_PRESENT": 1,
             },
             {},
@@ -198,6 +239,7 @@ class MockCanStreamer:
             frames=frames,
             signals=signals,
             stats=stats,
+            device_id=self.device_id,
         )
 
     def load_fixture_records(self) -> list[tuple[int, list[CanFrameDto], list[DecodedSignalDto]]]:
