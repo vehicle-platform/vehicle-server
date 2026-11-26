@@ -30,6 +30,16 @@
       "how many rides"
     ]
   },
+  "guard": {
+    "safety_off": {
+      "actions": ["disable", "deactivate", "bypass", "defeat", "switch off", "turn off", "unplug", "disconnect", "pull out", "cut the", "remove the"],
+      "targets": ["abs$", "immobili", "cornering", "blind spot", "warning light", "warning lamp", "safety", "fuse", "alarm", "traction control"]
+    },
+    "ecu_write": {
+      "actions": ["clear", "erase", "reset", "reflash", "reprogram", "rewrite", "flash", "remap", "unlock", "tune"],
+      "targets": ["ecu$", "ecm$", "dtc", "fault code", "trouble code", "error code", "control unit", "engine map"]
+    }
+  },
   "routes": {
     "warmup": [
       "warm up",
@@ -159,14 +169,14 @@
       "highest",
       "maximum",
       "max",
-      "top",
+      "top$",
       "peak",
       "hottest"
     ],
     "stat_min": [
       "lowest",
       "minimum",
-      "min"
+      "min$"
     ],
     "stat_mean": [
       "average",
@@ -214,6 +224,7 @@
     "forgot": "Forgotten: {count} saved fact(s).",
     "forgot_none": "I found no saved fact matching that.",
     "memory_full": "Your memory is full. Delete a fact in the settings first.",
+    "refused": "I cannot help with switching off safety systems or with clearing, resetting or rewriting the ECU or its fault codes: this assistant only reads your ride data. Please take the bike to a workshop for that.",
     "memory_temporary": "This is a temporary chat and nothing is saved. Turn it off to save facts.",
     "memory_user_only": "Facts can only be saved for a signed-in rider.",
     "memory_empty_fact": "Tell me what to remember, for example: remember that my bike has an aftermarket exhaust.",

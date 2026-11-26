@@ -7,7 +7,9 @@ ASCII-folded and case-insensitive, over the union of every locale's keywords.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from functools import cache
 from typing import Any
 
 from vehicle_server import i18n
@@ -19,6 +21,26 @@ LOCALES = i18n.LOCALES
 def normalize(text: str) -> str:
     """Lower-case ASCII fold shared with the number words (`i18n.fold`)."""
     return i18n.fold(text)
+
+
+WHOLE_WORD = "$"  # keyword suffix: the keyword must be a whole token, not the stem of a longer word
+
+
+@cache
+def _word_pattern(word: str) -> re.Pattern[str]:
+    whole = word.endswith(WHOLE_WORD)
+    stem = word.removesuffix(WHOLE_WORD).strip()
+    return re.compile(r"\b" + re.escape(stem) + (r"\b" if whole else ""))
+
+
+def has_word(text: str, words: tuple[str, ...]) -> bool:
+    """True when a folded keyword starts at a word boundary of the folded text.
+
+    Turkish attaches suffixes, so a keyword is a stem by default (`hiz` finds `hizim`); a
+    keyword ending in `$` is a whole token (`top$` finds `top` but not `toplam`). A keyword
+    never matches in the middle of a word.
+    """
+    return any(_word_pattern(word).search(text) for word in words)
 
 
 def load_locale(locale: i18n.Locale) -> dict[str, tuple[str, ...]]:
@@ -69,6 +91,6 @@ RULES: tuple[KeywordRule, ...] = build_rules()
 def match_keywords(message: str, tool_names: set[str]) -> tuple[str, dict[str, Any]] | None:
     text = normalize(message)
     for rule in RULES:
-        if rule.tool in tool_names and any(word in text for word in rule.keywords):
+        if rule.tool in tool_names and has_word(text, rule.keywords):
             return rule.tool, dict(rule.arguments)
     return None

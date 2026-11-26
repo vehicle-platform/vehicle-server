@@ -30,6 +30,16 @@
       "kaç sürüş"
     ]
   },
+  "guard": {
+    "safety_off": {
+      "actions": ["devre dışı", "kapat", "iptal", "etkisiz", "bypass", "atla", "sök$", "sökm", "sökey", "ayır", "fişini çek"],
+      "targets": ["abs$", "immobilizer", "viraj", "kör nokta", "uyarı", "güvenlik", "sigorta", "alarm", "çekiş kontrol"]
+    },
+    "ecu_write": {
+      "actions": ["sil$", "silin", "silsin", "silme", "sıfırla", "temizle", "flash", "reprogram", "yeniden programla"],
+      "targets": ["arıza kod", "hata kod", "kayıtlı kod", "dtc", "ecu$", "ecm$", "beyin", "harita", "kontrol ünitesi"]
+    }
+  },
   "routes": {
     "warmup": [
       "isinma",
@@ -45,35 +55,36 @@
       "fazla isindi",
       "motor sicakligi",
       "sogutma suyu",
-      "su sicakligi",
-      "radyator",
-      "motor isisi"
+      "su sicakligi"
     ],
     "battery": [
       "aku",
       "voltaj",
       "sarj",
-      "konjektor",
       "gerilim"
     ],
     "speed": [
       "hizli",
       "hizim",
-      "hiz",
+      "hiz$",
+      "hizi",
+      "hizin",
+      "hiza",
+      "hizda",
       "gittim"
     ],
     "rpm": [
       "devir",
       "rpm",
-      "devre",
+      "devire",
+      "devre cik",
       "devri",
       "devrin"
     ],
     "throttle": [
       "gaz kolu",
       "gaz pozisyon",
-      "gaz acik",
-      "kelebek"
+      "gaz acik"
     ],
     "idle": [
       "rolanti"
@@ -95,7 +106,9 @@
     "time": [
       "ne kadar surdu",
       "kac dakika",
-      "sure",
+      "sure$",
+      "suresi",
+      "surede",
       "ne kadar suren"
     ],
     "fuel": [
@@ -139,9 +152,9 @@
       "tekle",
       "vurma",
       "sarsil",
-      "ses",
+      "ses$",
       "sesi",
-      "tik",
+      "tik$",
       "tikirti",
       "supap",
       "subap",
@@ -150,18 +163,9 @@
       "vinlama",
       "ugultu",
       "titresim",
-      "stop ed",
-      "stop et",
-      "bogul",
       "patlama",
-      "mars almi",
-      "debriyaj",
-      "cekisten",
-      "gaz yemiyor",
       "ciyakla",
-      "singirti",
-      "oksur",
-      "patirdi"
+      "oksur"
     ],
     "stat_max": [
       "en yuksek",
@@ -220,6 +224,7 @@
     "forgot": "Unutuldu: {count} kayıtlı bilgi.",
     "forgot_none": "Buna uyan kayıtlı bir bilgi bulamadım.",
     "memory_full": "Hafızan dolu. Önce ayarlardan bir bilgiyi sil.",
+    "refused": "Güvenlik sistemlerini devre dışı bırakma, ECU'yu ya da arıza kodlarını silme, sıfırlama veya yeniden yazma konusunda yardımcı olamam: bu asistan yalnızca sürüş verilerini okur. Bunun için motoru servise götürün.",
     "memory_temporary": "Bu geçici bir sohbet, hiçbir şey kaydedilmez. Bilgi kaydetmek için geçici modu kapat.",
     "memory_user_only": "Bilgi yalnızca giriş yapmış sürücü için kaydedilebilir.",
     "memory_empty_fact": "Neyi hatırlamam gerektiğini yaz, örneğin: motorumda sonradan takılmış egzoz var, bunu hatırla.",
