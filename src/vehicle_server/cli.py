@@ -45,15 +45,24 @@ def _cmd_chat_eval(args: argparse.Namespace) -> int:
 
     token = Path(args.token_file).read_text(encoding="utf-8").strip()
     only = frozenset(args.only.split(",")) if args.only else None
+    if not args.spec and (args.locales_dir or args.include_dev):
+        print("--locales-dir and --include-dev need --spec", file=sys.stderr)
+        return EXIT_FAIL_OR_ERROR
     suites: list[spec.QuestionSet] = []
-    if not args.spec or args.include_dev:
-        suites.append(spec.load(args.locale))
-    if args.spec:
-        spec_path = Path(args.spec)
-        locales_dir = Path(args.locales_dir) if args.locales_dir else spec_path.parent / "locales"
-        suites.append(
-            spec.load_external(args.locale, spec_path, locales_dir, suite=args.suite_name)
-        )
+    try:
+        if not args.spec or args.include_dev:
+            suites.append(spec.load(args.locale))
+        if args.spec:
+            spec_path = Path(args.spec)
+            locales_dir = (
+                Path(args.locales_dir) if args.locales_dir else spec_path.parent / "locales"
+            )
+            suites.append(
+                spec.load_external(args.locale, spec_path, locales_dir, suite=args.suite_name)
+            )
+    except ValueError as exc:
+        print(f"chat-eval: {exc}", file=sys.stderr)
+        return EXIT_FAIL_OR_ERROR
     with httpx.Client(base_url=args.base_url, timeout=args.timeout) as client:
         if len(suites) == 1:
             payload = runner.run(client, suites[0], token, only=only)

@@ -60,7 +60,11 @@ def _read(*parts: str) -> dict[str, Any]:
 
 
 def _read_path(path: Path) -> dict[str, Any]:
-    data = json.loads(path.read_text(encoding="utf-8"))
+    """An external JSON file; a missing, unreadable or malformed file is a ValueError."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"cannot read external eval file {path}: {exc}") from exc
     if not isinstance(data, dict):
         raise ValueError(f"{path} must hold a JSON object")
     return data
@@ -168,8 +172,19 @@ def load_external(
     *,
     suite: str = "heldout",
 ) -> QuestionSet:
-    """Load an external eval spec + locale file at runtime; unknown fields warn and are ignored."""
+    """Load an external eval spec + locale file at runtime; unknown fields warn and are ignored.
+
+    A missing or invalid spec path, an empty item list or a broken item raises ValueError
+    (never an empty suite).
+    """
     code = _resolve_code(locale)
     spec = _read_path(spec_path)
     texts = _read_path(locales_dir / f"{code}.json")
-    return _build_question_set(code, spec, texts, suite=suite, warn_unknown=True)
+    if not isinstance(spec.get("items"), list) or not spec["items"]:
+        raise ValueError(f"{spec_path} must hold a non-empty `items` list")
+    if not isinstance(texts.get("questions"), dict):
+        raise ValueError(f"{locales_dir / f'{code}.json'} must hold a `questions` object")
+    try:
+        return _build_question_set(code, spec, texts, suite=suite, warn_unknown=True)
+    except (KeyError, TypeError, re.error) as exc:
+        raise ValueError(f"invalid external eval spec {spec_path}: {exc!r}") from exc

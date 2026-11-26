@@ -1,4 +1,9 @@
-"""Pure scoring of one `/chat` response against its question item."""
+"""Pure scoring of one `/chat` response against its question item.
+
+Argument matching: argument values are compared after removing one leading `did.` prefix. The
+server passes signals as `did.<DID_NAME>` (the `/series` namespace) while an external spec may
+anchor the bare DID name (`^COOLANT_TEMP$`); both forms match the same pattern.
+"""
 
 from __future__ import annotations
 
@@ -45,8 +50,12 @@ class ItemScore:
     error: str | None = None
 
 
+DID_NAMESPACE = "did."
+
+
 def _pattern_ok(pattern: re.Pattern[str], value: Any) -> bool:
-    return isinstance(value, str) and pattern.search(value) is not None
+    """Search `pattern` in the argument value with one leading `did.` prefix removed."""
+    return isinstance(value, str) and pattern.search(value.removeprefix(DID_NAMESPACE)) is not None
 
 
 def _rank_ok(expect: Expectation, arguments: dict[str, Any], order: list[str]) -> bool:
