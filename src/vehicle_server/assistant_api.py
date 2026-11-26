@@ -17,9 +17,10 @@ import time
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from vehicle_server import i18n
 from vehicle_server.accounts import AccountStore
 from vehicle_server.auth import is_user, username_of
 from vehicle_server.chat.models import ModelUsed
@@ -222,20 +223,31 @@ def save_provider(
     return store.put(user, new, None)  # "" deletes the key; a new target starts without one
 
 
-def provider_infos(box: SecretBox | None, reason: str | None) -> list[ProviderInfo]:
+def _provider_text(preset: Preset, locale: i18n.Locale) -> tuple[str, str]:
+    entries = i18n.load(locale)["assistant"]["providers"]
+    entry = entries.get(preset.id)
+    if isinstance(entry, dict):
+        return str(entry.get("label", preset.label)), str(entry.get("data_note", preset.data_note))
+    return preset.label, preset.data_note
+
+
+def provider_infos(
+    box: SecretBox | None, reason: str | None, locale: i18n.Locale = i18n.DEFAULT_LOCALE
+) -> list[ProviderInfo]:
     out = []
     for p in PRESETS:
         usable = box is not None or not p.cloud or p.id == "custom"
+        label, data_note = _provider_text(p, locale)
         out.append(
             ProviderInfo(
                 id=p.id,
-                label=p.label,
+                label=label,
                 kind=p.kind,
                 cloud=p.cloud,
                 base_url=p.base_url,
                 default_model=p.default_model,
                 has_models_endpoint=p.has_models_endpoint,
-                data_note=p.data_note,
+                data_note=data_note,
                 available=usable,
                 unavailable_reason=None if usable else reason,
             )
@@ -262,12 +274,16 @@ def build_router(require_token: Callable[..., str], settings: Settings) -> APIRo
     @router.get(
         "/assistant/providers",
         response_model=ProvidersOut,
-        responses=error_responses(*AUTHED, 403),
+        responses=error_responses(*AUTHED, 403, 422),
     )
-    def providers(request: Request, _user: UserDep) -> ProvidersOut:
+    def providers(
+        request: Request,
+        _user: UserDep,
+        locale: Annotated[i18n.Locale, Query()] = i18n.DEFAULT_LOCALE,
+    ) -> ProvidersOut:
         box: SecretBox | None = request.app.state.secretbox
         reason: str | None = None if box is not None else request.app.state.secret_reason
-        out = provider_infos(box, reason)
+        out = provider_infos(box, reason, locale=locale)
         return ProvidersOut(providers=out)
 
     @router.get(
@@ -289,10 +305,17 @@ def build_router(require_token: Callable[..., str], settings: Settings) -> APIRo
         return _out(save_provider(store, box, user, body, secure))
 
     @router.get(
-        "/assistant/active", response_model=ActiveOut, responses=error_responses(*AUTHED, 403)
+        "/assistant/active",
+        response_model=ActiveOut,
+        responses=error_responses(*AUTHED, 403, 422),
     )
-    def get_active(request: Request, store: StoreDep, user: UserDep) -> ActiveOut:
-        return active_choice(request.app, settings, store.get(user))
+    def get_active(
+        request: Request,
+        store: StoreDep,
+        user: UserDep,
+        locale: Annotated[i18n.Locale, Query()] = i18n.DEFAULT_LOCALE,
+    ) -> ActiveOut:
+        return active_choice(request.app, settings, store.get(user), locale=locale)
 
     _probe_routes(router, settings, StoreDep, UserDep)
     return router
@@ -341,18 +364,24 @@ def _probe_routes(router: APIRouter, settings: Settings, StoreDep: Any, UserDep:
     @router.post(
         "/assistant/provider/test",
         response_model=TestOut,
-        responses=error_responses(*AUTHED, 403, 429),
+        responses=error_responses(*AUTHED, 403, 422, 429),
     )
-    async def test_provider(request: Request, store: StoreDep, user: UserDep) -> TestOut:
+    async def test_provider(
+        request: Request,
+        store: StoreDep,
+        user: UserDep,
+        locale: Annotated[i18n.Locale, Query()] = i18n.DEFAULT_LOCALE,
+    ) -> TestOut:
         throttle(user)
         started = time.monotonic()
         provider: Provider | None = None
+        texts = i18n.load(locale)["assistant"]
         try:
             provider = resolve(request, store, user)
             await provider.phrase(PROBE, max_tokens=PROBE_MAX_TOKENS)
-            ok, detail = True, "ok"
+            ok, detail = True, str(texts["test_ok"])
         except ProviderError as exc:
-            ok, detail = False, f"failed: {exc.kind}"
+            ok, detail = False, str(texts["test_failed"]).format(kind=exc.kind)
         finally:
             if provider is not None:
                 await provider.aclose()
@@ -391,12 +420,13 @@ def build_for_user(
         return None
 
 
-def _model_ref(preset: Preset, row: LlmSettings, settings: Settings) -> ModelUsed:
+def _model_ref(
+    preset: Preset, row: LlmSettings, settings: Settings, locale: i18n.Locale = i18n.DEFAULT_LOCALE
+) -> ModelUsed:
+    label, _ = _provider_text(preset, locale)
     if preset.kind == "local":
-        return ModelUsed(provider_id=preset.id, label=preset.label, model=settings.llm_model)
-    return ModelUsed(
-        provider_id=preset.id, label=preset.label, model=row.model or preset.default_model
-    )
+        return ModelUsed(provider_id=preset.id, label=label, model=settings.llm_model)
+    return ModelUsed(provider_id=preset.id, label=label, model=row.model or preset.default_model)
 
 
 def _fallback_reason(app: Any, preset: Preset, row: LlmSettings) -> str | None:
@@ -411,12 +441,14 @@ def _fallback_reason(app: Any, preset: Preset, row: LlmSettings) -> str | None:
     return None
 
 
-def active_choice(app: Any, settings: Settings, row: LlmSettings) -> ActiveOut:
+def active_choice(
+    app: Any, settings: Settings, row: LlmSettings, locale: i18n.Locale = i18n.DEFAULT_LOCALE
+) -> ActiveOut:
     """The provider and model `/chat` would use for these settings (no provider is built)."""
     local = PRESETS[0]
     preset = get_preset(row.provider)
     if preset is None or preset.kind == "local":
-        ref = _model_ref(local, row, settings)
+        ref = _model_ref(local, row, settings, locale)
         return ActiveOut(
             provider_id=ref.provider_id,
             label=ref.label,
@@ -427,7 +459,7 @@ def active_choice(app: Any, settings: Settings, row: LlmSettings) -> ActiveOut:
         )
     reason = _fallback_reason(app, preset, row)
     if reason is not None:
-        ref = _model_ref(local, row, settings)
+        ref = _model_ref(local, row, settings, locale)
         return ActiveOut(
             provider_id=ref.provider_id,
             label=ref.label,
@@ -436,7 +468,7 @@ def active_choice(app: Any, settings: Settings, row: LlmSettings) -> ActiveOut:
             selected_provider_id=preset.id,
             fallback_reason=reason,
         )
-    ref = _model_ref(preset, row, settings)
+    ref = _model_ref(preset, row, settings, locale)
     return ActiveOut(
         provider_id=ref.provider_id,
         label=ref.label,

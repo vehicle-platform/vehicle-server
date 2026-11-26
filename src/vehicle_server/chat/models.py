@@ -6,10 +6,10 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 
+from vehicle_server.i18n import DEFAULT_LOCALE, Locale
 from vehicle_server.ingest import SESSION_ID_RE
 
 Source = Literal["llm", "template", "unsupported", "error"]
-Locale = Literal["tr", "en"]
 
 
 class ChatRequest(BaseModel):
@@ -17,7 +17,7 @@ class ChatRequest(BaseModel):
     session_id: str | None = Field(
         default=None, description="Session the question is about (optional)."
     )
-    locale: Locale = "tr"
+    locale: Locale = DEFAULT_LOCALE
     conversation_id: str | None = Field(
         default=None,
         pattern=r"^[0-9a-f]{32}$",

@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from functools import cache
 from typing import Any
 
-from vehicle_server import notifications
+from vehicle_server import i18n, notifications
 from vehicle_server.alerts.engine import AlertEvent
 from vehicle_server.defs import DEFS_ROOT
 from vehicle_server.schemas.stream import StreamBatchDto
@@ -77,18 +77,28 @@ def iso_utc(ts: float) -> str:
     return datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
-def _number(value: float) -> str:
-    return f"{value:.1f}"
-
-
-def body_text(event: AlertEvent, signal_label: str, sustain_s: float) -> str:
-    """Detail line with the value that fired the alert (numbers from the event only)."""
+def body_template(
+    event: AlertEvent, signal_label: str, sustain_s: float
+) -> tuple[str, dict[str, Any]]:
+    """Language-neutral template key and numeric parameters for an alert detail line."""
     if event.condition == "absent" or event.value is None:
-        return f"No valid reading of {signal_label} for {sustain_s:g} s."
-    text = f"Measured {_number(event.value)} {event.unit}"
-    if event.threshold is not None:
-        text += f" (threshold {_number(event.threshold)} {event.unit})"
-    return text + "."
+        return "anomaly_absent", {"signal": signal_label, "sustain_s": sustain_s}
+    return "anomaly_measured", {
+        "value": event.value,
+        "unit": event.unit,
+        "threshold": event.threshold,
+    }
+
+
+def body_text(
+    event: AlertEvent,
+    signal_label: str,
+    sustain_s: float,
+    locale: i18n.Locale = i18n.DEFAULT_LOCALE,
+) -> str:
+    """Detail line with the value that fired the alert (numbers from the event only)."""
+    key, params = body_template(event, signal_label, sustain_s)
+    return notifications.render_alert_body(key, params, locale)
 
 
 def event_payload(
@@ -112,11 +122,18 @@ def event_payload(
     }
 
 
-def notification_draft(event: AlertEvent, body: str) -> notifications.Draft:
+def notification_draft(
+    event: AlertEvent,
+    body: str,
+    template_key: str | None = None,
+    template_params: dict[str, Any] | None = None,
+) -> notifications.Draft:
     return notifications.Draft(
         kind="anomaly",
         severity=event.severity,
         title=event.text,
         body=body,
         rule_id=event.rule_id,
+        template_key=template_key,
+        template_params=template_params,
     )

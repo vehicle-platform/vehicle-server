@@ -992,3 +992,22 @@ def test_active_provider_reports_the_local_fallback(
     out = w.client().get("/assistant/active", headers=bearer(token)).json()
     assert out["provider_id"] == "local" and out["cloud"] is False
     assert out["selected_provider_id"] == "anthropic" and out["fallback_reason"] == reason
+
+
+def test_assistant_endpoints_localize_labels_and_notes(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    token, client = w.user(), w.client()
+    provs_tr = client.get(
+        "/assistant/providers", headers=bearer(token), params={"locale": "tr"}
+    ).json()["providers"]
+    local_tr = next(p for p in provs_tr if p["id"] == "local")
+    assert local_tr["label"] == "Yerel model"
+    assert "kendi sunucularının dışına" in local_tr["data_note"]
+    active_tr = client.get(
+        "/assistant/active", headers=bearer(token), params={"locale": "tr"}
+    ).json()
+    assert active_tr["label"] == "Yerel model"
+    probe_tr = client.post(
+        "/assistant/provider/test", headers=bearer(token), params={"locale": "tr"}
+    ).json()
+    assert probe_tr["ok"] is True and probe_tr["detail"] == "tamam"

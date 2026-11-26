@@ -12,14 +12,13 @@ Anything not resolvable returns None and the normal path runs.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from functools import cache
-from importlib import resources
 from typing import Any
 
+from vehicle_server import i18n
 from vehicle_server.chat.keywords import LOCALES, normalize
 from vehicle_server.chat.planner import Plan
 from vehicle_server.chat.router import (
@@ -50,8 +49,7 @@ class Resolution:
 def load_followups() -> dict[str, tuple[str, ...]]:
     merged: dict[str, list[str]] = {}
     for locale in LOCALES:
-        raw = resources.files("vehicle_server.chat").joinpath("locales", f"{locale}.json")
-        for rule, words in json.loads(raw.read_text(encoding="utf-8")).get("followups", {}).items():
+        for rule, words in i18n.load_chat(locale).get("followups", {}).items():
             merged.setdefault(rule, []).extend(normalize(w).strip() for w in words)
     return {rule: tuple(words) for rule, words in merged.items()}
 
@@ -77,7 +75,7 @@ async def resolve(
     tool_names: set[str],
     list_rides: RideLister,
     session_id_pinned: str | None = None,
-    locale: str = "en",
+    locale: i18n.Locale = "en",
 ) -> Resolution | None:
     if state.empty or state.session_id is None or session_id_pinned is not None:
         return None
@@ -150,7 +148,7 @@ async def _neighbour(
 
 
 def _refocus(
-    message: str, text: str, state: ConvState, names: set[str], locale: str
+    message: str, text: str, state: ConvState, names: set[str], locale: i18n.Locale
 ) -> Resolution | None:
     """what about <topic> / and the <part>: the same ride, a new topic or statistic part."""
     assert state.session_id is not None

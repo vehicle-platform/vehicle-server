@@ -23,21 +23,25 @@ from vehicle_server.chat.numbers import numbers_grounded
     ],
 )
 def test_duration(seconds, text):
-    assert rider_text.format_duration(seconds) == text
+    assert rider_text.format_duration(seconds, "tr") == text
 
 
 def test_duration_english_units():
+    assert rider_text.format_duration(1115.83) == "18 min 36 s"
     assert rider_text.format_duration(1115.83, "en") == "18 min 36 s"
 
 
 def test_km_and_counts():
-    assert rider_text.format_km(11.0333) == "11,0 km"
+    assert rider_text.format_km(11.0333, "tr") == "11,0 km"
+    assert rider_text.format_km(11.0333) == "11.0 km"
     assert rider_text.format_km(11.0333, "en") == "11.0 km"
     assert rider_text.format_count(2.6) == "3"
     assert rider_text.format_value("ride_stop_count", 3.0, "count") == "3"
-    assert rider_text.format_value("ride_start_coolant_temp", 20.0, "degC") == "20,0 °C"
-    assert rider_text.format_value("unknown_signal", 2.5, "kPa") == "2,5 kPa"
-    assert rider_text.label("ride_time") == "Sürüş süresi"
+    assert rider_text.format_value("ride_start_coolant_temp", 20.0, "degC", "tr") == "20,0 °C"
+    assert rider_text.format_value("ride_start_coolant_temp", 20.0, "degC", "en") == "20.0 °C"
+    assert rider_text.format_value("unknown_signal", 2.5, "kPa", "tr") == "2,5 kPa"
+    assert rider_text.label("ride_time") == "Ride time"
+    assert rider_text.label("ride_time", "tr") == "Sürüş süresi"
     assert rider_text.label("nope") is None
 
 
@@ -48,8 +52,11 @@ def test_ride_sentence_example_from_the_brief():
         "ride_stop_count": 3.0,
         "ride_idle_time": 137.83,
     }
-    assert rider_text.ride_sentence(values) == (
+    assert rider_text.ride_sentence(values, "tr") == (
         "11,0 km sürdün, yaklaşık 18 dk 36 sn. 3 kez durdun, rölantide 2 dk 18 sn geçti."
+    )
+    assert rider_text.ride_sentence(values) == (
+        "You rode 11.0 km in about 18 min 36 s. You stopped 3 times and idled 2 min 18 s."
     )
     assert rider_text.ride_sentence(values, "en") == (
         "You rode 11.0 km in about 18 min 36 s. You stopped 3 times and idled 2 min 18 s."
@@ -57,16 +64,19 @@ def test_ride_sentence_example_from_the_brief():
 
 
 def test_ride_sentence_with_partial_values():
-    assert rider_text.ride_sentence({"ride_distance": 5.0}) == "5,0 km sürdün."
-    assert rider_text.ride_sentence({"ride_time": 90}) == "Yaklaşık 1 dk 30 sn sürdün."
-    assert rider_text.ride_sentence({"ride_stop_count": 2}) == "2 kez durdun."
+    assert rider_text.ride_sentence({"ride_distance": 5.0}, "tr") == "5,0 km sürdün."
+    assert rider_text.ride_sentence({"ride_distance": 5.0}, "en") == "You rode 5.0 km."
+    assert rider_text.ride_sentence({"ride_time": 90}, "tr") == "Yaklaşık 1 dk 30 sn sürdün."
+    assert rider_text.ride_sentence({"ride_time": 90}, "en") == "You rode for about 1 min 30 s."
+    assert rider_text.ride_sentence({"ride_stop_count": 2}, "tr") == "2 kez durdun."
     assert rider_text.ride_sentence({}) is None
     assert rider_text.ride_sentence({"ride_distance": float("nan")}) is None
     assert rider_text.ride_sentence({"ride_distance": True}) is None  # type: ignore[dict-item]
 
 
 def test_input_labels():
-    assert rider_text.input_label("did.ENGINE_LOAD") == "Motor yükü"
+    assert rider_text.input_label("did.ENGINE_LOAD") == "Engine load"
+    assert rider_text.input_label("did.ENGINE_LOAD", "tr") == "Motor yükü"
     assert rider_text.input_label("sensor.some_new_thing") == "Some new thing"
 
 

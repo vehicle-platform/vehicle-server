@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from vehicle_server import i18n
 from vehicle_server.chat.keywords import match_keywords
 from vehicle_server.chat.providers.base import Provider, ProviderError
 from vehicle_server.chat.runner import ToolSpec
@@ -163,7 +164,7 @@ async def choose_tool(
     tools: list[ToolSpec],
     message: str,
     session_id: str | None,
-    locale: str = "en",
+    locale: i18n.Locale = "en",
     pre_llm: Callable[[], Awaitable[Plan | None]] | None = None,
     context_for: Callable[[int], str] | None = None,
 ) -> Plan | None:

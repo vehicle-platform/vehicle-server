@@ -119,7 +119,7 @@ def make_client(
 
 
 def ask(client: TestClient, message: str = "bana yardımcı ol lütfen", **extra: Any):
-    return client.post("/chat", json={"message": message, **extra}, headers=AUTH)
+    return client.post("/chat", json={"message": message, "locale": "tr", **extra}, headers=AUTH)
 
 
 def choice(tool: str | None, **arguments: Any) -> str:
@@ -166,7 +166,7 @@ def test_no_sessions_at_all(tmp_path: Path) -> None:
     client, _ = make_client(tmp_path, FakeLlm("not json"), runner)
     body = ask(client, "son sürüş özeti").json()
     assert body["source"] == "template"
-    assert body["answer"] == templates.NO_SESSIONS["tr"]
+    assert body["answer"] == templates.no_sessions("tr")
 
 
 def test_routed_question_needs_no_llm_call(tmp_path: Path) -> None:
@@ -310,7 +310,7 @@ def test_tool_error_hides_details(tmp_path: Path) -> None:
     response = ask(client)
     body = response.json()
     assert body["source"] == "error"
-    assert body["answer"] == templates.ERROR["tr"]
+    assert body["answer"] == templates.error("tr")
     assert TOKEN not in response.text and "Traceback" not in response.text
     assert "boom" not in response.text
 
@@ -525,16 +525,19 @@ def test_overheat_and_idle_questions_route_to_a_tool(
 
 def test_templates_generic_and_truncation() -> None:
     big = {f"k{i}": i for i in range(20)}
-    text = templates.render("compare_sessions", big)
+    text = templates.render("compare_sessions", big, "tr")
     assert len(text.splitlines()) == templates.MAX_LINES
-    assert templates.render("x", "a\nb") == "a\nb"
-    assert templates.render("x", [1, 2]) == "2 kayıt"
-    assert templates.render("x", {}) == "Sonuç boş."
+    assert templates.render("x", "a\nb", "tr") == "a\nb"
+    assert templates.render("x", [1, 2], "tr") == "2 kayıt"
+    assert templates.render("x", [1, 2], "en") == "2 items"
+    assert templates.render("x", {}, "tr") == "Sonuç boş."
+    assert templates.render("x", {}) == "The result is empty."
     assert templates.render(
-        "x", {"note": "n", "t": {"untrusted_text": "hi"}, "n": [1], "o": {"a": 1}}
+        "x", {"note": "n", "t": {"untrusted_text": "hi"}, "n": [1], "o": {"a": 1}}, "tr"
     ) == ("t: hi\nn: 1 kayıt\no: ...")
     assert templates.render("list_fault_catalog", {"available": False, "reason": "nope"}) == "nope"
     assert templates.fmt_number(3.0) == "3" and templates.fmt_number(3.5, "en") == "3.5"
+    assert templates.fmt_number(3.5, "tr") == "3,5"
     assert templates._scalar(True, "tr") == "evet" and templates._scalar(False, "en") == "false"
 
 
@@ -772,3 +775,12 @@ def test_number_word_guard_is_exact_and_locale_aware() -> None:
     assert not numbers.numbers_grounded("on iki durak", {"stops": 3}, "tr")
     assert numbers.numbers_grounded("bir sorun yok", {"stops": 3}, "tr")
     assert numbers.numbers_grounded("yüz yirmi üç", {"v": 123}, "tr")
+
+
+def test_chat_locale_defaults_to_english_and_rejects_unknown_codes(tmp_path: Path) -> None:
+    """One locale rule: `en` by default, an unknown code is a 422 (as for query parameters)."""
+    client, _ = make_client(tmp_path, FakeLlm(choice(None)))
+    default = client.post("/chat", json={"message": "what is the weather"}, headers=AUTH)
+    assert default.status_code == 200
+    assert default.json()["answer"] == templates.unsupported("en")
+    assert ask(client, locale="de").status_code == 422

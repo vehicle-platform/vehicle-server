@@ -19,11 +19,12 @@ No `from __future__ import annotations`: FastAPI resolves the route annotations 
 import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
+from vehicle_server import i18n
 from vehicle_server.accounts import AccountStore
 from vehicle_server.alerts.service import AlertService, SseSubscriber
 from vehicle_server.config import Settings
@@ -83,15 +84,17 @@ def build_router(require_token: Callable[..., str], settings: Settings) -> APIRo
     @router.get(
         "/alerts/stream",
         response_class=StreamingResponse,
-        responses={**_SSE_DOC, **error_responses(*AUTHED, 429)},
+        responses={**_SSE_DOC, **error_responses(*AUTHED, 422, 429)},
     )
     async def alerts_stream(
-        request: Request, caller: str = Depends(require_token)
+        request: Request,
+        caller: str = Depends(require_token),
+        locale: Annotated[i18n.Locale, Query()] = i18n.DEFAULT_LOCALE,
     ) -> StreamingResponse:
         accounts: AccountStore = request.app.state.accounts
         service: AlertService = request.app.state.alert_service
         devices = scope_devices(caller, settings, accounts, request.state.user_devices)
-        sub = service.subscribe(devices)
+        sub = service.subscribe(devices, locale=locale)
         if sub is None:
             raise HTTPException(
                 status_code=429, detail="too many alert streams", headers={"Retry-After": "5"}

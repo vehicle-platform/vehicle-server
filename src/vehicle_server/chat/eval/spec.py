@@ -8,7 +8,9 @@ from dataclasses import dataclass, field
 from importlib import resources
 from typing import Any
 
-LOCALES = ("en", "tr")
+from vehicle_server import i18n
+
+LOCALES = i18n.LOCALES
 
 
 @dataclass(frozen=True)
@@ -35,7 +37,7 @@ class Item:
 
 @dataclass(frozen=True)
 class QuestionSet:
-    locale: str
+    locale: i18n.Locale
     items: tuple[Item, ...]
 
 
@@ -54,10 +56,11 @@ def _expectation(raw: dict[str, Any]) -> Expectation:
 
 def load(locale: str) -> QuestionSet:
     """Join spec.json with the locale's questions; every spec id needs a question."""
-    if locale not in LOCALES:
+    code = next((known for known in LOCALES if known == locale), None)
+    if code is None:
         raise ValueError(f"locale must be one of {LOCALES}")
     spec = _read("spec.json")
-    texts = _read("locales", f"{locale}.json")
+    texts = i18n.load_resource("vehicle_server.chat.eval", code, fallback=False)
     questions: dict[str, str] = texts["questions"]
     groups: dict[str, list[str]] = texts["forbidden"]
     items = []
@@ -87,4 +90,4 @@ def load(locale: str) -> QuestionSet:
     extra = set(questions) - {raw["id"] for raw in spec["items"]}
     if extra:
         raise ValueError(f"locale {locale} has questions without a spec: {sorted(extra)}")
-    return QuestionSet(locale, tuple(items))
+    return QuestionSet(code, tuple(items))

@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from vehicle_server import notifications
+from vehicle_server import i18n, notifications
 from vehicle_server.alerts import live
 from vehicle_server.alerts.engine import AlertEngine, AlertEvent
 from vehicle_server.schemas.stream import StreamBatchDto
@@ -41,6 +41,7 @@ class SseSubscriber:
     """One `GET /alerts/stream` client. `device_ids` None = every device (operator)."""
 
     device_ids: frozenset[str] | None
+    locale: i18n.Locale = i18n.DEFAULT_LOCALE
     queue: asyncio.Queue[dict[str, Any] | None] = field(
         default_factory=lambda: asyncio.Queue(maxsize=SSE_QUEUE_EVENTS)
     )
@@ -76,11 +77,13 @@ class AlertService:
     def subscriber_count(self) -> int:
         return len(self._subscribers)
 
-    def subscribe(self, device_ids: frozenset[str] | None) -> SseSubscriber | None:
+    def subscribe(
+        self, device_ids: frozenset[str] | None, locale: i18n.Locale = i18n.DEFAULT_LOCALE
+    ) -> SseSubscriber | None:
         """None when the subscriber limit is reached."""
         if len(self._subscribers) >= MAX_SSE_SUBSCRIBERS:
             return None
-        sub = SseSubscriber(device_ids)
+        sub = SseSubscriber(device_ids, locale=i18n.resolve_locale(locale))
         self._subscribers.add(sub)
         return sub
 
@@ -128,24 +131,49 @@ class AlertService:
         for event in events:
             rule = self._rules[event.rule_id]
             label = rule.signal.partition(".")[2].lower().replace("_", " ")
-            body = live.body_text(event, label, rule.sustain_s)
+            template_key, template_params = live.body_template(event, label, rule.sustain_s)
+            body_en = notifications.render_alert_body(template_key, template_params, "en")
             key = (device_id, event.rule_id)
             if event.kind == "alert":
-                self._open[key] = self._store(device_id, event, body)
+                self._open[key] = self._store(
+                    device_id, event, body_en, template_key, template_params
+                )
             alert_id = self._open.pop(key, None) if event.kind == "clear" else self._open.get(key)
-            payload = live.event_payload(event, device_id, alert_id, body)
+            payload_by_locale: dict[i18n.Locale, dict[str, Any]] = {
+                "en": live.event_payload(event, device_id, alert_id, body_en)
+            }
             for sub in list(self._subscribers):
                 if sub.accepts(device_id):
-                    self._put(sub, payload)
+                    if sub.locale not in payload_by_locale:
+                        sub_body = notifications.render_alert_body(
+                            template_key, template_params, sub.locale
+                        )
+                        payload_by_locale[sub.locale] = live.event_payload(
+                            event, device_id, alert_id, sub_body
+                        )
+                    self._put(sub, payload_by_locale[sub.locale])
             if self.hub is not None:
-                self.hub.publish_alert(device_id, payload)
+                for loc in i18n.LOCALES:
+                    if loc not in payload_by_locale:
+                        text = notifications.render_alert_body(template_key, template_params, loc)
+                        payload_by_locale[loc] = live.event_payload(
+                            event, device_id, alert_id, text
+                        )
+                self.hub.publish_alert(device_id, payload_by_locale)
 
-    def _store(self, device_id: str | None, event: AlertEvent, body: str) -> int | None:
+    def _store(
+        self,
+        device_id: str | None,
+        event: AlertEvent,
+        body: str,
+        template_key: str,
+        template_params: dict[str, Any],
+    ) -> int | None:
         try:
             stored = notifications.add_anomaly(
                 self.notifications_db,
                 device_id,
-                live.notification_draft(event, body),
+                live.notification_draft(event, body, template_key, template_params),
                 dedupe_suffix=f"live-{int(event.ts * 1000)}",
                 created_utc=live.iso_utc(event.ts)[:19] + "Z",
             )

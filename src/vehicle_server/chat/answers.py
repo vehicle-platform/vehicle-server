@@ -11,10 +11,9 @@ from __future__ import annotations
 import json
 import re
 from functools import cache
-from importlib import resources
 from typing import Any
 
-from vehicle_server import rider_text
+from vehicle_server import i18n, rider_text
 from vehicle_server.chat.numbers import numbers_grounded
 from vehicle_server.chat.planner import Plan
 
@@ -33,18 +32,17 @@ _INTERNAL = re.compile(
 
 
 @cache
-def _texts(locale: str) -> dict[str, Any]:
-    raw = resources.files("vehicle_server.chat").joinpath("locales", f"{locale}.json")
-    answers: dict[str, Any] = json.loads(raw.read_text(encoding="utf-8"))["answers"]
+def _texts(locale: i18n.Locale) -> dict[str, Any]:
+    answers: dict[str, Any] = i18n.load_chat(locale)["answers"]
     return answers
 
 
-def fixed(key: str, locale: str, **values: Any) -> str:
+def fixed(key: str, locale: i18n.Locale, **values: Any) -> str:
     """A fixed sentence of the locale's `answers` table."""
     return str(_texts(locale)[key]).format(**values)
 
 
-def ride_label(iso_date: str, locale: str) -> str:
+def ride_label(iso_date: str, locale: i18n.Locale) -> str:
     """`24 Nov` / `24 Kas` from an ISO date or a timestamp."""
     texts = _texts(locale)
     try:
@@ -55,18 +53,14 @@ def ride_label(iso_date: str, locale: str) -> str:
     return str(texts["date_format"]).format(day=day, month=month)
 
 
-def with_assumed(answer: str, iso_date: str, locale: str) -> str:
+def with_assumed(answer: str, iso_date: str, locale: i18n.Locale) -> str:
     """Names the ride an answer assumed from the conversation state (D-128 item 2)."""
     return fixed("assumed", locale, date=ride_label(iso_date, locale), answer=answer)
 
 
-def _num(value: float, unit: str | None, locale: str) -> str:
+def _num(value: float, unit: str | None, locale: i18n.Locale) -> str:
     decimals = _DECIMALS.get(unit or "", 2)
-    text = f"{value:.{decimals}f}"
-    if "." in text:
-        text = text.rstrip("0").rstrip(".")
-    if locale == "tr":
-        text = text.replace(".", ",")
+    text = i18n.format_decimal(value, decimals, locale, strip=True)
     return text + _UNITS.get(unit or "", f" {unit}" if unit else "")
 
 
@@ -103,7 +97,10 @@ def _day(session_id: Any) -> str:
 
 
 def _pieces(
-    values: dict[str, tuple[float, str | None]], prefix: str, parts: tuple[str, ...], locale: str
+    values: dict[str, tuple[float, str | None]],
+    prefix: str,
+    parts: tuple[str, ...],
+    locale: i18n.Locale,
 ) -> str | None:
     """`lowest 20 °C, average 82.5 °C, highest 85 °C` for the asked parts (all when none)."""
     texts = _texts(locale)
@@ -116,7 +113,7 @@ def _pieces(
     return ", ".join(pieces) or None
 
 
-def _stats(plan: Plan, result: dict[str, Any], locale: str) -> str | None:
+def _stats(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None:
     texts = _texts(locale)
     signal = result.get("signal")
     if not isinstance(signal, str):
@@ -127,7 +124,7 @@ def _stats(plan: Plan, result: dict[str, Any], locale: str) -> str | None:
     return texts["stats"].format(label=label, pieces=pieces) if pieces and label else None
 
 
-def _card(plan: Plan, result: dict[str, Any], locale: str) -> str | None:
+def _card(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None:
     texts = _texts(locale)
     label = texts["labels"].get(plan.focus or "")
     lines: list[str] = []
@@ -142,7 +139,7 @@ def _card(plan: Plan, result: dict[str, Any], locale: str) -> str | None:
     return " ".join(lines) or None
 
 
-def _ride(plan: Plan, result: dict[str, Any], locale: str) -> str | None:
+def _ride(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None:
     if plan.focus == "summary":
         values = {name: v[0] for name, v in values_by_name(result).items()}
         return rider_text.ride_sentence(values, locale)
@@ -160,7 +157,7 @@ def _ride(plan: Plan, result: dict[str, Any], locale: str) -> str | None:
     return str(_texts(locale)[key]).format(value=text)
 
 
-def _compare(plan: Plan, result: dict[str, Any], locale: str) -> str | None:
+def _compare(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None:
     texts = _texts(locale)
     values = values_by_name(result)
     sig = str(result.get("signal", "")).split(".", 1)[-1].lower()
@@ -196,7 +193,7 @@ def _topic_of(signal: str) -> str:
     return signal
 
 
-def _symptom(result: dict[str, Any], locale: str) -> str | None:
+def _symptom(result: dict[str, Any], locale: i18n.Locale) -> str | None:
     texts = _texts(locale)
     matched = result.get("matched")
     if not isinstance(matched, list):
@@ -221,7 +218,7 @@ def _symptom(result: dict[str, Any], locale: str) -> str | None:
     return f"{text} {data}" if data else text
 
 
-def _data_only_text(entries: list[Any], locale: str) -> str | None:
+def _data_only_text(entries: list[Any], locale: i18n.Locale) -> str | None:
     """Values only, for entries without a confirmed description: never a cause."""
     pieces: list[str] = []
     for entry in entries:
@@ -232,7 +229,7 @@ def _data_only_text(entries: list[Any], locale: str) -> str | None:
     return fixed("symptom_data", locale, items=", ".join(pieces[:6]))
 
 
-def render(plan: Plan, result: Any, locale: str) -> str | None:
+def render(plan: Plan, result: Any, locale: i18n.Locale) -> str | None:
     """The template answer, None when the result lacks what the template needs."""
     if not isinstance(result, dict):
         return None
@@ -288,7 +285,7 @@ def _flag_true(node: Any, key: str) -> bool:
     return False
 
 
-def output_ok(text: str, result: Any, locale: str) -> bool:
+def output_ok(text: str, result: Any, locale: i18n.Locale) -> bool:
     """False for an LLM answer with an internal identifier, a path, excess decimals, a number
     outside the result, or advice the result does not carry (`advise_stop` for stopping)."""
     if _INTERNAL.search(text) or not numbers_grounded(text, result, locale):

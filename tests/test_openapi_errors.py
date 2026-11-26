@@ -46,13 +46,13 @@ EXPECTED: dict[tuple[str, str], set[int]] = {
     ("get", "/auth/me"): {401, 403, 503},
     ("get", "/vehicles"): {401, 403, 503},
     ("post", "/vehicles/claim"): {400, 401, 403, 422, 429, 503},
-    ("get", "/assistant/providers"): {401, 403, 503},
+    ("get", "/assistant/providers"): {401, 403, 422, 503},
     ("get", "/assistant/provider"): {401, 403, 503},
-    ("get", "/assistant/active"): {401, 403, 503},
+    ("get", "/assistant/active"): {401, 403, 422, 503},
     ("put", "/assistant/provider"): {400, 401, 403, 404, 422, 503},
     ("get", "/assistant/models"): {401, 403, 429, 502, 503},
-    ("post", "/assistant/provider/test"): {401, 403, 429, 503},
-    ("get", "/alerts/stream"): {401, 429, 503},
+    ("post", "/assistant/provider/test"): {401, 403, 422, 429, 503},
+    ("get", "/alerts/stream"): {401, 422, 429, 503},
     ("get", "/notifications"): {401, 422, 503},
     ("post", "/notifications/read-all"): {401, 503},
     ("post", "/notifications/{notification_id}/read"): {401, 404, 422, 503},
@@ -340,8 +340,14 @@ CASES: dict[tuple[str, str, int], Trigger] = {
     ),
     ("post", "/vehicles/claim", 429): _limited("/vehicles/claim", lambda w: {}, user=True),
     ("get", "/assistant/providers", 403): _get("/assistant/providers", OP),
+    ("get", "/assistant/providers", 422): lambda w: w.client.get(
+        "/assistant/providers", headers=bearer(w.user), params={"locale": "zz"}
+    ),
     ("get", "/assistant/provider", 403): _get("/assistant/provider", DEV),
     ("get", "/assistant/active", 403): _get("/assistant/active", DEV),
+    ("get", "/assistant/active", 422): lambda w: w.client.get(
+        "/assistant/active", headers=bearer(w.user), params={"locale": "zz"}
+    ),
     ("put", "/assistant/provider", 400): lambda w: w.client.put(
         "/assistant/provider",
         headers={**bearer(w.user), "Content-Type": "application/json"},
@@ -358,7 +364,11 @@ CASES: dict[tuple[str, str, int], Trigger] = {
     ("get", "/assistant/models", 429): _assistant_429("/assistant/models"),
     ("get", "/assistant/models", 502): _models_502,
     ("post", "/assistant/provider/test", 403): _post("/assistant/provider/test", DEV),
+    ("post", "/assistant/provider/test", 422): lambda w: w.client.post(
+        "/assistant/provider/test", headers=bearer(w.user), params={"locale": "zz"}
+    ),
     ("post", "/assistant/provider/test", 429): _assistant_429("/assistant/provider/test", "post"),
+    ("get", "/alerts/stream", 422): _get("/alerts/stream", locale="zz"),
     ("get", "/alerts/stream", 429): _alerts_429,
     ("get", "/notifications", 422): _get("/notifications", limit=0),
     ("post", "/notifications/{notification_id}/read", 404): _post("/notifications/999999/read"),

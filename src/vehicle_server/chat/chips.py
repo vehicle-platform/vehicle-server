@@ -5,10 +5,9 @@ router and the follow-up resolver can answer from the carried state.
 
 from __future__ import annotations
 
-import json
 from functools import cache
-from importlib import resources
 
+from vehicle_server import i18n
 from vehicle_server.chat.planner import Plan
 
 SIGNAL_CHIPS = ("coolant", "battery", "speed", "rpm", "throttle", "fuel")
@@ -16,9 +15,8 @@ MIN_CHIPS, MAX_CHIPS = 2, 4
 
 
 @cache
-def _table(locale: str) -> dict[str, str]:
-    raw = resources.files("vehicle_server.chat").joinpath("locales", f"{locale}.json")
-    table: dict[str, str] = json.loads(raw.read_text(encoding="utf-8"))["chips"]
+def _table(locale: i18n.Locale) -> dict[str, str]:
+    table: dict[str, str] = i18n.load_chat(locale)["chips"]
     return table
 
 
@@ -45,7 +43,7 @@ def chip_keys(plan: Plan | None, ride_bound: bool) -> list[str]:
     return keys
 
 
-def make_chips(plan: Plan | None, locale: str, ride_bound: bool) -> list[str]:
+def make_chips(plan: Plan | None, locale: i18n.Locale, ride_bound: bool) -> list[str]:
     table = _table(locale)
     texts = [table[k] for k in chip_keys(plan, ride_bound) if k in table]
     if len(texts) < MIN_CHIPS:

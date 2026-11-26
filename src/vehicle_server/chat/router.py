@@ -9,12 +9,11 @@ language-independent rules. A rule that needs a tool the server does not offer i
 
 from __future__ import annotations
 
-import json
 import re
 from functools import cache
-from importlib import resources
 from typing import Any
 
+from vehicle_server import i18n
 from vehicle_server.chat.keywords import LOCALES, _series, normalize
 from vehicle_server.chat.planner import Plan
 
@@ -44,8 +43,7 @@ def load_routes() -> dict[str, tuple[str, ...]]:
     """`{rule: folded words}` merged over every locale's `routes` section."""
     merged: dict[str, list[str]] = {}
     for locale in LOCALES:
-        raw = resources.files("vehicle_server.chat").joinpath("locales", f"{locale}.json")
-        for rule, words in json.loads(raw.read_text(encoding="utf-8"))["routes"].items():
+        for rule, words in i18n.load_chat(locale)["routes"].items():
             merged.setdefault(rule, []).extend(normalize(w).strip() for w in words)
     return {rule: tuple(words) for rule, words in merged.items()}
 
@@ -65,7 +63,7 @@ def _parts(text: str, routes: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
 
 
 def route(
-    message: str, tool_names: set[str], session_id: str | None = None, locale: str = "en"
+    message: str, tool_names: set[str], session_id: str | None = None, locale: i18n.Locale = "en"
 ) -> Plan | None:
     """The plan a rule yields, None when no rule matches or its tool is not offered."""
     routes = load_routes()
