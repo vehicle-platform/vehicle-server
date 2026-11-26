@@ -94,7 +94,7 @@ def body_text(
     event: AlertEvent,
     signal_label: str,
     sustain_s: float,
-    locale: str = i18n.DEFAULT_LOCALE,
+    locale: i18n.Locale = i18n.DEFAULT_LOCALE,
 ) -> str:
     """Detail line with the value that fired the alert (numbers from the event only)."""
     key, params = body_template(event, signal_label, sustain_s)

@@ -7,12 +7,11 @@ that merely contains the word ("I remember that ride") is not a command.
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from functools import cache
-from importlib import resources
 
+from vehicle_server import i18n
 from vehicle_server.chat.keywords import LOCALES, normalize
 from vehicle_server.chat.store import ChatStore, MemoryFullError
 
@@ -27,8 +26,7 @@ class MemoryCommand:
 def _phrases() -> dict[str, tuple[str, ...]]:
     merged: dict[str, list[str]] = {}
     for locale in LOCALES:
-        raw = resources.files("vehicle_server.chat").joinpath("locales", f"{locale}.json")
-        for kind, words in json.loads(raw.read_text(encoding="utf-8"))["memory"].items():
+        for kind, words in i18n.load_chat(locale)["memory"].items():
             merged.setdefault(kind, []).extend(normalize(w).strip() for w in words)
     return {k: tuple(sorted(set(v), key=len, reverse=True)) for k, v in merged.items()}
 

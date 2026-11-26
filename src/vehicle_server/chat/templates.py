@@ -10,31 +10,39 @@ MAX_LINES = 8
 RIDE_EXTRA_LINES = 3  # labelled values after the ride sentence
 
 
-def _tpl(locale: str) -> dict[str, Any]:
+def _tpl(locale: i18n.Locale) -> dict[str, Any]:
     data: dict[str, Any] = i18n.load(locale)["templates"]
     return data
 
 
-def _labels(locale: str) -> dict[str, str]:
+def _labels(locale: i18n.Locale) -> dict[str, str]:
     labels: dict[str, str] = _tpl(locale)["labels"]
     return labels
 
 
-UNSUPPORTED: dict[str, str] = {loc: str(_tpl(loc)["unsupported"]) for loc in i18n.LOCALES}
-ERROR: dict[str, str] = {loc: str(_tpl(loc)["error"]) for loc in i18n.LOCALES}
-NO_SESSIONS: dict[str, str] = {loc: str(_tpl(loc)["no_sessions"]) for loc in i18n.LOCALES}
+def unsupported(locale: i18n.Locale) -> str:
+    """The fixed reply for a question no tool can answer (read on use, not at import)."""
+    return str(i18n.get("templates.unsupported", locale))
 
 
-def fmt_number(value: float | int, locale: str = i18n.DEFAULT_LOCALE) -> str:
+def error(locale: i18n.Locale) -> str:
+    """The fixed reply when answering failed."""
+    return str(i18n.get("templates.error", locale))
+
+
+def no_sessions(locale: i18n.Locale) -> str:
+    """The fixed reply when no ride is stored yet."""
+    return str(i18n.get("templates.no_sessions", locale))
+
+
+def fmt_number(value: float | int, locale: i18n.Locale = i18n.DEFAULT_LOCALE) -> str:
     """Up to two decimals, locale decimal separator; the guard accepts this rounding."""
     if isinstance(value, int):
         return str(value)
-    text = f"{value:.2f}".rstrip("0").rstrip(".")
-    sep = str(i18n.load(locale)["rider"]["decimal"])
-    return text.replace(".", sep) if sep != "." else text
+    return i18n.format_decimal(value, 2, locale, strip=True)
 
 
-def _scalar(value: Any, locale: str) -> str:
+def _scalar(value: Any, locale: i18n.Locale) -> str:
     if isinstance(value, bool):
         tpl = _tpl(locale)
         return str(tpl["bool_true"] if value else tpl["bool_false"])
@@ -45,7 +53,7 @@ def _scalar(value: Any, locale: str) -> str:
     return str(value)
 
 
-def _sessions(result: dict[str, Any], locale: str) -> list[str]:
+def _sessions(result: dict[str, Any], locale: i18n.Locale) -> list[str]:
     labels = _labels(locale)
     lines = []
     if isinstance(result.get("total"), int):
@@ -62,7 +70,7 @@ def _sessions(result: dict[str, Any], locale: str) -> list[str]:
     return lines
 
 
-def _ride_summary(result: dict[str, Any], locale: str) -> list[str]:
+def _ride_summary(result: dict[str, Any], locale: i18n.Locale) -> list[str]:
     """A natural sentence from the rider-relevant values, then the other labelled scalars.
 
     Every number is the tool's own value, only converted to a unit the rider reads
@@ -95,7 +103,7 @@ def _ride_summary(result: dict[str, Any], locale: str) -> list[str]:
     return lines
 
 
-def _faults(result: dict[str, Any], locale: str) -> list[str]:
+def _faults(result: dict[str, Any], locale: i18n.Locale) -> list[str]:
     labels = _labels(locale)
     if result.get("available") is False:
         return [str(result.get("reason", ""))]
@@ -113,7 +121,7 @@ def _faults(result: dict[str, Any], locale: str) -> list[str]:
     return lines
 
 
-def _generic(result: Any, locale: str) -> list[str]:
+def _generic(result: Any, locale: i18n.Locale) -> list[str]:
     labels = _labels(locale)
     if isinstance(result, str):
         return result.splitlines()
@@ -132,7 +140,7 @@ def _generic(result: Any, locale: str) -> list[str]:
     return lines
 
 
-def _signal_stats(result: dict[str, Any], locale: str) -> list[str]:
+def _signal_stats(result: dict[str, Any], locale: i18n.Locale) -> list[str]:
     """count / min / max / mean of `compute_signal_stats`, with the signal's own unit."""
     labels = _labels(locale)
     unit = result.get("unit")
@@ -156,7 +164,7 @@ _RENDERERS = {
 }
 
 
-def render(tool: str, result: Any, locale: str = i18n.DEFAULT_LOCALE) -> str:
+def render(tool: str, result: Any, locale: i18n.Locale = i18n.DEFAULT_LOCALE) -> str:
     """Tool-specific for the common tools, `key: value` lines otherwise; at most 8 lines."""
     renderer = _RENDERERS.get(tool)
     lines = renderer(result, locale) if renderer and isinstance(result, dict) else []

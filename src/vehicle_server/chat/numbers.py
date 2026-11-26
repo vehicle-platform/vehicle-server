@@ -6,30 +6,32 @@ numbers). An answer number may round a result number to fewer decimals, never in
 convert one.
 
 Number words (locale-aware, exact, no rounding): with a locale the extractor also reads
-Turkish ("tr": sifir..dokuz, on..doksan, yuz, bin, composed like "yuz yirmi uc", "iki bin")
-or English ("en": zero..twenty, thirty..ninety, hundred, thousand) words. Words are folded
-(lowercase, diacritics removed) before lookup. Rules:
+spelled-out numbers from that locale's number-word table (`numbers` section of
+`chat/locales/<locale>.json`: units, tens, hundred, thousand, a half marker). Words are folded
+(`i18n.fold`) before lookup. Rules:
 
-- Only the words of the request locale count ("on the road" is not 10 in "en"; "on" is 10 only
-  in "tr").
-- Adjacent words that compose validly form ONE number ("yuz yirmi uc" = 123, "iki bin" = 2000,
-  "twenty-one" = 21, "one hundred and five" = 105); words that do not compose ("uc bes")
-  are separate numbers, each checked on its own.
-- A lone "bir"/"one" is the indefinite article ("bir sorun", "one of the stops"), not a number.
-  It counts only inside a compound: after hundreds/tens/thousands ("yuz bir", "on bir",
-  "twenty-one"), before "hundred"/"thousand" in English ("one hundred"), and in "bir bucuk"
-  = 1.5. Turkish "bir yuz"/"bir bin" is not idiomatic: "bir" is dropped, "yuz"/"bin" stand.
-- "bucuk" after a number adds 0.5 ("iki bucuk" = 2.5); "yarim" alone is 0.5.
-- "a hundred" / "a thousand" are 100 / 1000 ("a" itself is never a number).
-- Digits glued to words ("3 bin") are not combined: "3" and "bin" are checked separately,
-  which is strict (the answer falls back to the template).
+- Only the words of the request locale count: a word that is a number in one locale may be an
+  ordinary word in another.
+- Adjacent words that compose validly form ONE number (tens + units, "hundred" groups, a
+  thousands multiplier, and the locale's optional joiner word between groups); words that do
+  not compose are separate numbers, each checked on its own.
+- A lone "one" word is the indefinite article, not a number. It counts only inside a compound:
+  after hundreds/tens/thousands, before the multiplier kinds the locale lists under
+  `article_before`, or before the half marker.
+- The half marker after a number adds 0.5; the standalone half word is 0.5.
+- Digits glued to words are not combined: the digit number and the word are checked
+  separately, which is strict (the answer falls back to the template).
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from dataclasses import dataclass
+from functools import cache
 from typing import Any
+
+from vehicle_server import i18n
 
 _NUMBER_RE = re.compile(r"(?<![\d.,])(?P<sign>[-−])?(?P<body>\d+(?:[.,]\d+)*)")
 _EPS = 1e-9
@@ -37,72 +39,40 @@ _EPS = 1e-9
 Reading = tuple[float, int]  # (signed value, number of decimals as written)
 
 _WORD_RE = re.compile(r"[^\W\d_]+")
-_FOLD = str.maketrans("\u0131\u00f6\u00fc\u015f\u00e7\u011f\u00e2\u00ee\u00fb", "iousc" + "gaiu")
-_SEPARATOR = {"tr": re.compile(r"[\s\-–]+"), "en": re.compile(r"[\s\-–]+(?:and[\s\-–]+)?")}
+_SEPARATOR_CHARS = r"[\s\-\u2013]+"
 
-# kind: u = unit 1..9, t = tens/teens, h = hundred, m = thousand, half = bucuk, y = yarim
-_TR_WORDS: dict[str, tuple[str, float]] = {
-    "sifir": ("z", 0),
-    "bir": ("u", 1),
-    "iki": ("u", 2),
-    "uc": ("u", 3),
-    "dort": ("u", 4),
-    "bes": ("u", 5),
-    "alti": ("u", 6),
-    "yedi": ("u", 7),
-    "sekiz": ("u", 8),
-    "dokuz": ("u", 9),
-    "on": ("t", 10),
-    "yirmi": ("t", 20),
-    "otuz": ("t", 30),
-    "kirk": ("t", 40),
-    "elli": ("t", 50),
-    "altmis": ("t", 60),
-    "yetmis": ("t", 70),
-    "seksen": ("t", 80),
-    "doksan": ("t", 90),
-    "yuz": ("h", 100),
-    "bin": ("m", 1000),
-    "bucuk": ("half", 0.5),
-    "yarim": ("y", 0.5),
-}
-_EN_WORDS: dict[str, tuple[str, float]] = {
-    "zero": ("z", 0),
-    "one": ("u", 1),
-    "two": ("u", 2),
-    "three": ("u", 3),
-    "four": ("u", 4),
-    "five": ("u", 5),
-    "six": ("u", 6),
-    "seven": ("u", 7),
-    "eight": ("u", 8),
-    "nine": ("u", 9),
-    "ten": ("t", 10),
-    "eleven": ("t", 11),
-    "twelve": ("t", 12),
-    "thirteen": ("t", 13),
-    "fourteen": ("t", 14),
-    "fifteen": ("t", 15),
-    "sixteen": ("t", 16),
-    "seventeen": ("t", 17),
-    "eighteen": ("t", 18),
-    "nineteen": ("t", 19),
-    "twenty": ("t", 20),
-    "thirty": ("t", 30),
-    "forty": ("t", 40),
-    "fifty": ("t", 50),
-    "sixty": ("t", 60),
-    "seventy": ("t", 70),
-    "eighty": ("t", 80),
-    "ninety": ("t", 90),
-    "hundred": ("h", 100),
-    "thousand": ("m", 1000),
-}
-_WORDS = {"tr": _TR_WORDS, "en": _EN_WORDS}
+# kind: z = zero, u = unit 1..9, t = tens/teens, h = hundred, m = thousand, half = half marker
+# (after a number), y = standalone half word.
 
 
-def _fold(word: str) -> str:
-    return word.replace("\u0130", "i").replace("I", "\u0131").lower().translate(_FOLD)
+@dataclass(frozen=True)
+class _Vocabulary:
+    words: dict[str, tuple[str, float]]
+    skip_words: frozenset[str]
+    article_before: frozenset[str]
+    separator: re.Pattern[str]
+
+
+@cache
+def _vocabulary(locale: i18n.Locale) -> _Vocabulary | None:
+    """The locale's number-word table (None for a locale without one)."""
+    if locale not in i18n.LOCALES:
+        return None
+    table = i18n.load_chat(locale).get("numbers")
+    if not table:
+        return None
+    skip = frozenset(str(w) for w in table.get("skip_words", ()))
+    joiner = ""
+    if skip:
+        joiner = (
+            "(?:(?:" + "|".join(re.escape(w) for w in sorted(skip)) + ")" + _SEPARATOR_CHARS + ")?"
+        )
+    return _Vocabulary(
+        words={str(w): (str(kind), float(value)) for w, kind, value in table["words"]},
+        skip_words=skip,
+        article_before=frozenset(str(k) for k in table.get("article_before", ())),
+        separator=re.compile(_SEPARATOR_CHARS + joiner),
+    )
 
 
 class _Phrase:
@@ -118,15 +88,17 @@ class _Phrase:
     def empty(self) -> bool:
         return self.count == 0
 
-    def accepts(self, kind: str, value: float, locale: str, next_kind: str | None) -> bool:
+    def accepts(
+        self, kind: str, value: float, article_before: frozenset[str], next_kind: str | None
+    ) -> bool:
         if kind == "z":
             return self.empty()  # a zero stands alone
         if kind == "u":
             if self.half or self.has_u:
                 return False
             if value == 1 and self.empty():
-                # A lone "bir"/"one" is an article; "one hundred/thousand" and "bir bucuk" count.
-                return (locale == "en" and next_kind in ("h", "m")) or next_kind == "half"
+                # A lone "one" word is an article unless a multiplier or the half marker follows.
+                return next_kind in article_before or next_kind == "half"
             return True
         if kind == "t":
             return not (self.half or self.has_t or self.has_u)
@@ -166,12 +138,15 @@ class _Phrase:
         return (value, 1 if self.half else 0)
 
 
-def _word_numbers(text: str, locale: str) -> list[Reading]:
+def _word_numbers(text: str, locale: i18n.Locale) -> list[Reading]:
     """Readings of the number words in `text` for `locale` (empty when the locale has none)."""
-    vocab = _WORDS.get(locale)
+    vocab = _vocabulary(locale)
     if vocab is None:
         return []
-    tokens = [(m.start(), m.end(), vocab.get(_fold(m.group()))) for m in _WORD_RE.finditer(text)]
+    separator = vocab.separator
+    tokens = [
+        (m.start(), m.end(), vocab.words.get(i18n.fold(m.group()))) for m in _WORD_RE.finditer(text)
+    ]
     readings: list[Reading] = []
     phrase = _Phrase()
     prev_end = -1
@@ -183,34 +158,30 @@ def _word_numbers(text: str, locale: str) -> list[Reading]:
         phrase = _Phrase()
 
     for index, (start, end, entry) in enumerate(tokens):
-        if entry is None and locale == "en" and text[start:end].lower() == "and":
-            continue  # "one hundred and five": the separator check validates the gap
+        if entry is None and i18n.fold(text[start:end]) in vocab.skip_words:
+            continue  # a joiner word between groups: the separator check validates the gap
         if entry is None:
             flush()
             prev_end = -1
             continue
         kind, value = entry
-        if not phrase.empty() and not (
-            prev_end >= 0 and _SEPARATOR[locale].fullmatch(text[prev_end:start])
-        ):
+        if not phrase.empty() and not (prev_end >= 0 and separator.fullmatch(text[prev_end:start])):
             flush()
-        if kind == "y":  # "yarim": a lone 0.5
+        if kind == "y":  # the standalone half word: a lone 0.5
             flush()
             readings.append((0.5, 1))
             prev_end = end
             continue
         nxt = tokens[index + 1][2] if index + 1 < len(tokens) else None
         next_kind = nxt[0] if nxt is not None else None
-        # "bir"/"one" look-ahead only counts when the next word really follows directly.
-        if index + 1 < len(tokens) and not _SEPARATOR[locale].fullmatch(
-            text[end : tokens[index + 1][0]]
-        ):
+        # the article look-ahead only counts when the next word really follows directly.
+        if index + 1 < len(tokens) and not separator.fullmatch(text[end : tokens[index + 1][0]]):
             next_kind = None
-        if not phrase.accepts(kind, value, locale, next_kind):
+        if not phrase.accepts(kind, value, vocab.article_before, next_kind):
             flush()
-            if not phrase.accepts(kind, value, locale, next_kind):
+            if not phrase.accepts(kind, value, vocab.article_before, next_kind):
                 prev_end = -1
-                continue  # an article "bir"/"one" or a stray "bucuk": not a number
+                continue  # an article word or a stray half marker: not a number
         phrase.add(kind, value)
         prev_end = end
     flush()
@@ -239,7 +210,7 @@ def _interpretations(body: str) -> list[Reading]:
     return readings
 
 
-def extract_numbers(text: str, locale: str | None = None) -> list[list[Reading]]:
+def extract_numbers(text: str, locale: i18n.Locale | None = None) -> list[list[Reading]]:
     """One list of alternative readings per number found in `text` (empty = unreadable).
 
     Digit numbers always; number words too when `locale` ("tr"/"en") is given.
@@ -286,7 +257,7 @@ def _matches(reading: Reading, numbers: list[float]) -> bool:
     return any(abs(value - known) <= tolerance for known in numbers)
 
 
-def numbers_grounded(answer: str, result: Any, locale: str | None = None) -> bool:
+def numbers_grounded(answer: str, result: Any, locale: i18n.Locale | None = None) -> bool:
     """True when every number in `answer` occurs in `result` (rounding allowed for digits).
 
     With `locale`, number words of that language are checked too (exactly, see module doc).

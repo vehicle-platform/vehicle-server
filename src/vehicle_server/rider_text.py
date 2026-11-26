@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from typing import Any
 
 from vehicle_server import i18n
 
@@ -39,30 +40,27 @@ _UNIT_TEXT = {"c": " °C", "v": " V", "pct": " %", "rpm": " rpm"}
 SENTENCE_NAMES = ("ride_distance", "ride_time", "ride_stop_count", "ride_idle_time")
 
 
-def _rider(locale: str) -> dict[str, object]:
-    data: dict[str, object] = i18n.load(locale)["rider"]
+def _rider(locale: i18n.Locale) -> dict[str, Any]:
+    data: dict[str, Any] = i18n.load(locale)["rider"]
     return data
 
 
-def _decimal(text: str, locale: str) -> str:
-    sep = str(_rider(locale)["decimal"])
-    return text.replace(".", sep) if sep != "." else text
+def _table(locale: i18n.Locale, name: str) -> dict[str, Any]:
+    """A nested `rider` table; a malformed resource file is an error, never silently skipped."""
+    table = _rider(locale)[name]
+    if not isinstance(table, dict):
+        raise ValueError(f"rider.{name} of locale {locale!r} must be an object")
+    return table
 
 
-def _number(value: float, decimals: int, locale: str, strip: bool = False) -> str:
-    text = f"{value:.{decimals}f}"
-    if strip and "." in text:
-        text = text.rstrip("0").rstrip(".")
-    return _decimal(text, locale)
-
-
-def format_duration(seconds: float, locale: str = i18n.DEFAULT_LOCALE) -> str:
+def format_duration(seconds: float, locale: i18n.Locale = i18n.DEFAULT_LOCALE) -> str:
     """Whole seconds as "18 min 36 s" / "18 dk 36 sn"; zero parts after the first drop."""
     total = max(0, int(round(seconds)))
     hours, rest = divmod(total, 3600)
     minutes, secs = divmod(rest, 60)
     raw_units = _rider(locale)["duration_units"]
-    assert isinstance(raw_units, list)
+    if not isinstance(raw_units, list) or len(raw_units) != 3:
+        raise ValueError(f"rider.duration_units of locale {locale!r} must list 3 unit names")
     units = (str(raw_units[0]), str(raw_units[1]), str(raw_units[2]))
     parts = [(hours, units[0]), (minutes, units[1]), (secs, units[2])]
     while parts and parts[0][0] == 0 and len(parts) > 1:
@@ -71,8 +69,8 @@ def format_duration(seconds: float, locale: str = i18n.DEFAULT_LOCALE) -> str:
     return " ".join(shown) if shown else f"0 {units[2]}"
 
 
-def format_km(value: float, locale: str = i18n.DEFAULT_LOCALE) -> str:
-    return f"{_number(value, 1, locale)} km"
+def format_km(value: float, locale: i18n.Locale = i18n.DEFAULT_LOCALE) -> str:
+    return f"{i18n.format_decimal(value, 1, locale)} km"
 
 
 def format_count(value: float) -> str:
@@ -83,7 +81,7 @@ def format_value(
     name: str,
     value: float,
     unit: str | None,
-    locale: str = i18n.DEFAULT_LOCALE,
+    locale: i18n.Locale = i18n.DEFAULT_LOCALE,
     label_has_unit: bool = False,
 ) -> str:
     """One signal value as text: the table decides the kind, else the tool's own unit.
@@ -99,14 +97,12 @@ def format_value(
         return format_count(value)
     suffix = "" if label_has_unit else (_UNIT_TEXT.get(kind) or (f" {unit}" if unit else ""))
     if kind in ("c", "v"):
-        return _number(value, 1, locale) + suffix
-    return _number(value, 2, locale, strip=True) + suffix
+        return i18n.format_decimal(value, 1, locale) + suffix
+    return i18n.format_decimal(value, 2, locale, strip=True) + suffix
 
 
-def label(name: str, locale: str = i18n.DEFAULT_LOCALE) -> str | None:
-    signals = _rider(locale)["signals"]
-    assert isinstance(signals, dict)
-    value = signals.get(name)
+def label(name: str, locale: i18n.Locale = i18n.DEFAULT_LOCALE) -> str | None:
+    value = _table(locale, "signals").get(name)
     return str(value) if value is not None else None
 
 
@@ -117,14 +113,15 @@ def _usable(values: Mapping[str, float], name: str) -> float | None:
     return float(value) if math.isfinite(value) else None
 
 
-def ride_sentence(values: Mapping[str, float], locale: str = i18n.DEFAULT_LOCALE) -> str | None:
+def ride_sentence(
+    values: Mapping[str, float], locale: i18n.Locale = i18n.DEFAULT_LOCALE
+) -> str | None:
     """The natural-language ride summary, from whichever of the four values exist."""
     distance = _usable(values, "ride_distance")
     duration = _usable(values, "ride_time")
     stops = _usable(values, "ride_stop_count")
     idle = _usable(values, "ride_idle_time")
-    tpl = _rider(locale)["sentence"]
-    assert isinstance(tpl, dict)
+    tpl = _table(locale, "sentence")
     sentences: list[str] = []
     if distance is not None and duration is not None:
         d, t = format_km(distance, locale), format_duration(duration, locale)
@@ -148,11 +145,9 @@ def ride_sentence(values: Mapping[str, float], locale: str = i18n.DEFAULT_LOCALE
     return " ".join(sentences) or None
 
 
-def input_label(name: str, locale: str = i18n.DEFAULT_LOCALE) -> str:
+def input_label(name: str, locale: i18n.Locale = i18n.DEFAULT_LOCALE) -> str:
     """Human label of an input a ride summary can lack (data-quality notifications)."""
-    inputs = _rider(locale)["inputs"]
-    assert isinstance(inputs, dict)
-    known = inputs.get(name)
+    known = _table(locale, "inputs").get(name)
     if known is not None:
         return str(known)
     base = name.split(".", 1)[-1].replace("_", " ").lower()

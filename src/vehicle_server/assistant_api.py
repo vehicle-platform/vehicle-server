@@ -223,7 +223,7 @@ def save_provider(
     return store.put(user, new, None)  # "" deletes the key; a new target starts without one
 
 
-def _provider_text(preset: Preset, locale: str) -> tuple[str, str]:
+def _provider_text(preset: Preset, locale: i18n.Locale) -> tuple[str, str]:
     entries = i18n.load(locale)["assistant"]["providers"]
     entry = entries.get(preset.id)
     if isinstance(entry, dict):
@@ -232,7 +232,7 @@ def _provider_text(preset: Preset, locale: str) -> tuple[str, str]:
 
 
 def provider_infos(
-    box: SecretBox | None, reason: str | None, locale: str = i18n.DEFAULT_LOCALE
+    box: SecretBox | None, reason: str | None, locale: i18n.Locale = i18n.DEFAULT_LOCALE
 ) -> list[ProviderInfo]:
     out = []
     for p in PRESETS:
@@ -421,7 +421,7 @@ def build_for_user(
 
 
 def _model_ref(
-    preset: Preset, row: LlmSettings, settings: Settings, locale: str = i18n.DEFAULT_LOCALE
+    preset: Preset, row: LlmSettings, settings: Settings, locale: i18n.Locale = i18n.DEFAULT_LOCALE
 ) -> ModelUsed:
     label, _ = _provider_text(preset, locale)
     if preset.kind == "local":
@@ -442,7 +442,7 @@ def _fallback_reason(app: Any, preset: Preset, row: LlmSettings) -> str | None:
 
 
 def active_choice(
-    app: Any, settings: Settings, row: LlmSettings, locale: str = i18n.DEFAULT_LOCALE
+    app: Any, settings: Settings, row: LlmSettings, locale: i18n.Locale = i18n.DEFAULT_LOCALE
 ) -> ActiveOut:
     """The provider and model `/chat` would use for these settings (no provider is built)."""
     local = PRESETS[0]

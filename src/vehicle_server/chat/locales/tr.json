@@ -290,5 +290,38 @@
     "summary": "Son sürüşüm nasıldı?",
     "sessions": "Kaç sürüş kayıtlı?",
     "faults": "Arıza kataloğunu listele"
+  },
+  "fold": [
+    ["ı", "i"],
+    ["İ", "i"]
+  ],
+  "numbers": {
+    "words": [
+      ["sifir", "z", 0],
+      ["bir", "u", 1],
+      ["iki", "u", 2],
+      ["uc", "u", 3],
+      ["dort", "u", 4],
+      ["bes", "u", 5],
+      ["alti", "u", 6],
+      ["yedi", "u", 7],
+      ["sekiz", "u", 8],
+      ["dokuz", "u", 9],
+      ["on", "t", 10],
+      ["yirmi", "t", 20],
+      ["otuz", "t", 30],
+      ["kirk", "t", 40],
+      ["elli", "t", 50],
+      ["altmis", "t", 60],
+      ["yetmis", "t", 70],
+      ["seksen", "t", 80],
+      ["doksan", "t", 90],
+      ["yuz", "h", 100],
+      ["bin", "m", 1000],
+      ["bucuk", "half", 0.5],
+      ["yarim", "y", 0.5]
+    ],
+    "skip_words": [],
+    "article_before": []
   }
 }

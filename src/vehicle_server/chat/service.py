@@ -8,9 +8,9 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from functools import cache
-from importlib import resources
 from typing import Any
 
+from vehicle_server import i18n
 from vehicle_server.chat import answers, budget, chips, followup, memorycmd, templates
 from vehicle_server.chat import state as convstate
 from vehicle_server.chat.carry import Carry
@@ -30,9 +30,8 @@ MAX_ANSWER_CHARS = 1200
 
 
 @cache
-def _system_prompt(locale: str) -> str:
-    raw = resources.files("vehicle_server.chat").joinpath("locales", f"{locale}.json")
-    return str(json.loads(raw.read_text(encoding="utf-8"))["system_prompt"])
+def _system_prompt(locale: i18n.Locale) -> str:
+    return str(i18n.load_chat(locale)["system_prompt"])
 
 
 RunnerFactory = Callable[[str], ToolRunner]
@@ -203,7 +202,7 @@ class ChatService:
                 result = await runner.call_tool(plan.tool, plan.arguments)
         except ToolError as exc:
             log.warning("chat tool step failed: %s", exc)
-            return self._finish(self._plain(templates.ERROR[locale], "error"), None, locale, carry)
+            return self._finish(self._plain(templates.error(locale), "error"), None, locale, carry)
         response = await self._phrase(request, plan, result, chain, carry)
         if turn.assumed is not None:
             response.answer = answers.with_assumed(response.answer, turn.assumed, locale)
@@ -251,12 +250,12 @@ class ChatService:
             )
         plan = plan or self._topic_card(request, names)
         if plan is None:
-            unsupported = self._plain(templates.UNSUPPORTED[locale], "unsupported")
+            unsupported = self._plain(templates.unsupported(locale), "unsupported")
             return self._finish(unsupported, None, locale, carry)
         if resolution is None:
             plan = await self._with_session(plan, tools, turn.list_rides)
             if plan is None:
-                none = self._plain(templates.NO_SESSIONS[locale], "template")
+                none = self._plain(templates.no_sessions(locale), "template")
                 return self._finish(none, None, locale, carry)
         return plan
 
@@ -315,7 +314,7 @@ class ChatService:
         return replace(plan, arguments={**plan.arguments, "session_id": ordered[0][0]})
 
     def _memory_reply(
-        self, command: memorycmd.MemoryCommand, carry: Carry, locale: str
+        self, command: memorycmd.MemoryCommand, carry: Carry, locale: i18n.Locale
     ) -> ChatResponse:
         if carry.temporary:
             return self._plain(answers.fixed("memory_temporary", locale), "template")
@@ -350,7 +349,7 @@ class ChatService:
         self,
         response: ChatResponse,
         plan: Plan | None,
-        locale: str,
+        locale: i18n.Locale,
         carry: Carry,
         runner_rides: list[followup.Ride] | None = None,
     ) -> ChatResponse:

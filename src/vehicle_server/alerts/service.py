@@ -41,7 +41,7 @@ class SseSubscriber:
     """One `GET /alerts/stream` client. `device_ids` None = every device (operator)."""
 
     device_ids: frozenset[str] | None
-    locale: str = i18n.DEFAULT_LOCALE
+    locale: i18n.Locale = i18n.DEFAULT_LOCALE
     queue: asyncio.Queue[dict[str, Any] | None] = field(
         default_factory=lambda: asyncio.Queue(maxsize=SSE_QUEUE_EVENTS)
     )
@@ -78,7 +78,7 @@ class AlertService:
         return len(self._subscribers)
 
     def subscribe(
-        self, device_ids: frozenset[str] | None, locale: str = i18n.DEFAULT_LOCALE
+        self, device_ids: frozenset[str] | None, locale: i18n.Locale = i18n.DEFAULT_LOCALE
     ) -> SseSubscriber | None:
         """None when the subscriber limit is reached."""
         if len(self._subscribers) >= MAX_SSE_SUBSCRIBERS:
@@ -139,7 +139,7 @@ class AlertService:
                     device_id, event, body_en, template_key, template_params
                 )
             alert_id = self._open.pop(key, None) if event.kind == "clear" else self._open.get(key)
-            payload_by_locale: dict[str, dict[str, Any]] = {
+            payload_by_locale: dict[i18n.Locale, dict[str, Any]] = {
                 "en": live.event_payload(event, device_id, alert_id, body_en)
             }
             for sub in list(self._subscribers):
@@ -153,7 +153,13 @@ class AlertService:
                         )
                     self._put(sub, payload_by_locale[sub.locale])
             if self.hub is not None:
-                self.hub.publish_alert(device_id, payload_by_locale["en"])
+                for loc in i18n.LOCALES:
+                    if loc not in payload_by_locale:
+                        text = notifications.render_alert_body(template_key, template_params, loc)
+                        payload_by_locale[loc] = live.event_payload(
+                            event, device_id, alert_id, text
+                        )
+                self.hub.publish_alert(device_id, payload_by_locale)
 
     def _store(
         self,

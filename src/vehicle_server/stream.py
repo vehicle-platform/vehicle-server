@@ -33,6 +33,7 @@ from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
 
+from vehicle_server import i18n
 from vehicle_server.accounts import AccountStore
 from vehicle_server.auth import (
     auth_configured,
@@ -63,7 +64,7 @@ class AlertMessage:
     """An in-ride alert event (D-129) on its way to the `/ws/live` clients of its device."""
 
     device_id: str | None
-    payload: dict[str, Any]
+    payloads: dict[i18n.Locale, dict[str, Any]]  # the event rendered once per locale
 
 
 @dataclass(eq=False)
@@ -79,6 +80,7 @@ class Subscriber:
         default_factory=lambda: asyncio.Queue(maxsize=QUEUE_BATCHES)
     )
     dropped: int = 0
+    locale: i18n.Locale = i18n.DEFAULT_LOCALE  # language of the `alert` texts it receives
 
     def accepts(self, batch: StreamBatchDto | AlertMessage) -> bool:
         batch_device = getattr(batch, "device_id", None)
@@ -128,8 +130,11 @@ class LiveHub:
         ids: frozenset[int] | None = None,
         device_id: str | None = None,
         device_ids: frozenset[str] | None = None,
+        locale: i18n.Locale = i18n.DEFAULT_LOCALE,
     ) -> Subscriber:
-        sub = Subscriber(channels=channels, ids=ids, device_id=device_id, device_ids=device_ids)
+        sub = Subscriber(
+            channels=channels, ids=ids, device_id=device_id, device_ids=device_ids, locale=locale
+        )
         self._subscribers.add(sub)
         return sub
 
@@ -144,9 +149,14 @@ class LiveHub:
                 log.exception("live tap failed")
         self._deliver(batch)
 
-    def publish_alert(self, device_id: str | None, payload: dict[str, Any]) -> None:
-        """Sends an alert event to the clients that may see `device_id` (not filtered further)."""
-        self._deliver(AlertMessage(device_id, payload))
+    def publish_alert(
+        self, device_id: str | None, payloads: dict[i18n.Locale, dict[str, Any]]
+    ) -> None:
+        """Sends an alert event to the clients that may see `device_id` (not filtered further).
+
+        `payloads` holds the event once per locale; each client gets its own locale's text.
+        """
+        self._deliver(AlertMessage(device_id, payloads))
 
     def _deliver(self, item: StreamBatchDto | AlertMessage) -> None:
         for sub in self._subscribers:
@@ -186,6 +196,17 @@ def _heartbeat(hub: LiveHub, sub: Subscriber) -> str:
     return json.dumps({"type": "heartbeat", "payload": payload})
 
 
+def _early_rejection(locale: str, configured: bool, busy: bool) -> tuple[int, str] | None:
+    """Close code and reason for a connection refused before its hello, else None."""
+    if locale not in i18n.LOCALES:
+        return CLOSE_POLICY, f"locale must be one of {', '.join(i18n.LOCALES)}"
+    if not configured:
+        return CLOSE_NOT_CONFIGURED, "no API token is configured"
+    if busy:
+        return CLOSE_TRY_LATER, "too many connections"
+    return None
+
+
 async def serve_client(
     websocket: WebSocket,
     hub: LiveHub,
@@ -195,11 +216,14 @@ async def serve_client(
     accounts: AccountStore | None = None,
 ) -> None:
     await websocket.accept()
-    if not auth_configured(api_token, device_tokens, accounts is not None and accounts.has_users()):
-        await websocket.close(CLOSE_NOT_CONFIGURED, "no API token is configured")
-        return
-    if hub.unauthenticated >= MAX_UNAUTHENTICATED or hub.subscriber_count >= MAX_SUBSCRIBERS:
-        await websocket.close(CLOSE_TRY_LATER, "too many connections")
+    locale = websocket.query_params.get("locale", i18n.DEFAULT_LOCALE)
+    configured = auth_configured(
+        api_token, device_tokens, accounts is not None and accounts.has_users()
+    )
+    busy = hub.unauthenticated >= MAX_UNAUTHENTICATED or hub.subscriber_count >= MAX_SUBSCRIBERS
+    rejection = _early_rejection(locale, configured, busy)
+    if rejection is not None:
+        await websocket.close(*rejection)
         return
     hub.unauthenticated += 1
     try:
@@ -243,6 +267,7 @@ async def serve_client(
         ids=ids,
         device_id=None if can_read_all(caller, reader_ids) or is_user(caller) else caller,
         device_ids=user_devices,
+        locale=i18n.resolve_locale(locale),
     )
     try:
         await websocket.send_text(_heartbeat(hub, sub))
@@ -254,7 +279,8 @@ async def serve_client(
             except TimeoutError:
                 batch = None
             if isinstance(batch, AlertMessage):
-                await websocket.send_text(json.dumps({"type": "alert", "payload": batch.payload}))
+                payload = batch.payloads.get(sub.locale) or batch.payloads[i18n.DEFAULT_LOCALE]
+                await websocket.send_text(json.dumps({"type": "alert", "payload": payload}))
             elif batch is not None:
                 await websocket.send_text(
                     StreamMessageDto(type="batch", payload=batch).model_dump_json()

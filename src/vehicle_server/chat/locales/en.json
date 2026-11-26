@@ -314,5 +314,44 @@
     "summary": "How was my last ride?",
     "sessions": "How many rides are recorded?",
     "faults": "List the fault catalog"
+  },
+  "fold": [],
+  "numbers": {
+    "words": [
+      ["zero", "z", 0],
+      ["one", "u", 1],
+      ["two", "u", 2],
+      ["three", "u", 3],
+      ["four", "u", 4],
+      ["five", "u", 5],
+      ["six", "u", 6],
+      ["seven", "u", 7],
+      ["eight", "u", 8],
+      ["nine", "u", 9],
+      ["ten", "t", 10],
+      ["eleven", "t", 11],
+      ["twelve", "t", 12],
+      ["thirteen", "t", 13],
+      ["fourteen", "t", 14],
+      ["fifteen", "t", 15],
+      ["sixteen", "t", 16],
+      ["seventeen", "t", 17],
+      ["eighteen", "t", 18],
+      ["nineteen", "t", 19],
+      ["twenty", "t", 20],
+      ["thirty", "t", 30],
+      ["forty", "t", 40],
+      ["fifty", "t", 50],
+      ["sixty", "t", 60],
+      ["seventy", "t", 70],
+      ["eighty", "t", 80],
+      ["ninety", "t", 90],
+      ["hundred", "h", 100],
+      ["thousand", "m", 1000]
+    ],
+    "skip_words": [
+      "and"
+    ],
+    "article_before": ["h", "m"]
   }
 }

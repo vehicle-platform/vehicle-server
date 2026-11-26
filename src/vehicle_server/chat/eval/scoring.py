@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from vehicle_server import i18n
 from vehicle_server.chat.eval.spec import Expectation, Item
 from vehicle_server.chat.numbers import numbers_grounded
 
@@ -169,7 +170,7 @@ def score_response(
     item: Item,
     body: dict[str, Any],
     latency_ms: int,
-    locale: str,
+    locale: i18n.Locale,
     order: list[str] | None = None,
 ) -> ItemScore:
     answer = str(body.get("answer", ""))

@@ -114,35 +114,26 @@ def _connect(path: Path) -> Iterator[sqlite3.Connection]:
 # ---------------------------------------------------------------- rendering (pure)
 
 
-def _format_alert_number(value: float, locale: str) -> str:
-    text = f"{value:.1f}"
-    sep = str(i18n.load(locale)["rider"]["decimal"])
-    return text.replace(".", sep) if sep != "." else text
-
-
 def render_alert_body(
-    template_key: str, params: dict[str, Any], locale: str = i18n.DEFAULT_LOCALE
+    template_key: str, params: dict[str, Any], locale: i18n.Locale = i18n.DEFAULT_LOCALE
 ) -> str:
     """Renders code-generated alert detail text in `locale` from stored numeric parameters."""
     texts = i18n.load(locale)["alerts"]
     if template_key == "anomaly_absent":
         sustain = float(params["sustain_s"])
-        sustain_text = f"{sustain:g}"
-        sep = str(i18n.load(locale)["rider"]["decimal"])
-        if sep != ".":
-            sustain_text = sustain_text.replace(".", sep)
+        sustain_text = i18n.format_decimal(sustain, 2, locale, strip=True)
         return str(texts["absent"]).format(signal=params["signal"], sustain=sustain_text)
-    val = _format_alert_number(float(params["value"]), locale)
+    val = i18n.format_decimal(float(params["value"]), 1, locale)
     unit = str(params.get("unit", ""))
     text = str(texts["measured"]).format(value=val, unit=unit)
     threshold = params.get("threshold")
     if isinstance(threshold, (int, float)) and not isinstance(threshold, bool):
-        thr = _format_alert_number(float(threshold), locale)
+        thr = i18n.format_decimal(float(threshold), 1, locale)
         text += str(texts["threshold_suffix"]).format(threshold=thr, unit=unit)
     return text + "."
 
 
-def _render_data_quality(params: dict[str, Any], locale: str) -> tuple[str, str]:
+def _render_data_quality(params: dict[str, Any], locale: i18n.Locale) -> tuple[str, str]:
     texts = i18n.load(locale)["notifications"]["data_quality"]
     status = params.get("status")
     bad = status in ("warn", "fail")
@@ -167,7 +158,7 @@ def _render_data_quality(params: dict[str, Any], locale: str) -> tuple[str, str]
     return title, " ".join(parts)
 
 
-def _render_outlook(params: dict[str, Any], locale: str) -> tuple[str, str]:
+def _render_outlook(params: dict[str, Any], locale: i18n.Locale) -> tuple[str, str]:
     texts = i18n.load(locale)["notifications"]["outlook"]
     count = int(params["count"])
     header = str(texts["header_one"]) if count == 1 else str(texts["header"]).format(count=count)
@@ -187,7 +178,7 @@ def render_notification(
     params: dict[str, Any] | None,
     fallback_title: str,
     fallback_body: str,
-    locale: str = i18n.DEFAULT_LOCALE,
+    locale: i18n.Locale = i18n.DEFAULT_LOCALE,
 ) -> tuple[str, str]:
     """Renders (title, body) in `locale`; legacy rows without a key keep their stored text."""
     if not template_key or params is None:
@@ -219,7 +210,7 @@ def _usable_scalars(values: dict[str, float]) -> dict[str, float]:
 
 
 def ride_summary_draft(
-    session_id: str, values: dict[str, float], locale: str = i18n.DEFAULT_LOCALE
+    session_id: str, values: dict[str, float], locale: i18n.Locale = i18n.DEFAULT_LOCALE
 ) -> Draft | None:
     params = _usable_scalars(values)
     if not params:
@@ -247,7 +238,7 @@ def data_quality_draft(
     session_id: str,
     report: dict[str, Any],
     block: dict[str, Any] | None,
-    locale: str = i18n.DEFAULT_LOCALE,
+    locale: i18n.Locale = i18n.DEFAULT_LOCALE,
 ) -> Draft | None:
     status = report.get("status")
     missing = ride_summary.missing_inputs(block) if block else []
@@ -278,7 +269,7 @@ def data_quality_draft(
 
 
 def outlook_draft(
-    rides: list[tuple[dict[str, float], str | None]], locale: str = i18n.DEFAULT_LOCALE
+    rides: list[tuple[dict[str, float], str | None]], locale: i18n.Locale = i18n.DEFAULT_LOCALE
 ) -> Draft | None:
     """Next-ride note from the last rides: (computed scalars, report status), newest first."""
     if not rides:
@@ -504,7 +495,7 @@ def list_notifications(
     vehicle_of: dict[str, str],
     since_id: int,
     limit: int,
-    locale: str = i18n.DEFAULT_LOCALE,
+    locale: i18n.Locale = i18n.DEFAULT_LOCALE,
 ) -> dict[str, Any]:
     """Notifications of the scope with id > since_id, ascending; `devices` None = all."""
     if not db_path.is_file():

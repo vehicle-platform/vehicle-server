@@ -7,29 +7,23 @@ ASCII-folded and case-insensitive, over the union of every locale's keywords.
 
 from __future__ import annotations
 
-import json
-import unicodedata
 from dataclasses import dataclass
-from importlib import resources
 from typing import Any
 
+from vehicle_server import i18n
 from vehicle_server.defs import vehicle_catalog
 
-# Turkish letters that NFKD does not split into base + accent.
-_FOLD = str.maketrans({"\u0131": "i", "\u0130": "i", "I": "i"})
-LOCALES = ("tr", "en")
+LOCALES = i18n.LOCALES
 
 
 def normalize(text: str) -> str:
-    """Lower-case ASCII fold: dotless i becomes i and diacritics are dropped."""
-    decomposed = unicodedata.normalize("NFKD", text.translate(_FOLD).lower())
-    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    """Lower-case ASCII fold shared with the number words (`i18n.fold`)."""
+    return i18n.fold(text)
 
 
-def load_locale(locale: str) -> dict[str, tuple[str, ...]]:
+def load_locale(locale: i18n.Locale) -> dict[str, tuple[str, ...]]:
     """`{rule id: folded keywords}` of one locale resource file."""
-    raw = resources.files("vehicle_server.chat").joinpath("locales", f"{locale}.json")
-    data = json.loads(raw.read_text(encoding="utf-8"))
+    data = i18n.load_chat(locale)
     return {
         rule: tuple(normalize(word) for word in words) for rule, words in data["keywords"].items()
     }
@@ -61,7 +55,7 @@ _RULE_SPECS: tuple[tuple[str, str, dict[str, Any]], ...] = (
 )
 
 
-def build_rules(locales: tuple[str, ...] = LOCALES) -> tuple[KeywordRule, ...]:
+def build_rules(locales: tuple[i18n.Locale, ...] = LOCALES) -> tuple[KeywordRule, ...]:
     loaded = [load_locale(locale) for locale in locales]
     return tuple(
         KeywordRule(tuple(word for words in loaded for word in words.get(rule_id, ())), tool, args)
