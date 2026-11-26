@@ -1,0 +1,164 @@
+{
+  "locale": "en",
+  "rider": {
+    "decimal": ".",
+    "duration_units": [
+      "h",
+      "min",
+      "s"
+    ],
+    "signals": {
+      "ride_distance": "Distance",
+      "ride_time": "Ride time",
+      "ride_idle_time": "Idle time",
+      "ride_stop_count": "Stops",
+      "ride_warmup_time": "Warm-up time",
+      "ride_start_coolant_temp": "Start coolant temp",
+      "ride_end_coolant_temp": "End coolant temp",
+      "ride_coolant_rate_max": "Max coolant rise (°C/min)",
+      "ride_thermal_cycle_count": "Thermal cycles",
+      "ride_cranking_dip": "Cranking minimum",
+      "ride_rest_voltage": "Rest voltage",
+      "ride_shift_count": "Gear shifts",
+      "ride_launch_count": "Launches",
+      "ride_over_rev_time": "Time over-revving",
+      "ride_aggressiveness_score": "Riding intensity score"
+    },
+    "sentence": {
+      "distance_and_duration": "You rode {d} in about {t}.",
+      "distance_only": "You rode {d}.",
+      "duration_only": "You rode for about {t}.",
+      "stops": "You stopped {n} times",
+      "idle": "idled {i}",
+      "tail_join": " and "
+    },
+    "inputs": {
+      "did.ENGINE_LOAD": "Engine load",
+      "did.ENGINE_FUEL_RATE": "Fuel rate",
+      "did.LONG_TERM_FUEL_TRIM_B1": "Long-term fuel trim",
+      "did.ENGINE_OIL_TEMP": "Oil temperature",
+      "sensor.gps_ground_speed": "GPS speed",
+      "sensor.gps_speed_accuracy": "GPS speed accuracy",
+      "sensor.gps_fix_type": "GPS fix status",
+      "sensor.imu_accel_x": "Accelerometer",
+      "sensor.lean_angle": "Lean angle",
+      "sensor.can_tx_error_count": "CAN error counter",
+      "sensor.can_rx_error_count": "CAN error counter",
+      "sensor.can_bus_off_count": "CAN bus-off counter",
+      "sensor.unanswered_did_count": "Unanswered diagnostic request counter",
+      "sensor.tester_rtt_max": "Diagnostic response time",
+      "sensor.tester_rtt_did": "Diagnostic response time",
+      "sensor.tester_nrc78_count": "Diagnostic wait counter",
+      "sensor.tester_step_gap_max": "Diagnostic loop gap",
+      "derived.road_grade": "Road grade",
+      "derived.lateral_accel": "Lateral acceleration",
+      "derived.lugging": "Low-RPM lugging",
+      "derived.cold_engine_abuse": "Cold engine load",
+      "derived.volumetric_efficiency": "Volumetric efficiency",
+      "derived.ride_fuel_used": "Fuel consumption"
+    }
+  },
+  "notifications": {
+    "ride_summary": {
+      "title": "Ride summary"
+    },
+    "data_quality": {
+      "title_bad": "Data quality issue",
+      "title_missing": "Missing data",
+      "status_fail": "Recording quality is low",
+      "status_warn": "Recording has minor issues",
+      "loss_suffix": ": {loss}% data loss",
+      "missing_line": "Missing data in this ride: {shown}{more}.",
+      "more": " and more"
+    },
+    "outlook": {
+      "title": "Next ride",
+      "header_one": "Notes for your next ride based on the last ride.",
+      "header": "Notes for your next ride based on the last {count} rides.",
+      "warmup": "The engine usually warms up in about {duration}.",
+      "warmup_none": "Warm-up time could not be calculated in recent rides.",
+      "last_bad": "The last ride recording had issues; check the connection.",
+      "last_ok": "The last ride recording had no issues."
+    }
+  },
+  "alerts": {
+    "absent": "No valid reading of {signal} for {sustain} s.",
+    "measured": "Measured {value} {unit}",
+    "threshold_suffix": " (threshold {threshold} {unit})"
+  },
+  "templates": {
+    "unsupported": "I cannot answer that from the bike's data.",
+    "error": "The bike's data is not available right now.",
+    "no_sessions": "No recorded ride was found.",
+    "bool_true": "true",
+    "bool_false": "false",
+    "labels": {
+      "total": "Recorded rides",
+      "ride": "Ride",
+      "loss": "data loss %",
+      "faults": "Fault catalog entries",
+      "stop": "Stop somewhere safe and have the bike inspected.",
+      "items": "items",
+      "empty": "The result is empty.",
+      "more": "(truncated)",
+      "stats": "Samples",
+      "min": "Lowest",
+      "max": "Highest",
+      "mean": "Average"
+    }
+  },
+  "assistant": {
+    "providers": {
+      "local": {
+        "label": "Local model",
+        "data_note": "Runs on this server (llama-server); nothing leaves your own servers."
+      },
+      "anthropic": {
+        "label": "Anthropic Claude",
+        "data_note": "The question and the ride data it needs (tool results, no position unless allowed) are sent to Anthropic (USA) with your own API key."
+      },
+      "openrouter": {
+        "label": "OpenRouter",
+        "data_note": "The question and the ride data it needs (tool results, no position unless allowed) are sent to OpenRouter, which forwards it to the model's own host (USA / varies) with your own API key."
+      },
+      "google-gemini": {
+        "label": "Google Gemini",
+        "data_note": "The question and the ride data it needs (tool results, no position unless allowed) are sent to Google (global) with your own API key."
+      },
+      "openai": {
+        "label": "OpenAI",
+        "data_note": "The question and the ride data it needs (tool results, no position unless allowed) are sent to OpenAI (USA) with your own API key."
+      },
+      "deepseek": {
+        "label": "DeepSeek",
+        "data_note": "The question and the ride data it needs (tool results, no position unless allowed) are sent to DeepSeek (China) with your own API key."
+      },
+      "moonshot": {
+        "label": "Moonshot Kimi",
+        "data_note": "The question and the ride data it needs (tool results, no position unless allowed) are sent to Moonshot AI (China / international endpoint) with your own API key."
+      },
+      "zhipu": {
+        "label": "Zhipu Z.AI GLM",
+        "data_note": "The question and the ride data it needs (tool results, no position unless allowed) are sent to Zhipu / Z.AI (China / international endpoint) with your own API key."
+      },
+      "mistral": {
+        "label": "Mistral",
+        "data_note": "The question and the ride data it needs (tool results, no position unless allowed) are sent to Mistral AI (France / EU) with your own API key."
+      },
+      "groq": {
+        "label": "Groq",
+        "data_note": "The question and the ride data it needs (tool results, no position unless allowed) are sent to Groq (USA) with your own API key."
+      },
+      "ollama": {
+        "label": "Ollama (local network)",
+        "data_note": "Runs on this server or your own network; nothing leaves your own servers."
+      },
+      "custom": {
+        "label": "Custom OpenAI-compatible URL",
+        "data_note": "Sent to the URL you enter. A public host counts as a cloud provider; a loopback or private-network host does not."
+      }
+    },
+    "test_ok": "ok",
+    "test_failed": "failed: {kind}"
+  }
+}

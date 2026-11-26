@@ -121,10 +121,15 @@ def test_alert_is_stored_and_pushed_then_clears(tmp_path: Path) -> None:
     service, clock = make_service(tmp_path, hub)
     sse = service.subscribe(None)
     assert sse is not None
+    sse_tr = service.subscribe(None, locale="tr")
+    assert sse_tr is not None
     run_hot(service, clock, 15)
-    assert sse.queue.qsize() == 1
+    assert sse.queue.qsize() == 1 and sse_tr.queue.qsize() == 1
     alert = sse.queue.get_nowait()
-    assert alert is not None
+    alert_tr = sse_tr.queue.get_nowait()
+    assert alert is not None and alert_tr is not None
+    assert "Measured 120.0 degC" in alert["detail"]
+    assert "Ölçülen 120,0 degC" in alert_tr["detail"] and "eşik 110,0 degC" in alert_tr["detail"]
     assert alert["event"] == "alert" and alert["rule_id"] == "ALR-001"
     assert alert["class"] == "P1" and alert["severity"] == "critical" and alert["speak"] is True
     assert alert["value"] == 120.0 and alert["unit"] == "degC" and alert["device_id"] == "dev-a"
@@ -139,6 +144,23 @@ def test_alert_is_stored_and_pushed_then_clears(tmp_path: Path) -> None:
     assert row["kind"] == "anomaly" and row["severity"] == "critical"
     assert row["rule_id"] == "ALR-001" and row["session_id"] is None and row["id"] == alert["id"]
     assert "120.0 degC" in row["body"] and "110.0 degC" in row["body"]
+    listed_tr = notifications.list_notifications(
+        service.notifications_db, "operator", None, {}, 0, 50, locale="tr"
+    )["notifications"]
+    body_tr = listed_tr[0]["body"]
+    assert "Ölçülen 120,0 degC" in body_tr and "eşik 110,0 degC" in body_tr
+    assert (
+        notifications.render_alert_body(
+            "anomaly_absent", {"signal": "coolant temp", "sustain_s": 10.0}, "en"
+        )
+        == "No valid reading of coolant temp for 10 s."
+    )
+    assert (
+        notifications.render_alert_body(
+            "anomaly_absent", {"signal": "coolant temp", "sustain_s": 10.0}, "tr"
+        )
+        == "10 sn boyunca geçerli coolant temp okuması alınamadı."
+    )
     run_hot(service, clock, 12, coolant=90.0)
     clear = sse.queue.get_nowait()
     assert clear is not None

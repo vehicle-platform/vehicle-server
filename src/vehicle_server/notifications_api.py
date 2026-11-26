@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from vehicle_server import notifications
+from vehicle_server import i18n, notifications
 from vehicle_server.accounts import AccountStore
 from vehicle_server.auth import can_read_all, is_user
 from vehicle_server.config import Settings
@@ -71,6 +71,7 @@ def build_router(require_token: Callable[..., str], settings: Settings) -> APIRo
         scope: ScopeDep,
         since_id: Annotated[int, Query(ge=0, le=2**62)] = 0,
         limit: Annotated[int, Query(ge=1, le=notifications.MAX_LIMIT)] = 50,
+        locale: Annotated[i18n.Locale, Query()] = i18n.DEFAULT_LOCALE,
     ) -> dict[str, Any]:
         caller, devices = scope
         accounts: AccountStore = request.app.state.accounts
@@ -81,6 +82,7 @@ def build_router(require_token: Callable[..., str], settings: Settings) -> APIRo
             accounts.device_vehicle_map(),
             since_id,
             limit,
+            locale=locale,
         )
 
     @router.post(

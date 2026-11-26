@@ -525,16 +525,19 @@ def test_overheat_and_idle_questions_route_to_a_tool(
 
 def test_templates_generic_and_truncation() -> None:
     big = {f"k{i}": i for i in range(20)}
-    text = templates.render("compare_sessions", big)
+    text = templates.render("compare_sessions", big, "tr")
     assert len(text.splitlines()) == templates.MAX_LINES
-    assert templates.render("x", "a\nb") == "a\nb"
-    assert templates.render("x", [1, 2]) == "2 kayıt"
-    assert templates.render("x", {}) == "Sonuç boş."
+    assert templates.render("x", "a\nb", "tr") == "a\nb"
+    assert templates.render("x", [1, 2], "tr") == "2 kayıt"
+    assert templates.render("x", [1, 2], "en") == "2 items"
+    assert templates.render("x", {}, "tr") == "Sonuç boş."
+    assert templates.render("x", {}) == "The result is empty."
     assert templates.render(
-        "x", {"note": "n", "t": {"untrusted_text": "hi"}, "n": [1], "o": {"a": 1}}
+        "x", {"note": "n", "t": {"untrusted_text": "hi"}, "n": [1], "o": {"a": 1}}, "tr"
     ) == ("t: hi\nn: 1 kayıt\no: ...")
     assert templates.render("list_fault_catalog", {"available": False, "reason": "nope"}) == "nope"
     assert templates.fmt_number(3.0) == "3" and templates.fmt_number(3.5, "en") == "3.5"
+    assert templates.fmt_number(3.5, "tr") == "3,5"
     assert templates._scalar(True, "tr") == "evet" and templates._scalar(False, "en") == "false"
 
 

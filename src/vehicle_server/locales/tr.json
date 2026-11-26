@@ -1,0 +1,164 @@
+{
+  "locale": "tr",
+  "rider": {
+    "decimal": ",",
+    "duration_units": [
+      "sa",
+      "dk",
+      "sn"
+    ],
+    "signals": {
+      "ride_distance": "Mesafe",
+      "ride_time": "Sürüş süresi",
+      "ride_idle_time": "Rölanti süresi",
+      "ride_stop_count": "Durma sayısı",
+      "ride_warmup_time": "Isınma süresi",
+      "ride_start_coolant_temp": "Başlangıç soğutma suyu sıcaklığı",
+      "ride_end_coolant_temp": "Bitiş soğutma suyu sıcaklığı",
+      "ride_coolant_rate_max": "En hızlı ısınma (°C/dk)",
+      "ride_thermal_cycle_count": "Isınma/soğuma döngüsü",
+      "ride_cranking_dip": "Marş sırasındaki en düşük akü gerilimi",
+      "ride_rest_voltage": "Dinlenme akü gerilimi",
+      "ride_shift_count": "Vites değiştirme",
+      "ride_launch_count": "Kalkış sayısı",
+      "ride_over_rev_time": "Aşırı devirde geçen süre",
+      "ride_aggressiveness_score": "Sürüş sertliği puanı"
+    },
+    "sentence": {
+      "distance_and_duration": "{d} sürdün, yaklaşık {t}.",
+      "distance_only": "{d} sürdün.",
+      "duration_only": "Yaklaşık {t} sürdün.",
+      "stops": "{n} kez durdun",
+      "idle": "rölantide {i} geçti",
+      "tail_join": ", "
+    },
+    "inputs": {
+      "did.ENGINE_LOAD": "Motor yükü",
+      "did.ENGINE_FUEL_RATE": "Yakıt debisi",
+      "did.LONG_TERM_FUEL_TRIM_B1": "Uzun vadeli yakıt düzeltmesi",
+      "did.ENGINE_OIL_TEMP": "Yağ sıcaklığı",
+      "sensor.gps_ground_speed": "GPS hızı",
+      "sensor.gps_speed_accuracy": "GPS hız doğruluğu",
+      "sensor.gps_fix_type": "GPS konum durumu",
+      "sensor.imu_accel_x": "İvmeölçer",
+      "sensor.lean_angle": "Yatış açısı",
+      "sensor.can_tx_error_count": "CAN hata sayacı",
+      "sensor.can_rx_error_count": "CAN hata sayacı",
+      "sensor.can_bus_off_count": "CAN hat kesintisi sayacı",
+      "sensor.unanswered_did_count": "Cevapsız tanı isteği sayacı",
+      "sensor.tester_rtt_max": "Tanı cevap süresi",
+      "sensor.tester_rtt_did": "Tanı cevap süresi",
+      "sensor.tester_nrc78_count": "Tanı bekleme sayacı",
+      "sensor.tester_step_gap_max": "Tanı döngü boşluğu",
+      "derived.road_grade": "Yol eğimi",
+      "derived.lateral_accel": "Yanal ivme",
+      "derived.lugging": "Düşük devirde zorlanma",
+      "derived.cold_engine_abuse": "Soğuk motor zorlanması",
+      "derived.volumetric_efficiency": "Hacimsel verimlilik",
+      "derived.ride_fuel_used": "Yakıt tüketimi"
+    }
+  },
+  "notifications": {
+    "ride_summary": {
+      "title": "Sürüş özeti"
+    },
+    "data_quality": {
+      "title_bad": "Veri kalitesi sorunu",
+      "title_missing": "Eksik veri",
+      "status_fail": "Kayıt kalitesi düşük",
+      "status_warn": "Kayıtta küçük sorunlar var",
+      "loss_suffix": ": veri kaybı %{loss}",
+      "missing_line": "Bu sürüşte şu veriler eksik: {shown}{more}.",
+      "more": " ve diğerleri"
+    },
+    "outlook": {
+      "title": "Bir sonraki sürüş",
+      "header_one": "Son 1 sürüşe göre bir sonraki sürüş için notlar.",
+      "header": "Son {count} sürüşe göre bir sonraki sürüş için notlar.",
+      "warmup": "Motor genelde yaklaşık {duration} içinde ısınıyor.",
+      "warmup_none": "Isınma süresi son sürüşlerde hesaplanamadı.",
+      "last_bad": "Son sürüşün kaydında sorun vardı; bağlantıyı kontrol et.",
+      "last_ok": "Son sürüşün kaydı sorunsuzdu."
+    }
+  },
+  "alerts": {
+    "absent": "{sustain} sn boyunca geçerli {signal} okuması alınamadı.",
+    "measured": "Ölçülen {value} {unit}",
+    "threshold_suffix": " (eşik {threshold} {unit})"
+  },
+  "templates": {
+    "unsupported": "Bunu motorun verilerinden cevaplayamıyorum.",
+    "error": "Motorun verilerine şu an ulaşılamadı.",
+    "no_sessions": "Kayıtlı sürüş bulunamadı.",
+    "bool_true": "evet",
+    "bool_false": "hayır",
+    "labels": {
+      "total": "Kayıtlı sürüş sayısı",
+      "ride": "Sürüş",
+      "loss": "veri kaybı %",
+      "faults": "Katalogdaki arıza kaydı sayısı",
+      "stop": "Güvenli bir yerde durup motoru kontrol ettirin.",
+      "items": "kayıt",
+      "empty": "Sonuç boş.",
+      "more": "(devamı kısaltıldı)",
+      "stats": "Veri noktası",
+      "min": "En düşük",
+      "max": "En yüksek",
+      "mean": "Ortalama"
+    }
+  },
+  "assistant": {
+    "providers": {
+      "local": {
+        "label": "Yerel model",
+        "data_note": "Bu sunucuda (llama-server) çalışır; kendi sunucularının dışına hiçbir veri çıkmaz."
+      },
+      "anthropic": {
+        "label": "Anthropic Claude",
+        "data_note": "Soru ve gereken sürüş verileri (araç sonuçları, izin verilmedikçe konum hariç) kendi API anahtarınla Anthropic'e (ABD) gönderilir."
+      },
+      "openrouter": {
+        "label": "OpenRouter",
+        "data_note": "Soru ve gereken sürüş verileri (araç sonuçları, izin verilmedikçe konum hariç) kendi API anahtarınla OpenRouter'a gönderilir; OpenRouter bunu modelin sunucusuna (ABD / değişken) iletir."
+      },
+      "google-gemini": {
+        "label": "Google Gemini",
+        "data_note": "Soru ve gereken sürüş verileri (araç sonuçları, izin verilmedikçe konum hariç) kendi API anahtarınla Google'a (küresel) gönderilir."
+      },
+      "openai": {
+        "label": "OpenAI",
+        "data_note": "Soru ve gereken sürüş verileri (araç sonuçları, izin verilmedikçe konum hariç) kendi API anahtarınla OpenAI'ye (ABD) gönderilir."
+      },
+      "deepseek": {
+        "label": "DeepSeek",
+        "data_note": "Soru ve gereken sürüş verileri (araç sonuçları, izin verilmedikçe konum hariç) kendi API anahtarınla DeepSeek'e (Çin) gönderilir."
+      },
+      "moonshot": {
+        "label": "Moonshot Kimi",
+        "data_note": "Soru ve gereken sürüş verileri (araç sonuçları, izin verilmedikçe konum hariç) kendi API anahtarınla Moonshot AI'ye (Çin / uluslararası uç nokta) gönderilir."
+      },
+      "zhipu": {
+        "label": "Zhipu Z.AI GLM",
+        "data_note": "Soru ve gereken sürüş verileri (araç sonuçları, izin verilmedikçe konum hariç) kendi API anahtarınla Zhipu / Z.AI'ye (Çin / uluslararası uç nokta) gönderilir."
+      },
+      "mistral": {
+        "label": "Mistral",
+        "data_note": "Soru ve gereken sürüş verileri (araç sonuçları, izin verilmedikçe konum hariç) kendi API anahtarınla Mistral AI'ye (Fransa / AB) gönderilir."
+      },
+      "groq": {
+        "label": "Groq",
+        "data_note": "Soru ve gereken sürüş verileri (araç sonuçları, izin verilmedikçe konum hariç) kendi API anahtarınla Groq'a (ABD) gönderilir."
+      },
+      "ollama": {
+        "label": "Ollama (yerel ağ)",
+        "data_note": "Bu sunucuda veya yerel ağında çalışır; kendi sunucularının dışına hiçbir veri çıkmaz."
+      },
+      "custom": {
+        "label": "Özel OpenAI uyumlu URL",
+        "data_note": "Girdiğin URL'ye gönderilir. Genel ağdaki bir adres bulut sağlayıcısı sayılır; yerel veya özel ağ adresi sayılmaz."
+      }
+    },
+    "test_ok": "tamam",
+    "test_failed": "başarısız: {kind}"
+  }
+}

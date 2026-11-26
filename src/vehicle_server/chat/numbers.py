@@ -8,18 +8,18 @@ convert one.
 Number words (locale-aware, exact, no rounding): with a locale the extractor also reads
 Turkish ("tr": sifir..dokuz, on..doksan, yuz, bin, composed like "yuz yirmi uc", "iki bin")
 or English ("en": zero..twenty, thirty..ninety, hundred, thousand) words. Words are folded
-(lowercase, diacritics removed) so "uc" equals "üç". Rules:
+(lowercase, diacritics removed) before lookup. Rules:
 
 - Only the words of the request locale count ("on the road" is not 10 in "en"; "on" is 10 only
   in "tr").
-- Adjacent words that compose validly form ONE number ("yüz yirmi üç" = 123, "iki bin" = 2000,
-  "twenty-one" = 21, "one hundred and five" = 105); words that do not compose ("üç beş")
+- Adjacent words that compose validly form ONE number ("yuz yirmi uc" = 123, "iki bin" = 2000,
+  "twenty-one" = 21, "one hundred and five" = 105); words that do not compose ("uc bes")
   are separate numbers, each checked on its own.
 - A lone "bir"/"one" is the indefinite article ("bir sorun", "one of the stops"), not a number.
-  It counts only inside a compound: after hundreds/tens/thousands ("yüz bir", "on bir",
-  "twenty-one"), before "hundred"/"thousand" in English ("one hundred"), and in "bir buçuk"
-  = 1.5. Turkish "bir yüz"/"bir bin" is not idiomatic: "bir" is dropped, "yüz"/"bin" stand.
-- "buçuk" after a number adds 0.5 ("iki buçuk" = 2.5); "yarım" alone is 0.5.
+  It counts only inside a compound: after hundreds/tens/thousands ("yuz bir", "on bir",
+  "twenty-one"), before "hundred"/"thousand" in English ("one hundred"), and in "bir bucuk"
+  = 1.5. Turkish "bir yuz"/"bir bin" is not idiomatic: "bir" is dropped, "yuz"/"bin" stand.
+- "bucuk" after a number adds 0.5 ("iki bucuk" = 2.5); "yarim" alone is 0.5.
 - "a hundred" / "a thousand" are 100 / 1000 ("a" itself is never a number).
 - Digits glued to words ("3 bin") are not combined: "3" and "bin" are checked separately,
   which is strict (the answer falls back to the template).
@@ -37,10 +37,10 @@ _EPS = 1e-9
 Reading = tuple[float, int]  # (signed value, number of decimals as written)
 
 _WORD_RE = re.compile(r"[^\W\d_]+")
-_FOLD = str.maketrans("ıöüşçğâîû", "iousc" + "gaiu")
+_FOLD = str.maketrans("\u0131\u00f6\u00fc\u015f\u00e7\u011f\u00e2\u00ee\u00fb", "iousc" + "gaiu")
 _SEPARATOR = {"tr": re.compile(r"[\s\-–]+"), "en": re.compile(r"[\s\-–]+(?:and[\s\-–]+)?")}
 
-# kind: u = unit 1..9, t = tens/teens, h = hundred, m = thousand, half = buçuk, y = yarım
+# kind: u = unit 1..9, t = tens/teens, h = hundred, m = thousand, half = bucuk, y = yarim
 _TR_WORDS: dict[str, tuple[str, float]] = {
     "sifir": ("z", 0),
     "bir": ("u", 1),
@@ -102,7 +102,7 @@ _WORDS = {"tr": _TR_WORDS, "en": _EN_WORDS}
 
 
 def _fold(word: str) -> str:
-    return word.replace("İ", "i").replace("I", "ı").lower().translate(_FOLD)
+    return word.replace("\u0130", "i").replace("I", "\u0131").lower().translate(_FOLD)
 
 
 class _Phrase:
@@ -125,7 +125,7 @@ class _Phrase:
             if self.half or self.has_u:
                 return False
             if value == 1 and self.empty():
-                # A lone "bir"/"one" is an article; "one hundred/thousand" and "bir buçuk" count.
+                # A lone "bir"/"one" is an article; "one hundred/thousand" and "bir bucuk" count.
                 return (locale == "en" and next_kind in ("h", "m")) or next_kind == "half"
             return True
         if kind == "t":
@@ -194,7 +194,7 @@ def _word_numbers(text: str, locale: str) -> list[Reading]:
             prev_end >= 0 and _SEPARATOR[locale].fullmatch(text[prev_end:start])
         ):
             flush()
-        if kind == "y":  # "yarım": a lone 0.5
+        if kind == "y":  # "yarim": a lone 0.5
             flush()
             readings.append((0.5, 1))
             prev_end = end
@@ -210,7 +210,7 @@ def _word_numbers(text: str, locale: str) -> list[Reading]:
             flush()
             if not phrase.accepts(kind, value, locale, next_kind):
                 prev_end = -1
-                continue  # an article "bir"/"one" or a stray "buçuk": not a number
+                continue  # an article "bir"/"one" or a stray "bucuk": not a number
         phrase.add(kind, value)
         prev_end = end
     flush()

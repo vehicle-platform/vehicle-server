@@ -1,12 +1,16 @@
-"""Rider notifications (D-123, PROVISIONAL): computed on the server, pulled by the app.
+"""Rider notifications (D-123, D-125, PROVISIONAL): computed on the server, pulled by the app.
 
 After each ride ingest a fixed rule set writes rows into `notifications.sqlite`:
 `ride_summary` (the stored class-B values), `data_quality` (the report status and the inputs a
 ride summary lacked) and `outlook` (a pre-ride note from the device's last five rides). A
 `fault` kind exists in the API but nothing writes it yet: the server holds only the static
 fault catalog (`faults.py`, no per-session matching) and the stored reports carry no DTC or
-fault data, so there is nothing to match against. All text comes from the fixed Turkish
-templates below and every number from stored computed data (invariant 7); no LLM is involved.
+fault data, so there is nothing to match against.
+
+Notifications are stored language-neutral (`template_key` + `template_params` with computed
+numeric values only, invariant 7) and rendered at read time in the caller's locale from
+`locales/<locale>.json`; no LLM is involved. Legacy rows without a `template_key` keep and
+return their stored `title` and `body` text verbatim.
 
 Rows are keyed by `device_id` (the uploader); the vehicle and the readers are resolved at read
 time from the accounts, so binding a device later or claiming a vehicle needs no rewrite.
@@ -17,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -25,7 +30,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from vehicle_server import index, ride_summary, rider_text
+from vehicle_server import i18n, index, ride_summary, rider_text
 from vehicle_server.config import Settings
 
 log = logging.getLogger(__name__)
@@ -48,7 +53,9 @@ CREATE TABLE IF NOT EXISTS notifications (
     body TEXT NOT NULL,
     created_utc TEXT NOT NULL,
     dedupe_key TEXT NOT NULL UNIQUE,
-    rule_id TEXT
+    rule_id TEXT,
+    template_key TEXT,
+    template_params TEXT
 );
 CREATE INDEX IF NOT EXISTS notifications_device ON notifications(device_id);
 CREATE TABLE IF NOT EXISTS notification_reads (
@@ -70,6 +77,8 @@ class Draft:
     session_id: str | None = None
     fault_id: str | None = None
     rule_id: str | None = None  # anomaly only: the defs alert rule (D-129) that fired
+    template_key: str | None = None
+    template_params: dict[str, Any] | None = None
 
 
 def _now() -> str:
@@ -79,11 +88,12 @@ def _now() -> str:
 def _migrate(conn: sqlite3.Connection) -> None:
     """Adds columns that older databases lack (the schema above is `CREATE IF NOT EXISTS`)."""
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(notifications)")}
-    if "rule_id" not in columns:
-        try:
-            conn.execute("ALTER TABLE notifications ADD COLUMN rule_id TEXT")
-        except sqlite3.OperationalError:  # a concurrent opener added it first
-            pass
+    for col in ("rule_id", "template_key", "template_params"):
+        if col not in columns:
+            try:
+                conn.execute(f"ALTER TABLE notifications ADD COLUMN {col} TEXT")
+            except sqlite3.OperationalError:  # a concurrent opener added it first
+                pass
 
 
 @contextmanager
@@ -101,102 +111,250 @@ def _connect(path: Path) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+# ---------------------------------------------------------------- rendering (pure)
+
+
+def _format_alert_number(value: float, locale: str) -> str:
+    text = f"{value:.1f}"
+    sep = str(i18n.load(locale)["rider"]["decimal"])
+    return text.replace(".", sep) if sep != "." else text
+
+
+def render_alert_body(
+    template_key: str, params: dict[str, Any], locale: str = i18n.DEFAULT_LOCALE
+) -> str:
+    """Renders code-generated alert detail text in `locale` from stored numeric parameters."""
+    texts = i18n.load(locale)["alerts"]
+    if template_key == "anomaly_absent":
+        sustain = float(params["sustain_s"])
+        sustain_text = f"{sustain:g}"
+        sep = str(i18n.load(locale)["rider"]["decimal"])
+        if sep != ".":
+            sustain_text = sustain_text.replace(".", sep)
+        return str(texts["absent"]).format(signal=params["signal"], sustain=sustain_text)
+    val = _format_alert_number(float(params["value"]), locale)
+    unit = str(params.get("unit", ""))
+    text = str(texts["measured"]).format(value=val, unit=unit)
+    threshold = params.get("threshold")
+    if isinstance(threshold, (int, float)) and not isinstance(threshold, bool):
+        thr = _format_alert_number(float(threshold), locale)
+        text += str(texts["threshold_suffix"]).format(threshold=thr, unit=unit)
+    return text + "."
+
+
+def _render_data_quality(params: dict[str, Any], locale: str) -> tuple[str, str]:
+    texts = i18n.load(locale)["notifications"]["data_quality"]
+    status = params.get("status")
+    bad = status in ("warn", "fail")
+    parts: list[str] = []
+    if bad:
+        text = str(texts["status_fail"] if status == "fail" else texts["status_warn"])
+        loss = params.get("loss_percent")
+        if isinstance(loss, (int, float)) and not isinstance(loss, bool):
+            formatted = rider_text.format_value("loss", float(loss), None, locale)
+            text += str(texts["loss_suffix"]).format(loss=formatted)
+        parts.append(text + ".")
+    missing = params.get("missing") or []
+    if missing:
+        labels: dict[str, None] = {}
+        for name in missing:
+            labels.setdefault(rider_text.input_label(str(name), locale), None)
+        label_list = list(labels)
+        shown = ", ".join(label_list[:MAX_LABELS])
+        more = str(texts["more"]) if len(label_list) > MAX_LABELS else ""
+        parts.append(str(texts["missing_line"]).format(shown=shown, more=more))
+    title = str(texts["title_bad"] if bad else texts["title_missing"])
+    return title, " ".join(parts)
+
+
+def _render_outlook(params: dict[str, Any], locale: str) -> tuple[str, str]:
+    texts = i18n.load(locale)["notifications"]["outlook"]
+    count = int(params["count"])
+    header = str(texts["header_one"]) if count == 1 else str(texts["header"]).format(count=count)
+    parts = [header]
+    warmup = params.get("warmup_mean_s")
+    if isinstance(warmup, (int, float)) and not isinstance(warmup, bool):
+        dur = rider_text.format_duration(float(warmup), locale)
+        parts.append(str(texts["warmup"]).format(duration=dur))
+    else:
+        parts.append(str(texts["warmup_none"]))
+    parts.append(str(texts["last_bad"] if params.get("last_bad") else texts["last_ok"]))
+    return str(texts["title"]), " ".join(parts)
+
+
+def render_notification(
+    template_key: str | None,
+    params: dict[str, Any] | None,
+    fallback_title: str,
+    fallback_body: str,
+    locale: str = i18n.DEFAULT_LOCALE,
+) -> tuple[str, str]:
+    """Renders (title, body) in `locale`; legacy rows without a key keep their stored text."""
+    if not template_key or params is None:
+        return fallback_title, fallback_body
+    if template_key == "ride_summary":
+        title = str(i18n.load(locale)["notifications"]["ride_summary"]["title"])
+        sentence = rider_text.ride_sentence(params, locale)
+        return title, sentence if sentence is not None else fallback_body
+    if template_key == "data_quality":
+        return _render_data_quality(params, locale)
+    if template_key == "outlook":
+        return _render_outlook(params, locale)
+    if template_key in ("anomaly_absent", "anomaly_measured"):
+        # Title is the defs alert rule text (stays as stored); only the code-built detail localizes.
+        return fallback_title, render_alert_body(template_key, params, locale)
+    return fallback_title, fallback_body
+
+
 # ---------------------------------------------------------------- rules (pure)
 
 
-def ride_summary_draft(session_id: str, values: dict[str, float]) -> Draft | None:
-    sentence = rider_text.ride_sentence(values, "tr")
-    if sentence is None:
+def _usable_scalars(values: dict[str, float]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for name in rider_text.SENTENCE_NAMES:
+        val = values.get(name)
+        if not isinstance(val, bool) and isinstance(val, (int, float)) and math.isfinite(val):
+            out[name] = float(val)
+    return out
+
+
+def ride_summary_draft(
+    session_id: str, values: dict[str, float], locale: str = i18n.DEFAULT_LOCALE
+) -> Draft | None:
+    params = _usable_scalars(values)
+    if not params:
         return None
-    return Draft("ride_summary", "info", "Sürüş özeti", sentence, session_id=session_id)
+    title, body = render_notification("ride_summary", params, "", "", locale)
+    return Draft(
+        "ride_summary",
+        "info",
+        title,
+        body,
+        session_id=session_id,
+        template_key="ride_summary",
+        template_params=params,
+    )
 
 
-def _root_labels(missing: list[str]) -> list[str]:
-    """Human labels of the missing inputs, raw sensors first (derived ones follow from them)."""
+def _root_inputs(missing: list[str]) -> list[str]:
+    """Canonical missing input keys, raw sensors first (derived ones follow from them)."""
     raw = [m for m in missing if not m.startswith("derived.")]
     chosen = raw or missing
-    labels: dict[str, None] = {}
-    for name in chosen:
-        labels.setdefault(rider_text.input_label(name), None)
-    return list(labels)
+    return list(dict.fromkeys(chosen))
 
 
 def data_quality_draft(
-    session_id: str, report: dict[str, Any], block: dict[str, Any] | None
+    session_id: str,
+    report: dict[str, Any],
+    block: dict[str, Any] | None,
+    locale: str = i18n.DEFAULT_LOCALE,
 ) -> Draft | None:
     status = report.get("status")
     missing = ride_summary.missing_inputs(block) if block else []
     bad = status in ("warn", "fail")
     if not bad and not missing:
         return None
-    parts: list[str] = []
-    if bad:
-        loss = (report.get("loss") or {}).get("loss_percent")
-        text = "Kayıt kalitesi düşük" if status == "fail" else "Kayıtta küçük sorunlar var"
-        if isinstance(loss, (int, float)) and not isinstance(loss, bool):
-            text += f": veri kaybı %{rider_text.format_value('loss', float(loss), None, 'tr')}"
-        parts.append(text + ".")
-    if missing:
-        labels = _root_labels(missing)
-        shown = ", ".join(labels[:MAX_LABELS])
-        more = " ve diğerleri" if len(labels) > MAX_LABELS else ""
-        parts.append(f"Bu sürüşte şu veriler eksik: {shown}{more}.")
-    title = "Veri kalitesi sorunu" if bad else "Eksik veri"
+    loss_raw = (report.get("loss") or {}).get("loss_percent") if bad else None
+    loss = (
+        float(loss_raw)
+        if isinstance(loss_raw, (int, float)) and not isinstance(loss_raw, bool)
+        else None
+    )
+    params: dict[str, Any] = {
+        "status": status,
+        "loss_percent": loss,
+        "missing": _root_inputs(missing) if missing else [],
+    }
+    title, body = render_notification("data_quality", params, "", "", locale)
     return Draft(
         "data_quality",
         "warning" if status == "fail" else "info",
         title,
-        " ".join(parts),
+        body,
         session_id=session_id,
+        template_key="data_quality",
+        template_params=params,
     )
 
 
-def outlook_draft(rides: list[tuple[dict[str, float], str | None]]) -> Draft | None:
+def outlook_draft(
+    rides: list[tuple[dict[str, float], str | None]], locale: str = i18n.DEFAULT_LOCALE
+) -> Draft | None:
     """Next-ride note from the last rides: (computed scalars, report status), newest first."""
     if not rides:
         return None
     warmups = [v["ride_warmup_time"] for v, _ in rides if "ride_warmup_time" in v]
-    count = len(rides)
-    parts = [f"Son {count} sürüşe göre bir sonraki sürüş için notlar."]
-    if warmups:
-        mean = sum(warmups) / len(warmups)
-        parts.append(f"Motor genelde yaklaşık {rider_text.format_duration(mean)} içinde ısınıyor.")
-    else:
-        parts.append("Isınma süresi son sürüşlerde hesaplanamadı.")
-    last_status = rides[0][1]
-    if last_status in ("warn", "fail"):
-        parts.append("Son sürüşün kaydında sorun vardı; bağlantıyı kontrol et.")
-    else:
-        parts.append("Son sürüşün kaydı sorunsuzdu.")
-    return Draft("outlook", "info", "Bir sonraki sürüş", " ".join(parts))
+    params: dict[str, Any] = {
+        "count": len(rides),
+        "warmup_mean_s": (sum(warmups) / len(warmups)) if warmups else None,
+        "last_bad": rides[0][1] in ("warn", "fail"),
+    }
+    title, body = render_notification("outlook", params, "", "", locale)
+    return Draft(
+        "outlook",
+        "info",
+        title,
+        body,
+        template_key="outlook",
+        template_params=params,
+    )
 
 
 # ---------------------------------------------------------------- storage
 
 
+def _encode_params(params: dict[str, Any] | None) -> str | None:
+    if params is None:
+        return None
+    return json.dumps(params, sort_keys=True, separators=(",", ":"))
+
+
+def _decode_params(raw: str | None) -> dict[str, Any] | None:
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
 def _upsert(conn: sqlite3.Connection, device_id: str | None, draft: Draft) -> None:
     key = "|".join([device_id or "", draft.session_id or "", draft.kind, draft.fault_id or ""])
+    encoded = _encode_params(draft.template_params)
     row = conn.execute(
-        "SELECT id, title, body, severity FROM notifications WHERE dedupe_key = ?", (key,)
+        "SELECT id, title, body, severity, template_key, template_params "
+        "FROM notifications WHERE dedupe_key = ?",
+        (key,),
     ).fetchone()
     if row is not None:
-        if (row["title"], row["body"], row["severity"]) == (
+        if (
+            row["title"],
+            row["body"],
+            row["severity"],
+            row["template_key"],
+            row["template_params"],
+        ) == (
             draft.title,
             draft.body,
             draft.severity,
+            draft.template_key,
+            encoded,
         ):
             return  # unchanged: keep the id and everyone's read state
         if draft.kind == "outlook":
             conn.execute("DELETE FROM notifications WHERE id = ?", (row["id"],))  # new id: unread
         else:
             conn.execute(
-                "UPDATE notifications SET title = ?, body = ?, severity = ? WHERE id = ?",
-                (draft.title, draft.body, draft.severity, row["id"]),
+                "UPDATE notifications SET title = ?, body = ?, severity = ?, "
+                "template_key = ?, template_params = ? WHERE id = ?",
+                (draft.title, draft.body, draft.severity, draft.template_key, encoded, row["id"]),
             )
             return
     conn.execute(
         "INSERT INTO notifications (device_id, session_id, kind, fault_id, severity, title, "
-        "body, created_utc, dedupe_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "body, created_utc, dedupe_key, template_key, template_params) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             device_id,
             draft.session_id,
@@ -207,6 +365,8 @@ def _upsert(conn: sqlite3.Connection, device_id: str | None, draft: Draft) -> No
             draft.body,
             _now(),
             key,
+            draft.template_key,
+            encoded,
         ),
     )
 
@@ -286,11 +446,12 @@ def add_anomaly(
     key = "|".join(
         [device_id or "", draft.session_id or "", "anomaly", draft.rule_id or "", dedupe_suffix]
     )
+    encoded = _encode_params(draft.template_params)
     with _connect(db_path) as conn:
         cur = conn.execute(
             "INSERT OR IGNORE INTO notifications (device_id, session_id, kind, fault_id, severity, "
-            "title, body, created_utc, dedupe_key, rule_id) VALUES (?, ?, 'anomaly', ?, ?, ?, ?, "
-            "?, ?, ?)",
+            "title, body, created_utc, dedupe_key, rule_id, template_key, template_params) "
+            "VALUES (?, ?, 'anomaly', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 device_id,
                 draft.session_id,
@@ -301,6 +462,8 @@ def add_anomaly(
                 created_utc or _now(),
                 key,
                 draft.rule_id,
+                draft.template_key,
+                encoded,
             ),
         )
         return cur.lastrowid if cur.rowcount else None
@@ -341,6 +504,7 @@ def list_notifications(
     vehicle_of: dict[str, str],
     since_id: int,
     limit: int,
+    locale: str = i18n.DEFAULT_LOCALE,
 ) -> dict[str, Any]:
     """Notifications of the scope with id > since_id, ascending; `devices` None = all."""
     if not db_path.is_file():
@@ -354,22 +518,30 @@ def list_notifications(
             "ORDER BY n.id ASC LIMIT ?",
             (principal, since_id, *params, limit),
         ).fetchall()
-    items = [
-        {
-            "id": r["id"],
-            "vehicle_id": vehicle_of.get(r["device_id"]) if r["device_id"] else None,
-            "kind": r["kind"],
-            "severity": r["severity"],
-            "title": r["title"],
-            "body": r["body"],
-            "session_id": r["session_id"],
-            "fault_id": r["fault_id"],
-            "rule_id": r["rule_id"],
-            "created_utc": r["created_utc"],
-            "read": bool(r["is_read"]),
-        }
-        for r in rows
-    ]
+    items = []
+    for r in rows:
+        title, body = render_notification(
+            r["template_key"],
+            _decode_params(r["template_params"]),
+            r["title"],
+            r["body"],
+            locale,
+        )
+        items.append(
+            {
+                "id": r["id"],
+                "vehicle_id": vehicle_of.get(r["device_id"]) if r["device_id"] else None,
+                "kind": r["kind"],
+                "severity": r["severity"],
+                "title": title,
+                "body": body,
+                "session_id": r["session_id"],
+                "fault_id": r["fault_id"],
+                "rule_id": r["rule_id"],
+                "created_utc": r["created_utc"],
+                "read": bool(r["is_read"]),
+            }
+        )
     return {"notifications": items, "latest_id": items[-1]["id"] if items else since_id}
 
 

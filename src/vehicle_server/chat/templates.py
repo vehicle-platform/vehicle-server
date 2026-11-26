@@ -4,66 +4,40 @@ from __future__ import annotations
 
 from typing import Any
 
-from vehicle_server import rider_text
+from vehicle_server import i18n, rider_text
 
 MAX_LINES = 8
 RIDE_EXTRA_LINES = 3  # labelled values after the ride sentence
 
-UNSUPPORTED = {
-    "tr": "Bunu motorun verilerinden cevaplayamıyorum.",
-    "en": "I cannot answer that from the bike's data.",
-}
-ERROR = {
-    "tr": "Motorun verilerine şu an ulaşılamadı.",
-    "en": "The bike's data is not available right now.",
-}
-NO_SESSIONS = {
-    "tr": "Kayıtlı sürüş bulunamadı.",
-    "en": "No recorded ride was found.",
-}
-_LABELS = {
-    "tr": {
-        "total": "Kayıtlı sürüş sayısı",
-        "ride": "Sürüş",
-        "loss": "veri kaybı %",
-        "faults": "Katalogdaki arıza kaydı sayısı",
-        "stop": "Güvenli bir yerde durup motoru kontrol ettirin.",
-        "items": "kayıt",
-        "empty": "Sonuç boş.",
-        "more": "(devamı kısaltıldı)",
-        "stats": "Veri noktası",
-        "min": "En düşük",
-        "max": "En yüksek",
-        "mean": "Ortalama",
-    },
-    "en": {
-        "total": "Recorded rides",
-        "ride": "Ride",
-        "loss": "data loss %",
-        "faults": "Fault catalog entries",
-        "stop": "Stop somewhere safe and have the bike inspected.",
-        "items": "items",
-        "empty": "The result is empty.",
-        "more": "(truncated)",
-        "stats": "Samples",
-        "min": "Lowest",
-        "max": "Highest",
-        "mean": "Average",
-    },
-}
+
+def _tpl(locale: str) -> dict[str, Any]:
+    data: dict[str, Any] = i18n.load(locale)["templates"]
+    return data
 
 
-def fmt_number(value: float | int, locale: str = "tr") -> str:
+def _labels(locale: str) -> dict[str, str]:
+    labels: dict[str, str] = _tpl(locale)["labels"]
+    return labels
+
+
+UNSUPPORTED: dict[str, str] = {loc: str(_tpl(loc)["unsupported"]) for loc in i18n.LOCALES}
+ERROR: dict[str, str] = {loc: str(_tpl(loc)["error"]) for loc in i18n.LOCALES}
+NO_SESSIONS: dict[str, str] = {loc: str(_tpl(loc)["no_sessions"]) for loc in i18n.LOCALES}
+
+
+def fmt_number(value: float | int, locale: str = i18n.DEFAULT_LOCALE) -> str:
     """Up to two decimals, locale decimal separator; the guard accepts this rounding."""
     if isinstance(value, int):
         return str(value)
     text = f"{value:.2f}".rstrip("0").rstrip(".")
-    return text.replace(".", ",") if locale == "tr" else text
+    sep = str(i18n.load(locale)["rider"]["decimal"])
+    return text.replace(".", sep) if sep != "." else text
 
 
 def _scalar(value: Any, locale: str) -> str:
     if isinstance(value, bool):
-        return ("evet" if value else "hayır") if locale == "tr" else str(value).lower()
+        tpl = _tpl(locale)
+        return str(tpl["bool_true"] if value else tpl["bool_false"])
     if isinstance(value, (int, float)):
         return fmt_number(value, locale)
     if isinstance(value, dict) and "untrusted_text" in value:
@@ -72,7 +46,7 @@ def _scalar(value: Any, locale: str) -> str:
 
 
 def _sessions(result: dict[str, Any], locale: str) -> list[str]:
-    labels = _LABELS[locale]
+    labels = _labels(locale)
     lines = []
     if isinstance(result.get("total"), int):
         lines.append(f"{labels['total']}: {result['total']}")
@@ -92,7 +66,7 @@ def _ride_summary(result: dict[str, Any], locale: str) -> list[str]:
     """A natural sentence from the rider-relevant values, then the other labelled scalars.
 
     Every number is the tool's own value, only converted to a unit the rider reads
-    (seconds -> "18 dk 36 sn", km with one decimal); nothing is computed.
+    (seconds -> "18 min 36 s" / "18 dk 36 sn", km with one decimal); nothing is computed.
     """
     scalars: dict[str, tuple[float, str | None]] = {}
     for entry in result.get("signals", []):
@@ -111,18 +85,18 @@ def _ride_summary(result: dict[str, Any], locale: str) -> list[str]:
         lines.append(sentence)
     extras = 0
     for name, (value, unit) in scalars.items():
-        label = rider_text.label(name, locale)
+        lbl = rider_text.label(name, locale)
         # Rider text only: unlabelled (engineering) names stay in the tool card, not here.
-        if name in rider_text.SENTENCE_NAMES or label is None or extras >= RIDE_EXTRA_LINES:
+        if name in rider_text.SENTENCE_NAMES or lbl is None or extras >= RIDE_EXTRA_LINES:
             continue
-        text = rider_text.format_value(name, value, unit, locale, label_has_unit="(" in label)
-        lines.append(f"{label}: {text}")
+        text = rider_text.format_value(name, value, unit, locale, label_has_unit="(" in lbl)
+        lines.append(f"{lbl}: {text}")
         extras += 1
     return lines
 
 
 def _faults(result: dict[str, Any], locale: str) -> list[str]:
-    labels = _LABELS[locale]
+    labels = _labels(locale)
     if result.get("available") is False:
         return [str(result.get("reason", ""))]
     lines = []
@@ -140,7 +114,7 @@ def _faults(result: dict[str, Any], locale: str) -> list[str]:
 
 
 def _generic(result: Any, locale: str) -> list[str]:
-    labels = _LABELS[locale]
+    labels = _labels(locale)
     if isinstance(result, str):
         return result.splitlines()
     if isinstance(result, list):
@@ -160,7 +134,7 @@ def _generic(result: Any, locale: str) -> list[str]:
 
 def _signal_stats(result: dict[str, Any], locale: str) -> list[str]:
     """count / min / max / mean of `compute_signal_stats`, with the signal's own unit."""
-    labels = _LABELS[locale]
+    labels = _labels(locale)
     unit = result.get("unit")
     suffix = f" {unit}" if isinstance(unit, str) and unit else ""
     lines = []
@@ -182,14 +156,14 @@ _RENDERERS = {
 }
 
 
-def render(tool: str, result: Any, locale: str = "tr") -> str:
+def render(tool: str, result: Any, locale: str = i18n.DEFAULT_LOCALE) -> str:
     """Tool-specific for the common tools, `key: value` lines otherwise; at most 8 lines."""
     renderer = _RENDERERS.get(tool)
     lines = renderer(result, locale) if renderer and isinstance(result, dict) else []
     lines = [line for line in lines if line.strip()] or _generic(result, locale)
     lines = [line for line in lines if line.strip()]
     if not lines:
-        return _LABELS[locale]["empty"]
+        return _labels(locale)["empty"]
     if len(lines) > MAX_LINES:
-        lines = [*lines[: MAX_LINES - 1], _LABELS[locale]["more"]]
+        lines = [*lines[: MAX_LINES - 1], _labels(locale)["more"]]
     return "\n".join(lines)

@@ -93,7 +93,8 @@ def replay_session(settings: Settings, session_id: str, store: bool = True) -> R
     for event in result.alerts:
         rule = rules[event.rule_id]
         label = rule.signal.partition(".")[2].lower().replace("_", " ")
-        body = live.body_text(event, label, rule.sustain_s)
+        template_key, template_params = live.body_template(event, label, rule.sustain_s)
+        body = notifications.render_alert_body(template_key, template_params, "en")
         when = started + timedelta(seconds=event.ts) if started is not None else None
         if when is not None and notifications.has_live_anomaly(
             settings.notifications_db_path,
@@ -104,7 +105,7 @@ def replay_session(settings: Settings, session_id: str, store: bool = True) -> R
         ):
             skipped += 1
             continue
-        draft = live.notification_draft(event, body)
+        draft = live.notification_draft(event, body, template_key, template_params)
         draft = notifications.Draft(
             kind=draft.kind,
             severity=draft.severity,
@@ -112,6 +113,8 @@ def replay_session(settings: Settings, session_id: str, store: bool = True) -> R
             body=draft.body,
             session_id=session_id,
             rule_id=draft.rule_id,
+            template_key=draft.template_key,
+            template_params=draft.template_params,
         )
         added = notifications.add_anomaly(
             settings.notifications_db_path,

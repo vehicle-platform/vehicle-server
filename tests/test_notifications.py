@@ -23,7 +23,8 @@ TOK_A = "tok-device-a-0123456789"
 TOK_B = "tok-device-b-0123456789"
 TOK_C = "tok-device-c-0123456789"
 PW = "correct horse battery"
-SENTENCE = "11,0 km sürdün, yaklaşık 18 dk 36 sn. 3 kez durdun, rölantide 2 dk 18 sn geçti."
+SENTENCE_EN = "You rode 11.0 km in about 18 min 36 s. You stopped 3 times and idled 2 min 18 s."
+SENTENCE_TR = "11,0 km sürdün, yaklaşık 18 dk 36 sn. 3 kez durdun, rölantide 2 dk 18 sn geçti."
 
 
 def _bearer(token: str) -> dict[str, str]:
@@ -89,8 +90,15 @@ def fetch(env: dict[str, Any], token: str, **params: Any) -> dict[str, Any]:
 
 def test_ride_summary_draft_and_empty():
     draft = notifications.ride_summary_draft("S1", {"ride_distance": 11.0333, "ride_time": 1115.83})
-    assert draft is not None and draft.title == "Sürüş özeti" and draft.severity == "info"
-    assert draft.body == "11,0 km sürdün, yaklaşık 18 dk 36 sn."
+    assert draft is not None and draft.title == "Ride summary" and draft.severity == "info"
+    assert draft.body == "You rode 11.0 km in about 18 min 36 s."
+    assert draft.template_key == "ride_summary"
+    assert draft.template_params == {"ride_distance": 11.0333, "ride_time": 1115.83}
+    draft_tr = notifications.ride_summary_draft(
+        "S1", {"ride_distance": 11.0333, "ride_time": 1115.83}, locale="tr"
+    )
+    assert draft_tr is not None and draft_tr.title == "Sürüş özeti"
+    assert draft_tr.body == "11,0 km sürdün, yaklaşık 18 dk 36 sn."
     assert notifications.ride_summary_draft("S1", {}) is None
 
 
@@ -118,15 +126,26 @@ def test_data_quality_rules():
         }
     )
     draft = notifications.data_quality_draft("S", ok, block)
-    assert draft is not None and draft.title == "Eksik veri" and draft.severity == "info"
+    assert draft is not None and draft.title == "Missing data" and draft.severity == "info"
     assert draft.body == (
+        "Missing data in this ride: Engine load, Fuel rate, Oil temperature and more."
+    )
+    tr_title, tr_body = notifications.render_notification(
+        draft.template_key, draft.template_params, draft.title, draft.body, "tr"
+    )
+    assert tr_title == "Eksik veri"
+    assert tr_body == (
         "Bu sürüşte şu veriler eksik: Motor yükü, Yakıt debisi, Yağ sıcaklığı ve diğerleri."
     )
     fail = notifications.data_quality_draft(
         "S", {"status": "fail", "loss": {"loss_percent": 12.5}}, None
     )
     assert fail is not None and fail.severity == "warning"
-    assert fail.title == "Veri kalitesi sorunu" and "veri kaybı %12,5" in fail.body
+    assert fail.title == "Data quality issue" and "12.5% data loss" in fail.body
+    fail_tr_title, fail_tr_body = notifications.render_notification(
+        fail.template_key, fail.template_params, fail.title, fail.body, "tr"
+    )
+    assert fail_tr_title == "Veri kalitesi sorunu" and "veri kaybı %12,5" in fail_tr_body
     warn = notifications.data_quality_draft("S", {"status": "warn"}, None)
     assert warn is not None and warn.severity == "info"
 
@@ -136,10 +155,20 @@ def test_outlook_rules():
     rides = [({"ride_warmup_time": 60.0}, "ok"), ({"ride_warmup_time": 120.0}, "ok"), ({}, "ok")]
     draft = notifications.outlook_draft(rides)
     assert draft is not None and draft.kind == "outlook"
-    assert "Son 3 sürüşe göre" in draft.body and "yaklaşık 1 dk 30 sn içinde ısınıyor" in draft.body
-    assert "sorunsuzdu" in draft.body
+    assert "last 3 rides" in draft.body and "about 1 min 30 s" in draft.body
+    assert "no issues" in draft.body
+    tr_title, tr_body = notifications.render_notification(
+        draft.template_key, draft.template_params, draft.title, draft.body, "tr"
+    )
+    assert tr_title == "Bir sonraki sürüş"
+    assert "Son 3 sürüşe göre" in tr_body and "yaklaşık 1 dk 30 sn içinde ısınıyor" in tr_body
+    assert "sorunsuzdu" in tr_body
     bad = notifications.outlook_draft([({}, "fail")])
-    assert bad is not None and "hesaplanamadı" in bad.body and "sorun vardı" in bad.body
+    assert bad is not None and "could not be calculated" in bad.body and "had issues" in bad.body
+    _, bad_tr = notifications.render_notification(
+        bad.template_key, bad.template_params, bad.title, bad.body, "tr"
+    )
+    assert "hesaplanamadı" in bad_tr and "sorun vardı" in bad_tr
 
 
 # ---------------------------------------------------------------- generator + API
@@ -153,18 +182,53 @@ def test_upload_generates_the_three_kinds(env, demo_zips):
     assert [i["id"] for i in items] == sorted(i["id"] for i in items)
     assert body["latest_id"] == items[-1]["id"]
     summary, quality, outlook = items
-    assert summary["body"] == SENTENCE and summary["title"] == "Sürüş özeti"
+    assert summary["body"] == SENTENCE_EN and summary["title"] == "Ride summary"
     assert summary["session_id"] and quality["session_id"] == summary["session_id"]
     assert summary["vehicle_id"] == env["v1"] and summary["severity"] == "info"
     assert summary["fault_id"] is None and summary["read"] is False
     assert summary["created_utc"].endswith("Z")
-    assert quality["title"] == "Eksik veri" and quality["body"].startswith("Bu sürüşte şu veriler")
-    assert outlook["session_id"] is None and outlook["body"].startswith("Son 1 sürüşe göre")
-    assert "yaklaşık 57 sn içinde ısınıyor" in outlook["body"]
+    assert quality["title"] == "Missing data" and quality["body"].startswith("Missing data in this")
+    assert outlook["session_id"] is None and outlook["body"].startswith("Notes for your next ride")
+    assert "about 57 s" in outlook["body"]
     assert set(summary) == {
         "id", "vehicle_id", "kind", "severity", "title", "body",
         "session_id", "fault_id", "rule_id", "created_utc", "read",
     }  # fmt: skip
+
+    body_tr = fetch(env, env["alice"], locale="tr")
+    sum_tr, qual_tr, out_tr = body_tr["notifications"]
+    assert sum_tr["body"] == SENTENCE_TR and sum_tr["title"] == "Sürüş özeti"
+    assert qual_tr["title"] == "Eksik veri" and qual_tr["body"].startswith("Bu sürüşte şu veriler")
+    assert out_tr["title"] == "Bir sonraki sürüş"
+    assert out_tr["body"].startswith("Son 1 sürüşe göre")
+    assert "yaklaşık 57 sn içinde ısınıyor" in out_tr["body"]
+
+
+def test_legacy_rows_migrate_and_keep_stored_text(env):
+    import sqlite3
+
+    db = env["settings"].notifications_db_path
+    db.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        "CREATE TABLE notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, device_id TEXT, "
+        "session_id TEXT, kind TEXT NOT NULL, fault_id TEXT, severity TEXT NOT NULL, "
+        "title TEXT NOT NULL, body TEXT NOT NULL, created_utc TEXT NOT NULL, "
+        "dedupe_key TEXT NOT NULL UNIQUE);"
+        "INSERT INTO notifications (device_id, kind, severity, title, body, created_utc, "
+        "dedupe_key) VALUES ('dev-a', 'ride_summary', 'info', 'Legacy title', 'Legacy body', "
+        "'2026-01-01T00:00:00Z', 'legacy-1');"
+    )
+    conn.commit()
+    conn.close()
+    for loc in ("en", "tr"):
+        items = fetch(env, env["alice"], locale=loc)["notifications"]
+        assert len(items) == 1
+        assert items[0]["title"] == "Legacy title" and items[0]["body"] == "Legacy body"
+    resp = env["client"].get(
+        "/notifications", headers=_bearer(env["alice"]), params={"locale": "de"}
+    )
+    assert resp.status_code == 422
 
 
 def test_paging_since_id_and_limit(env, demo_zips):
@@ -282,7 +346,11 @@ def test_outlook_is_replaced_by_the_next_ride_and_stays_single(env, demo_zips):
     items = fetch(env, env["alice"])["notifications"]
     outlooks = [n for n in items if n["kind"] == "outlook"]
     assert len(outlooks) == 1 and outlooks[0]["id"] != first[0]["id"]
-    assert outlooks[0]["body"].startswith("Son 2 sürüşe göre") and outlooks[0]["read"] is False
+    assert "last 2 rides" in outlooks[0]["body"] and outlooks[0]["read"] is False
+    outlooks_tr = [
+        n for n in fetch(env, env["alice"], locale="tr")["notifications"] if n["kind"] == "outlook"
+    ]
+    assert outlooks_tr[0]["body"].startswith("Son 2 sürüşe göre")
     assert [n["kind"] for n in items].count("ride_summary") == 2
 
 
