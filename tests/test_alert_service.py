@@ -9,11 +9,13 @@ import threading
 import time
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from vehicle_server import cli, notifications, stream
 from vehicle_server.alerts import live, replay
@@ -135,7 +137,8 @@ def test_alert_is_stored_and_pushed_then_clears(tmp_path: Path) -> None:
     assert alert["value"] == 120.0 and alert["unit"] == "degC" and alert["device_id"] == "dev-a"
     assert alert["ts"].endswith("Z") and isinstance(alert["id"], int)
     msg = ws.queue.get_nowait()
-    assert isinstance(msg, stream.AlertMessage) and msg.payload == alert
+    assert isinstance(msg, stream.AlertMessage) and msg.payloads["en"] == alert
+    assert msg.payloads["tr"]["detail"] == alert_tr["detail"]
     listed = notifications.list_notifications(
         service.notifications_db, "operator", None, {}, 0, 50
     )["notifications"]
@@ -602,3 +605,46 @@ def test_ws_live_carries_alert_messages(server_settings: Settings) -> None:
                 break
         assert msg["type"] == "alert"
         assert msg["payload"]["event"] == "alert" and msg["payload"]["rule_id"] == "ALR-001"
+
+
+def _first_alert(ws: Any) -> dict[str, Any]:
+    for _ in range(40):
+        msg = json.loads(ws.receive_text())
+        if msg["type"] == "alert":
+            payload: dict[str, Any] = msg["payload"]
+            return payload
+    raise AssertionError("no alert message")
+
+
+@pytest.mark.parametrize("locale", ["en", "tr"])
+def test_ws_live_alert_text_follows_the_connection_locale(
+    server_settings: Settings, locale: str
+) -> None:
+    app = create_app(server_settings)
+    url = "/ws/live" if locale == "en" else f"/ws/live?locale={locale}"
+    with TestClient(app) as client, client.websocket_connect(url) as ws:
+        ws.send_text(json.dumps({"type": "hello", "token": OP}))
+        assert json.loads(ws.receive_text())["type"] == "heartbeat"
+        service: AlertService = app.state.alert_service
+        clock = Clock()
+        service.clock = clock
+
+        def feed() -> None:
+            for _ in range(15):
+                clock.t += 1.0
+                service.on_batch(hot())
+
+        client.portal.call(feed)
+        detail = _first_alert(ws)["detail"]
+    expected = notifications.render_alert_body(
+        "anomaly_measured", {"value": 120.0, "unit": "degC", "threshold": 110.0}, locale
+    )
+    assert detail == expected
+
+
+def test_ws_live_rejects_an_unknown_locale(server_settings: Settings) -> None:
+    app = create_app(server_settings)
+    with TestClient(app) as client, client.websocket_connect("/ws/live?locale=de") as ws:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_text()
+    assert closed.value.code == 1008
