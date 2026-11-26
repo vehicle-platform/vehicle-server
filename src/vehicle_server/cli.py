@@ -27,32 +27,52 @@ EXIT_CONFLICT = 2
 BRINGUP_EXIT = {"pass": 0, "fail": 1, "incomplete": 2}
 
 
+def _print_eval_summary(suite: str, scores: dict[str, Any]) -> None:
+    coverage = scores["fact_coverage"]
+    print(
+        f"[{suite}] {scores['questions']} questions: tool accuracy {scores['tool_accuracy']:.0%}, "
+        f"fact coverage {'n/a' if coverage is None else format(coverage, '.0%')}, "
+        f"forbidden answers {scores['answers_with_forbidden']}, "
+        f"p50 {scores['latency_p50_ms']} ms, p95 {scores['latency_p95_ms']} ms"
+    )
+
+
 def _cmd_chat_eval(args: argparse.Namespace) -> int:
-    """Post the T41 question set to a running /chat and write the scored JSON."""
+    """Post the dev and/or external question set to a running /chat and write scored JSON."""
     import httpx
 
     from vehicle_server.chat.eval import report, runner, spec
 
     token = Path(args.token_file).read_text(encoding="utf-8").strip()
-    questions = spec.load(args.locale)
     only = frozenset(args.only.split(",")) if args.only else None
+    suites: list[spec.QuestionSet] = []
+    if not args.spec or args.include_dev:
+        suites.append(spec.load(args.locale))
+    if args.spec:
+        spec_path = Path(args.spec)
+        locales_dir = Path(args.locales_dir) if args.locales_dir else spec_path.parent / "locales"
+        suites.append(
+            spec.load_external(args.locale, spec_path, locales_dir, suite=args.suite_name)
+        )
     with httpx.Client(base_url=args.base_url, timeout=args.timeout) as client:
-        run = runner.run(client, questions, token, only=only)
+        if len(suites) == 1:
+            payload = runner.run(client, suites[0], token, only=only)
+            md_text = report.markdown(payload, args.title) if args.summary_md else None
+            _print_eval_summary(suites[0].suite, payload["scores"])
+            errors = int(payload["scores"]["errors"])
+        else:
+            payload = runner.run_suites(client, suites, token, only=only)
+            md_text = report.markdown_suites(payload, args.title) if args.summary_md else None
+            errors = 0
+            for name, suite_run in payload["suites"].items():
+                _print_eval_summary(name, suite_run["scores"])
+                errors += int(suite_run["scores"]["errors"])
     Path(args.out).write_text(
-        json.dumps(run, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
+        json.dumps(payload, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
     )
-    if args.summary_md:
-        text = report.markdown(run, args.title)
-        Path(args.summary_md).write_text(text, encoding="utf-8")
-    scores = run["scores"]
-    coverage = scores["fact_coverage"]
-    print(
-        f"{scores['questions']} questions: tool accuracy {scores['tool_accuracy']:.0%}, "
-        f"fact coverage {'n/a' if coverage is None else format(coverage, '.0%')}, "
-        f"forbidden answers {scores['answers_with_forbidden']}, "
-        f"p50 {scores['latency_p50_ms']} ms, p95 {scores['latency_p95_ms']} ms"
-    )
-    return EXIT_OK_OR_WARN if scores["errors"] == 0 else EXIT_FAIL_OR_ERROR
+    if args.summary_md and md_text is not None:
+        Path(args.summary_md).write_text(md_text, encoding="utf-8")
+    return EXIT_OK_OR_WARN if errors == 0 else EXIT_FAIL_OR_ERROR
 
 
 def _cmd_import(args: argparse.Namespace) -> int:
@@ -514,6 +534,26 @@ def build_parser() -> argparse.ArgumentParser:
     eval_parser.add_argument("--summary-md", default=None, help="aggregate-only markdown summary")
     eval_parser.add_argument("--title", default="Chat evaluation", help="summary heading")
     eval_parser.add_argument("--only", default=None, help="comma-separated question ids")
+    eval_parser.add_argument(
+        "--spec",
+        default=None,
+        help="optional external spec.json path (e.g. vehicle-ml held-out set)",
+    )
+    eval_parser.add_argument(
+        "--locales-dir",
+        default=None,
+        help="directory holding <locale>.json for --spec (defaults to <spec-dir>/locales)",
+    )
+    eval_parser.add_argument(
+        "--suite-name",
+        default="heldout",
+        help="label for the external suite in reports (default: heldout)",
+    )
+    eval_parser.add_argument(
+        "--include-dev",
+        action="store_true",
+        help="with --spec, run the built-in dev suite too and report each suite separately",
+    )
     eval_parser.add_argument("--timeout", type=float, default=120.0, help="seconds per question")
     eval_parser.set_defaults(func=_cmd_chat_eval)
 

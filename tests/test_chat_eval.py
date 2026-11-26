@@ -168,5 +168,81 @@ def test_cli_chat_eval_writes_json_and_summary(
     assert exit_info.value.code == 0
     data = json.loads(out.read_text())
     assert data["meta"]["locale"] == "tr" and len(data["items"]) == 2
+    assert data["meta"]["suite"] == "dev"
     assert md.read_text().startswith("# Chat evaluation")
     assert "tool accuracy" in capsys.readouterr().out
+
+
+def test_cli_chat_eval_external_spec_and_include_dev(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    token = tmp_path / "token.txt"
+    token.write_text("tok\n")
+    ext_dir = tmp_path / "ext"
+    (ext_dir / "locales").mkdir(parents=True)
+    ext_spec = ext_dir / "spec.json"
+    ext_spec.write_text(
+        json.dumps(
+            {
+                "extra_header": "ignored",
+                "items": [
+                    {
+                        "id": "ext-1",
+                        "topic": "out_of_scope",
+                        "expect": [{"tool": None}],
+                        "facts": [],
+                        "forbid": [],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (ext_dir / "locales" / "en.json").write_text(
+        json.dumps(
+            {
+                "locale": "en",
+                "questions": {"ext-1": "What is the weather?"},
+                "forbidden": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        httpx, "Client", lambda **kw: real_client(transport=httpx.MockTransport(_fake_chat), **kw)
+    )
+    out, md = tmp_path / "multi.json", tmp_path / "multi.md"
+    argv = [
+        "chat-eval",
+        "--base-url",
+        "http://test",
+        "--token-file",
+        str(token),
+        "--locale",
+        "en",
+        "--spec",
+        str(ext_spec),
+        "--locales-dir",
+        str(ext_dir / "locales"),
+        "--include-dev",
+        "--only",
+        "scope-1,ext-1",
+        "--out",
+        str(out),
+        "--summary-md",
+        str(md),
+    ]
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(argv)
+    assert exit_info.value.code == 0
+    data = json.loads(out.read_text())
+    assert data["meta"]["suites"] == ["dev", "heldout"]
+    assert set(data["suites"].keys()) == {"dev", "heldout"}
+    assert [i["id"] for i in data["suites"]["dev"]["items"]] == ["scope-1"]
+    assert [i["id"] for i in data["suites"]["heldout"]["items"]] == ["ext-1"]
+    md_text = md.read_text()
+    assert "## Suite: dev" in md_text and "## Suite: heldout" in md_text
+    stdout = capsys.readouterr().out
+    assert "[dev]" in stdout and "[heldout]" in stdout

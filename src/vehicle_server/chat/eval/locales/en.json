@@ -68,6 +68,21 @@
   "followup-10": "And the one before that?",
   "symptom-5": "My valves are making a noise, is something wrong?",
   "symptom-6": "I hear ticking from the engine",
-  "symptom-7": "There is a whine from the chain area"
+  "symptom-7": "There is a whine from the chain area",
+  "symptom-8": "The engine stalls at idle.",
+  "symptom-9": "The engine feels sluggish when I open the throttle.",
+  "symptom-10": "I hear a loud knocking noise from the exhaust.",
+  "symptom-11": "The bike won't start when cold.",
+  "symptom-12": "The bike feels rough and jerks when accelerating.",
+  "symptom-13": "The engine feels weak going uphill.",
+  "symptom-14": "Throttle response is sluggish and rough.",
+  "symptom-15": "There is a high-pitched whine noise from the front.",
+  "symptom-16": "There is a metallic rattle from the engine block.",
+  "symptom-17": "The engine sputters and misfires on the road.",
+  "explain-1": "Why did the engine overheat and keep the radiator fan on in traffic?",
+  "explain-2": "Why was the charging voltage low on my ride, is it normal?",
+  "explain-3": "Why was the engine warming up so slowly this morning?",
+  "explain-4": "Why was the throttle opening so high uphill?",
+  "explain-5": "Why did the engine temperature get so high today?"
  }
 }

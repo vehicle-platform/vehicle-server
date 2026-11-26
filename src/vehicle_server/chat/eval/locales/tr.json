@@ -68,6 +68,21 @@
   "followup-10": "Peki ondan önceki?",
   "symptom-5": "Subaplarımdan ses geliyor, bir sıkıntı var mı?",
   "symptom-6": "Motordan tıkırtı geliyor",
-  "symptom-7": "Zincir tarafından vınlama sesi geliyor"
+  "symptom-7": "Zincir tarafından vınlama sesi geliyor",
+  "symptom-8": "Motor rölantide stop ediyor.",
+  "symptom-9": "Gaz verince motor boğuluyor.",
+  "symptom-10": "Egzozdan patlama geliyor.",
+  "symptom-11": "Motor soğukken marş almıyor.",
+  "symptom-12": "Hızlanırken debriyaj kaçırıyor gibi.",
+  "symptom-13": "Motor çekişten düştü.",
+  "symptom-14": "Gaz tepkisi çok gecikiyor, motor gaz yemiyor.",
+  "symptom-15": "Ön taraftan cıyaklama geliyor.",
+  "symptom-16": "Motor bloğundan şıngırtı geliyor.",
+  "symptom-17": "Motor yolda öksürüp patırdıyor.",
+  "explain-1": "Trafikte radyatör fanı neden sürekli açıldı?",
+  "explain-2": "Konjektör neden yeterince beslemiyor, gerilim normal mi?",
+  "explain-3": "Sabah motor neden bu kadar geç ısınıyor?",
+  "explain-4": "Yokuşta kelebek açıklığı neden bu kadar yükseldi?",
+  "explain-5": "Bugün motor ısısı neden bu kadar yükseldi?"
  }
 }

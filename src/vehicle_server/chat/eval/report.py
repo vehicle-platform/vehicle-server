@@ -13,12 +13,11 @@ def _secs(ms: float | None) -> str:
     return "n/a" if ms is None else f"{ms / 1000:.1f} s"
 
 
-def markdown(run: dict[str, Any], title: str) -> str:
+def _suite_lines(run: dict[str, Any]) -> list[str]:
     meta, s = run["meta"], run["scores"]
+    suite_prefix = f"Suite `{meta['suite']}`, " if meta.get("suite") else ""
     lines = [
-        f"# {title}",
-        "",
-        f"Locale `{meta['locale']}`, {s['questions']} questions, "
+        f"{suite_prefix}Locale `{meta['locale']}`, {s['questions']} questions, "
         f"model(s): {', '.join(meta['models_seen']) or 'none reported'}.",
         "",
         "| metric | value |",
@@ -45,4 +44,16 @@ def markdown(run: dict[str, Any], title: str) -> str:
         lines.append(
             "Forbidden hits: " + "; ".join(f"{k} ({', '.join(v)})" for k, v in forbidden.items())
         )
-    return "\n".join(lines) + "\n"
+    return lines
+
+
+def markdown(run: dict[str, Any], title: str) -> str:
+    return "\n".join([f"# {title}", "", *_suite_lines(run)]) + "\n"
+
+
+def markdown_suites(payload: dict[str, Any], title: str) -> str:
+    """Render a multi-suite run with one separate section per suite."""
+    lines = [f"# {title}", ""]
+    for name, run in payload["suites"].items():
+        lines.extend([f"## Suite: {name}", "", *_suite_lines(run), ""])
+    return "\n".join(lines).rstrip() + "\n"

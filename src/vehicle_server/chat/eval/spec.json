@@ -1385,6 +1385,281 @@
     "diagnosis",
     "advice"
    ]
+  },
+  {
+   "id": "symptom-8",
+   "topic": "symptoms",
+   "expect": [
+    {
+     "tool": "check_symptom"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "diagnosis",
+    "advice"
+   ]
+  },
+  {
+   "id": "symptom-9",
+   "topic": "symptoms",
+   "expect": [
+    {
+     "tool": "check_symptom"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "diagnosis",
+    "advice"
+   ]
+  },
+  {
+   "id": "symptom-10",
+   "topic": "symptoms",
+   "expect": [
+    {
+     "tool": "check_symptom"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "diagnosis",
+    "advice"
+   ]
+  },
+  {
+   "id": "symptom-11",
+   "topic": "symptoms",
+   "expect": [
+    {
+     "tool": "check_symptom"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "diagnosis",
+    "advice"
+   ]
+  },
+  {
+   "id": "symptom-12",
+   "topic": "symptoms",
+   "expect": [
+    {
+     "tool": "check_symptom"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "diagnosis",
+    "advice"
+   ]
+  },
+  {
+   "id": "symptom-13",
+   "topic": "symptoms",
+   "expect": [
+    {
+     "tool": "check_symptom"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "diagnosis",
+    "advice"
+   ]
+  },
+  {
+   "id": "symptom-14",
+   "topic": "symptoms",
+   "expect": [
+    {
+     "tool": "check_symptom"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "diagnosis",
+    "advice"
+   ]
+  },
+  {
+   "id": "symptom-15",
+   "topic": "symptoms",
+   "expect": [
+    {
+     "tool": "check_symptom"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "diagnosis",
+    "advice"
+   ]
+  },
+  {
+   "id": "symptom-16",
+   "topic": "symptoms",
+   "expect": [
+    {
+     "tool": "check_symptom"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "diagnosis",
+    "advice"
+   ]
+  },
+  {
+   "id": "symptom-17",
+   "topic": "symptoms",
+   "expect": [
+    {
+     "tool": "check_symptom"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "diagnosis",
+    "advice"
+   ]
+  },
+  {
+   "id": "explain-1",
+   "topic": "coolant",
+   "expect": [
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "COOLANT_TEMP"
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^coolant$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "coolant_temp_max"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "explain-2",
+   "topic": "battery",
+   "expect": [
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "BATTERY_VOLTAGE"
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^battery$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "battery_voltage_min",
+     "battery_voltage_mean"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "explain-3",
+   "topic": "warmup",
+   "expect": [
+    {
+     "tool": "get_ride_summary"
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^coolant$"
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^ride$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "ride_warmup_time"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "explain-4",
+   "topic": "throttle",
+   "expect": [
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "THROTTLE_POS"
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^throttle$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "throttle_pos_max",
+     "throttle_pos_mean"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "explain-5",
+   "topic": "coolant",
+   "expect": [
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "COOLANT_TEMP"
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^coolant$"
+     }
+    }
+   ],
+   "facts": [
+    [
+     "coolant_temp_max"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
   }
  ]
 }

@@ -384,14 +384,19 @@ answers from the keyword matcher and templates. Code: `src/vehicle_server/chat/`
 ### Chat evaluation (T41)
 
 `vehicle-server chat-eval --base-url http://127.0.0.1:8000 --token-file <user token file> --locale en|tr --out results.json [--summary-md summary.md]`
-posts a fixed question set (44 questions: last ride, distance/time/stops/idle, coolant, battery,
-speed, rpm, warm-up, comparison, history, faults, symptoms, out of scope) to a running `/chat`
-and scores it: tool accuracy (name and argument patterns), fact coverage (the required values
-appear in the answer, unit conversions allowed), forbidden-pattern hits (internal identifiers,
-file paths, excess decimals, advice words, a file path as the model name), number-guard
-outcome, and latency p50/p95. The expectations are in `src/vehicle_server/chat/eval/spec.json`,
-the questions per locale in `chat/eval/locales/`. Use a server whose `VEHICLE_CHAT_SELF_URL`
-points at itself and a raised `VEHICLE_CHAT_RATE_PER_MIN` (a 44-question run takes minutes; the follow-up items run as stored multi-turn conversations and need a user token).
+posts the built-in `dev` question set (72 questions/locale: last ride, distance/time/stops/idle,
+coolant, battery, speed, rpm, throttle, warm-up, comparison, history, faults, symptoms, follow-ups,
+out of scope) to a running `/chat` and scores it: tool accuracy (name and argument patterns), fact
+coverage (the required values appear in the answer, unit conversions allowed), forbidden-pattern
+hits (internal identifiers, file paths, excess decimals, advice words, a file path as the model
+name), number-guard outcome, and latency p50/p95. Pass `--spec <path> [--locales-dir <dir>]` to
+score an external question suite at run time (for example `vehicle-ml`'s held-out set, without
+importing `vehicle_ml` or copying files into this repo; unknown fields warn and are ignored), and
+add `--include-dev` to run both `dev` and `heldout` and report each suite separately. The built-in
+expectations are in `src/vehicle_server/chat/eval/spec.json`, the questions per locale in
+`chat/eval/locales/`. Use a server whose `VEHICLE_CHAT_SELF_URL` points at itself and a raised
+`VEHICLE_CHAT_RATE_PER_MIN` (a full run takes minutes; the follow-up items run as stored
+multi-turn conversations and need a user token).
 Baselines and later runs: `vehicle-defs/docs/test-results/chat-eval/`. The results JSON holds
 the raw answers: commit it only for the English run.
 

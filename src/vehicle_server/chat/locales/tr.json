@@ -35,7 +35,8 @@
       "isinma",
       "isinmasi",
       "isinma suresi",
-      "kadar surede isindi"
+      "kadar surede isindi",
+      "gec isin"
     ],
     "coolant": [
       "hararet",
@@ -44,12 +45,16 @@
       "fazla isindi",
       "motor sicakligi",
       "sogutma suyu",
-      "su sicakligi"
+      "su sicakligi",
+      "radyator",
+      "motor isisi"
     ],
     "battery": [
       "aku",
       "voltaj",
-      "sarj"
+      "sarj",
+      "konjektor",
+      "gerilim"
     ],
     "speed": [
       "hizli",
@@ -67,7 +72,8 @@
     "throttle": [
       "gaz kolu",
       "gaz pozisyon",
-      "gaz acik"
+      "gaz acik",
+      "kelebek"
     ],
     "idle": [
       "rolanti"
@@ -143,7 +149,19 @@
       "sakirti",
       "vinlama",
       "ugultu",
-      "titresim"
+      "titresim",
+      "stop ed",
+      "stop et",
+      "bogul",
+      "patlama",
+      "mars almi",
+      "debriyaj",
+      "cekisten",
+      "gaz yemiyor",
+      "ciyakla",
+      "singirti",
+      "oksur",
+      "patirdi"
     ],
     "stat_max": [
       "en yuksek",
