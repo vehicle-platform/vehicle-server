@@ -6,15 +6,19 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any
 
-from vehicle_server.chat import answers, templates
+from vehicle_server.chat import answers, budget, chips, followup, memorycmd, templates
+from vehicle_server.chat import state as convstate
+from vehicle_server.chat.carry import Carry
+from vehicle_server.chat.keywords import normalize
 from vehicle_server.chat.llm import REPORTED_MODEL, Llm
 from vehicle_server.chat.models import ChatRequest, ChatResponse, ModelUsed, Source, ToolCall
-from vehicle_server.chat.planner import Plan, choose_tool
+from vehicle_server.chat.planner import Plan, choose_tool, system_text
 from vehicle_server.chat.providers.base import Provider, ProviderError
 from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
+from vehicle_server.chat.router import CARD_TOPICS, SIGNAL_TOPICS, _has, load_routes
 from vehicle_server.chat.runner import ToolError, ToolRunner, ToolSpec
 
 log = logging.getLogger(__name__)
@@ -40,6 +44,8 @@ _SYSTEM = {
 }
 
 RunnerFactory = Callable[[str], ToolRunner]
+MAX_RIDES_LISTED = 200
+
 
 LOCAL_REF = ModelUsed(provider_id="local", label="Local model", model=None)
 USER_REF = ModelUsed(provider_id="user", label="Your provider", model=None)
@@ -109,6 +115,25 @@ def _jsonable(result: Any) -> dict[str, Any] | list[Any] | str | None:
     return str(result)
 
 
+@dataclass
+class _Turn:
+    """Per-request scratch: the ride list is fetched at most once."""
+
+    request: ChatRequest
+    runner: ToolRunner
+    carry: Carry
+    rides: list[followup.Ride] | None = None
+    preloaded: tuple[Plan, Any] | None = None  # the symptom check already run before the LLM
+    assumed: str | None = None  # ride date named in the answer when carried state was used
+
+    async def list_rides(self) -> list[followup.Ride]:
+        if self.rides is None:
+            listing = await self.runner.call_tool("list_sessions", {"limit": MAX_RIDES_LISTED})
+            rows = listing.get("sessions") if isinstance(listing, dict) else None
+            self.rides = followup.ride_order(rows)
+        return self.rides
+
+
 class ChatService:
     def __init__(
         self,
@@ -116,6 +141,8 @@ class ChatService:
         runner_factory: RunnerFactory,
         default_ref: ModelUsed = LOCAL_REF,
         on_close: Callable[[], Awaitable[None]] | None = None,
+        local_budgets: budget.Budgets = budget.LOCAL,
+        cloud_budgets: budget.Budgets = budget.CLOUD,
     ) -> None:
         """`default` is the server's own model (local llama-server): the fallback of every user.
 
@@ -127,6 +154,8 @@ class ChatService:
         )
         self._runner_factory = runner_factory
         self._on_close = on_close
+        self._local_budgets = local_budgets
+        self._cloud_budgets = cloud_budgets
 
     async def aclose(self) -> None:
         await self._default.aclose()
@@ -140,6 +169,7 @@ class ChatService:
         primary: Provider | None = None,
         withheld: frozenset[str] = frozenset(),
         primary_ref: ModelUsed | None = None,
+        carry: Carry | None = None,
     ) -> ChatResponse:
         """`primary` is the caller's own provider (tried first, the default is the fallback);
         `primary_ref` names it in the response; `withheld` are tool names never offered
@@ -150,7 +180,7 @@ class ChatService:
         if primary is not None:
             chain.insert(0, (primary, primary_ref or USER_REF))
         try:
-            response = await self._run(request, runner, chain, withheld)
+            response = await self._run(request, runner, chain, withheld, carry or Carry())
         finally:
             await runner.aclose()
         response.elapsed_ms = int((time.monotonic() - started) * 1000)
@@ -162,44 +192,194 @@ class ChatService:
         runner: ToolRunner,
         chain: list[tuple[Provider, ModelUsed]],
         withheld: frozenset[str],
+        carry: Carry,
     ) -> ChatResponse:
         locale = request.locale
+        command = memorycmd.parse(request.message)
+        if command is not None:
+            return self._memory_reply(command, carry, locale)
+        turn = _Turn(request, runner, carry)
         try:
             tools = [t for t in await runner.list_tools() if t.name not in withheld]
+            chosen = await self._choose(turn, chain, tools)
+            if isinstance(chosen, ChatResponse):
+                return chosen
+            plan = chosen
+            if turn.preloaded is not None and plan is turn.preloaded[0]:
+                result = turn.preloaded[1]
+            else:
+                result = await runner.call_tool(plan.tool, plan.arguments)
+        except ToolError as exc:
+            log.warning("chat tool step failed: %s", exc)
+            return self._finish(self._plain(templates.ERROR[locale], "error"), None, locale, carry)
+        response = await self._phrase(request, plan, result, chain, carry)
+        if turn.assumed is not None:
+            response.answer = answers.with_assumed(response.answer, turn.assumed, locale)
+        return self._finish(response, plan, locale, carry, runner_rides=turn.rides)
+
+    async def _choose(
+        self, turn: _Turn, chain: list[tuple[Provider, ModelUsed]], tools: list[ToolSpec]
+    ) -> Plan | ChatResponse:
+        """The plan for this question, or the final response when no tool call is needed."""
+        request, carry, locale = turn.request, turn.carry, turn.request.locale
+        names = {t.name for t in tools}
+        resolution = (
+            await followup.resolve(
+                request.message, carry.state, names, turn.list_rides, request.session_id, locale
+            )
+            if "list_sessions" in names
+            else None
+        )
+        if resolution is not None and resolution.plan is None:
+            text = answers.fixed(resolution.notice or "", locale)
+            return self._finish(self._plain(text, "template"), None, locale, carry)
+        plan: Plan | None
+        if resolution is not None:
+            plan = resolution.plan
+            turn.assumed = resolution.ride_date or convstate.date_of_session(resolution.session_id)
+        else:
+            menu_tokens = budget.estimate_tokens(system_text(tools))
+
+            async def pre_llm() -> Plan | None:
+                turn.preloaded = await self._symptom_step(request, names, turn.runner)
+                return turn.preloaded[0] if turn.preloaded else None
+
+            def context_for(index: int) -> str:
+                ref = chain[index][1]
+                return self._assemble(ref, carry, menu_tokens, request.message).context
+
             plan = await choose_tool(
                 [provider for provider, _ in chain],
                 tools,
                 request.message,
                 request.session_id,
                 locale,
+                pre_llm=pre_llm,
+                context_for=context_for,
             )
+        plan = plan or self._topic_card(request, names)
+        if plan is None:
+            unsupported = self._plain(templates.UNSUPPORTED[locale], "unsupported")
+            return self._finish(unsupported, None, locale, carry)
+        if resolution is None:
+            plan = await self._with_session(plan, tools, turn.list_rides)
             if plan is None:
-                return self._plain(templates.UNSUPPORTED[locale], "unsupported")
-            plan = await self._with_session(plan, tools, runner)
-            if plan is None:
-                return self._plain(templates.NO_SESSIONS[locale], "template")
-            result = await runner.call_tool(plan.tool, plan.arguments)
-        except ToolError as exc:
-            log.warning("chat tool step failed: %s", exc)
-            return self._plain(templates.ERROR[locale], "error")
-        return await self._phrase(request, plan, result, chain)
+                none = self._plain(templates.NO_SESSIONS[locale], "template")
+                return self._finish(none, None, locale, carry)
+        return plan
+
+    async def _symptom_step(
+        self, request: ChatRequest, names: set[str], runner: ToolRunner
+    ) -> tuple[Plan, Any] | None:
+        """The deterministic complaint matcher, before the LLM tool choice (D-127 item 2): a
+        non-empty `matched` list is an answer; anything else leaves the question to the rest."""
+        if "check_symptom" not in names:
+            return None
+        arguments: dict[str, Any] = {"complaint": request.message[:500], "locale": request.locale}
+        if request.session_id:
+            arguments["session_id"] = request.session_id
+        try:
+            result = await runner.call_tool("check_symptom", arguments)
+        except ToolError:
+            return None
+        matched = result.get("matched") if isinstance(result, dict) else None
+        if isinstance(matched, list) and matched:
+            return Plan("check_symptom", arguments, "symptom"), result
+        return None
+
+    @staticmethod
+    def _topic_card(request: ChatRequest, names: set[str]) -> Plan | None:
+        """Last rung before "unsupported": a data card when the question names a topic."""
+        if "get_data_card" not in names:
+            return None
+        routes = load_routes()
+        text = normalize(request.message)
+        topic = next((t for t in (*SIGNAL_TOPICS, *CARD_TOPICS) if _has(text, routes[t])), None)
+        if topic is None:
+            return None
+        args: dict[str, Any] = {"topic": CARD_TOPICS.get(topic, topic)}
+        if request.session_id:
+            args["session_id"] = request.session_id
+        return Plan("get_data_card", args, topic)
 
     async def _with_session(
-        self, plan: Plan, tools: list[ToolSpec], runner: ToolRunner
+        self,
+        plan: Plan,
+        tools: list[ToolSpec],
+        list_rides: Callable[[], Awaitable[list[followup.Ride]]],
     ) -> Plan | None:
-        """Newest session when the tool needs a session_id and the question named none."""
+        """The ride with the newest start time when the tool needs a session_id and the
+        question named none. Never the newest import: `/sessions` is ordered by import time,
+        while "last ride" means the newest ride start (the same rule as `get_data_card`)."""
         spec = next(t for t in tools if t.name == plan.tool)
         needs = "session_id" in spec.input_schema.get("required", [])
         if not needs or "session_id" in plan.arguments:
             return plan
         if not any(t.name == "list_sessions" for t in tools):
             return None
-        listing = await runner.call_tool("list_sessions", {"limit": 1})
-        rows = listing.get("sessions") if isinstance(listing, dict) else None
-        newest = rows[0].get("session_id") if rows and isinstance(rows[0], dict) else None
-        if not isinstance(newest, str):
+        ordered = await list_rides()
+        if not ordered:
             return None
-        return replace(plan, arguments={**plan.arguments, "session_id": newest})
+        return replace(plan, arguments={**plan.arguments, "session_id": ordered[0][0]})
+
+    def _memory_reply(
+        self, command: memorycmd.MemoryCommand, carry: Carry, locale: str
+    ) -> ChatResponse:
+        if carry.temporary:
+            return self._plain(answers.fixed("memory_temporary", locale), "template")
+        ops = carry.memory
+        if ops is None:
+            return self._plain(answers.fixed("memory_user_only", locale), "template")
+        if command.kind == "remember":
+            if not command.text:
+                return self._plain(answers.fixed("memory_empty_fact", locale), "template")
+            saved = ops.remember(command.text)
+            key = "memory_full" if saved is None else "remembered"
+            return self._plain(answers.fixed(key, locale, fact=saved or ""), "template")
+        removed = ops.forget_all() if command.kind == "forget_all" else ops.forget(command.text)
+        key = "forgot" if removed else "forgot_none"
+        return self._plain(answers.fixed(key, locale, count=removed), "template")
+
+    def _assemble(
+        self, ref: ModelUsed, carry: Carry, prefix_tokens: int, question_result: str
+    ) -> budget.Assembled:
+        """The context block under the budgets of the provider's kind (local or cloud)."""
+        budgets = self._local_budgets if ref.provider_id == "local" else self._cloud_budgets
+        return budget.assemble(
+            budgets,
+            prefix_tokens,
+            convstate.describe(carry.state),
+            carry.facts,
+            carry.turns,
+            question_result,
+        )
+
+    def _finish(
+        self,
+        response: ChatResponse,
+        plan: Plan | None,
+        locale: str,
+        carry: Carry,
+        runner_rides: list[followup.Ride] | None = None,
+    ) -> ChatResponse:
+        """Chips and the new conversation state."""
+        bound = bool(
+            carry.state.session_id
+            or (plan is not None and any(k in plan.arguments for k in convstate.SESSION_ARGS))
+        )
+        response.chips = chips.make_chips(plan, locale, bound)
+        if plan is not None:
+            dates = {sid: created[:10] for sid, created in runner_rides or [] if created}
+            response.new_state = convstate.update(
+                carry.state,
+                plan.tool,
+                plan.arguments,
+                plan.focus,
+                plan.parts,
+                response.result,
+                dates,
+            )
+        return response
 
     async def _phrase(
         self,
@@ -207,6 +387,7 @@ class ChatService:
         plan: Plan,
         result: Any,
         chain: list[tuple[Provider, ModelUsed]],
+        carry: Carry,
     ) -> ChatResponse:
         locale = request.locale
         call = ToolCall(name=plan.tool, arguments=plan.arguments)
@@ -223,17 +404,18 @@ class ChatService:
                 )
         answer: str | None = None
         used: ModelUsed | None = None
-        messages = [
-            {"role": "system", "content": _SYSTEM[locale]},
-            {
-                "role": "user",
-                "content": (
-                    f"Question: {request.message}\nTool: {plan.tool}\n"
-                    f"Result (name (unit): value):\n{format_result(result)}"
-                ),
-            },
-        ]
+        question_result = (
+            f"Question: {request.message}\nTool: {plan.tool}\n"
+            f"Result (name (unit): value):\n{format_result(result)}"
+        )
+        prefix_tokens = budget.estimate_tokens(_SYSTEM[locale])
         for provider, ref in chain:
+            built = self._assemble(ref, carry, prefix_tokens, question_result)
+            user = f"{built.context}\n{built.question}" if built.context else built.question
+            messages = [
+                {"role": "system", "content": _SYSTEM[locale]},
+                {"role": "user", "content": user},
+            ]
             REPORTED_MODEL.set(None)
             try:
                 text = await provider.phrase(messages, max_tokens=answers.MAX_LLM_TOKENS)

@@ -39,6 +39,27 @@ def _texts(locale: str) -> dict[str, Any]:
     return answers
 
 
+def fixed(key: str, locale: str, **values: Any) -> str:
+    """A fixed sentence of the locale's `answers` table."""
+    return str(_texts(locale)[key]).format(**values)
+
+
+def ride_label(iso_date: str, locale: str) -> str:
+    """`24 Nov` / `24 Kas` from an ISO date or a timestamp."""
+    texts = _texts(locale)
+    try:
+        month = texts["months"][int(iso_date[5:7]) - 1]
+        day = int(iso_date[8:10])
+    except (ValueError, IndexError):
+        return iso_date[:10]
+    return str(texts["date_format"]).format(day=day, month=month)
+
+
+def with_assumed(answer: str, iso_date: str, locale: str) -> str:
+    """Names the ride an answer assumed from the conversation state (D-128 item 2)."""
+    return fixed("assumed", locale, date=ride_label(iso_date, locale), answer=answer)
+
+
 def _num(value: float, unit: str | None, locale: str) -> str:
     decimals = _DECIMALS.get(unit or "", 2)
     text = f"{value:.{decimals}f}"
@@ -182,6 +203,8 @@ def _symptom(result: dict[str, Any], locale: str) -> str | None:
         return None
     if not matched:
         return str(texts["symptom_none"])
+    data_only = [e for e in matched if isinstance(e, dict) and e.get("kind") == "data_only"]
+    matched = [e for e in matched if e not in data_only]
     items = []
     stop = False
     for entry in matched[:3]:
@@ -190,10 +213,23 @@ def _symptom(result: dict[str, Any], locale: str) -> str | None:
             if isinstance(cause, str):
                 items.append(f"{entry.get('id', '')} {cause}".strip())
             stop = stop or entry.get("advise_stop") is True
+    data = _data_only_text(data_only, locale)
     if not items:
-        return None
+        return data
     text = str(texts["symptom_found"]).format(items="; ".join(items))
-    return f"{text} {texts['stop']}" if stop else text
+    text = f"{text} {texts['stop']}" if stop else text
+    return f"{text} {data}" if data else text
+
+
+def _data_only_text(entries: list[Any], locale: str) -> str | None:
+    """Values only, for entries without a confirmed description: never a cause."""
+    pieces: list[str] = []
+    for entry in entries:
+        for name, (value, unit) in values_by_name(entry).items():
+            pieces.append(f"{name.replace('_', ' ')} {_num(value, unit, locale)}")
+    if not pieces:
+        return None
+    return fixed("symptom_data", locale, items=", ".join(pieces[:6]))
 
 
 def render(plan: Plan, result: Any, locale: str) -> str | None:
@@ -237,7 +273,10 @@ def uses_llm(plan: Plan, result: Any = None) -> bool:
     """LLM phrasing for narratives and for plans the LLM chose itself. A symptom check that
     matched nothing is a fixed sentence."""
     if plan.focus == "symptom":
-        return bool(isinstance(result, dict) and result.get("matched"))
+        matched = result.get("matched") if isinstance(result, dict) else None
+        return isinstance(matched, list) and any(
+            not (isinstance(e, dict) and e.get("kind") == "data_only") for e in matched
+        )
     return plan.focus in LLM_FOCUS or plan.focus is None
 
 

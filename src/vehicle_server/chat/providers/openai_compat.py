@@ -24,11 +24,11 @@ class OpenAICompatibleProvider:
         self._static = static_models
 
     async def choose_tool(
-        self, tools: list[ToolSpec], question: str, session_id: str | None
+        self, tools: list[ToolSpec], question: str, session_id: str | None, context: str = ""
     ) -> Plan | None:
         by_name = {spec.name: spec for spec in tools}
         raw = await self._llm.complete(
-            build_messages(tools, question, session_id),
+            build_messages(tools, question, session_id, context=context),
             schema=build_schema(sorted(by_name)),
             max_tokens=CHOICE_MAX_TOKENS,
         )

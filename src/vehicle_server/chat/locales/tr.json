@@ -131,18 +131,31 @@
       "titre",
       "tekle",
       "vurma",
-      "sarsil"
+      "sarsil",
+      "ses",
+      "sesi",
+      "tik",
+      "tikirti",
+      "supap",
+      "subap",
+      "zincir",
+      "sakirti",
+      "vinlama",
+      "ugultu",
+      "titresim"
     ],
     "stat_max": [
       "en yuksek",
       "maksimum",
       "en fazla",
-      "zirve"
+      "zirve",
+      "en yuksegi"
     ],
     "stat_min": [
       "en dusuk",
       "minimum",
-      "en az"
+      "en az",
+      "en dusugu"
     ],
     "stat_mean": [
       "ortalama"
@@ -181,6 +194,100 @@
     ],
     "advice_stop": [
       "\\bdur(?:un|durun|malı)"
+    ],
+    "assumed": "{date} tarihli sürüşünde: {answer}",
+    "no_other_ride": "Kayıtlı geçmişte bu sürüşün öncesinde ya da sonrasında başka bir sürüş yok.",
+    "remembered": "Tamam, şunu hatırlayacağım: {fact}",
+    "forgot": "Unutuldu: {count} kayıtlı bilgi.",
+    "forgot_none": "Buna uyan kayıtlı bir bilgi bulamadım.",
+    "memory_full": "Hafızan dolu. Önce ayarlardan bir bilgiyi sil.",
+    "memory_temporary": "Bu geçici bir sohbet, hiçbir şey kaydedilmez. Bilgi kaydetmek için geçici modu kapat.",
+    "memory_user_only": "Bilgi yalnızca giriş yapmış sürücü için kaydedilebilir.",
+    "memory_empty_fact": "Neyi hatırlamam gerektiğini yaz, örneğin: motorumda sonradan takılmış egzoz var, bunu hatırla.",
+    "symptom_data": "Bunun için katalogda bir açıklama bulamadım ama motosikletin şunları ölçtü: {items}. Bu bir veridir, teşhis değildir.",
+    "months": [
+      "Oca",
+      "Şub",
+      "Mar",
+      "Nis",
+      "May",
+      "Haz",
+      "Tem",
+      "Ağu",
+      "Eyl",
+      "Eki",
+      "Kas",
+      "Ara"
+    ],
+    "date_format": "{day} {month}"
+  },
+  "followups": {
+    "previous": [
+      "ondan onceki",
+      "bir onceki",
+      "onceki",
+      "bir evvelki",
+      "oncesindeki"
+    ],
+    "next": [
+      "ondan sonraki",
+      "bir sonraki",
+      "sonraki"
+    ],
+    "cue": [
+      "peki",
+      "ya da",
+      "ne olacak",
+      "bir de"
+    ],
+    "compare": [
+      "karsilastir",
+      "kiyasla",
+      "ile kiyas",
+      "ile karsilastir"
+    ],
+    "yesterday": [
+      "dun",
+      "dunku"
+    ],
+    "last": [
+      "sonuncu",
+      "en son"
     ]
+  },
+  "memory": {
+    "remember": [
+      "sunu hatirla",
+      "hatirla ki",
+      "hatirla:",
+      "bunu hatirla",
+      "hatirla",
+      "aklinda tut",
+      "not al"
+    ],
+    "forget": [
+      "bunu unut",
+      "sunu unut",
+      "hafizadan sil",
+      "unut"
+    ],
+    "forget_all": [
+      "hepsini unut",
+      "her seyi unut",
+      "hafizayi temizle"
+    ]
+  },
+  "chips": {
+    "previous": "Peki bir öncekinde?",
+    "compare": "Bir önceki sürüşle karşılaştır",
+    "about_coolant": "Peki soğutma suyu?",
+    "about_battery": "Peki akü?",
+    "about_speed": "Peki hız?",
+    "about_rpm": "Peki motor devri?",
+    "about_throttle": "Peki gaz kolu?",
+    "about_fuel": "Peki yakıt?",
+    "summary": "Son sürüşüm nasıldı?",
+    "sessions": "Kaç sürüş kayıtlı?",
+    "faults": "Arıza kataloğunu listele"
   }
 }

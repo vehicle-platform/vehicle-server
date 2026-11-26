@@ -32,7 +32,7 @@ class ModelInfo:
 @runtime_checkable
 class Provider(Protocol):
     async def choose_tool(
-        self, tools: list[ToolSpec], question: str, session_id: str | None
+        self, tools: list[ToolSpec], question: str, session_id: str | None, context: str = ""
     ) -> Plan | None:
         """The validated plan, None when the model chose no tool; ProviderError otherwise."""
         ...

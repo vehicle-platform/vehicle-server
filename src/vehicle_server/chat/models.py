@@ -18,6 +18,15 @@ class ChatRequest(BaseModel):
         default=None, description="Session the question is about (optional)."
     )
     locale: Locale = "tr"
+    conversation_id: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{32}$",
+        description="Continue this stored conversation (user tokens only; 404 if not yours).",
+    )
+    temporary: bool = Field(
+        default=False,
+        description="A temporary chat: nothing is stored and `conversation_id` stays null.",
+    )
 
     @field_validator("session_id")
     @classmethod
@@ -58,3 +67,12 @@ class ChatResponse(BaseModel):
         default=None, description="The raw tool result the numbers in the answer come from."
     )
     elapsed_ms: int
+    conversation_id: str | None = Field(
+        default=None, description="The stored conversation; null for a temporary chat."
+    )
+    chips: list[str] = Field(
+        default_factory=list,
+        description="2-4 follow-up suggestions generated from the tool that ran (D-128 item 5).",
+    )
+    # Internal, never serialized: what the conversation state is updated from.
+    new_state: Any = Field(default=None, exclude=True)

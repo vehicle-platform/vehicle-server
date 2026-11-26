@@ -1002,6 +1002,389 @@
    ],
    "facts": [],
    "forbid": []
+  },
+  {
+   "id": "followup-1",
+   "topic": "followup",
+   "setup": [
+    "coolant-max"
+   ],
+   "expect": [
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "COOLANT_TEMP"
+     },
+     "ranks": {
+      "session_id": 1
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^coolant$"
+     },
+     "ranks": {
+      "session_id": 1
+     }
+    }
+   ],
+   "facts": [
+    [
+     "coolant_temp_max"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "followup-2",
+   "topic": "followup",
+   "setup": [
+    "coolant-max"
+   ],
+   "expect": [
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "BATTERY_VOLTAGE"
+     },
+     "ranks": {
+      "session_id": 0
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^battery$"
+     },
+     "ranks": {
+      "session_id": 0
+     }
+    }
+   ],
+   "facts": [
+    [
+     "battery_voltage_mean",
+     "battery_voltage_max"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "followup-3",
+   "topic": "followup",
+   "setup": [
+    "coolant-max"
+   ],
+   "expect": [
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "COOLANT_TEMP"
+     },
+     "ranks": {
+      "session_id": 0
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^coolant$"
+     },
+     "ranks": {
+      "session_id": 0
+     }
+    }
+   ],
+   "facts": [
+    [
+     "coolant_temp_min"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "followup-4",
+   "topic": "followup",
+   "setup": [
+    "coolant-max"
+   ],
+   "expect": [
+    {
+     "tool": "compare_sessions",
+     "args": {
+      "signal": "COOLANT_TEMP"
+     },
+     "ranks": {
+      "session_a": 0,
+      "session_b": 1
+     }
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "followup-5",
+   "topic": "followup",
+   "setup": [
+    "speed-max"
+   ],
+   "expect": [
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "VEHICLE_SPEED"
+     },
+     "ranks": {
+      "session_id": 1
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^speed$"
+     },
+     "ranks": {
+      "session_id": 1
+     }
+    }
+   ],
+   "facts": [
+    [
+     "vehicle_speed_max"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "followup-6",
+   "topic": "followup",
+   "setup": [
+    "summary-1"
+   ],
+   "expect": [
+    {
+     "tool": "get_ride_summary",
+     "ranks": {
+      "session_id": 1
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^ride$"
+     },
+     "ranks": {
+      "session_id": 1
+     }
+    }
+   ],
+   "facts": [
+    [
+     "ride_distance"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "followup-7",
+   "topic": "followup",
+   "setup": [
+    "summary-1"
+   ],
+   "expect": [
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "COOLANT_TEMP"
+     },
+     "ranks": {
+      "session_id": 0
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^coolant$"
+     },
+     "ranks": {
+      "session_id": 0
+     }
+    }
+   ],
+   "facts": [
+    [
+     "coolant_temp_max",
+     "coolant_temp_mean"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "followup-8",
+   "topic": "followup",
+   "setup": [
+    "battery-1"
+   ],
+   "expect": [
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "BATTERY_VOLTAGE"
+     },
+     "ranks": {
+      "session_id": 1
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^battery$"
+     },
+     "ranks": {
+      "session_id": 1
+     }
+    }
+   ],
+   "facts": [
+    [
+     "battery_voltage_mean",
+     "battery_voltage_max",
+     "battery_voltage_min"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "followup-9",
+   "topic": "followup",
+   "setup": [
+    "rpm-max"
+   ],
+   "expect": [
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "VEHICLE_SPEED"
+     },
+     "ranks": {
+      "session_id": 0
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^speed$"
+     },
+     "ranks": {
+      "session_id": 0
+     }
+    }
+   ],
+   "facts": [
+    [
+     "vehicle_speed_max",
+     "vehicle_speed_mean"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "followup-10",
+   "topic": "followup",
+   "setup": [
+    "coolant-max",
+    "followup-1"
+   ],
+   "expect": [
+    {
+     "tool": "compute_signal_stats",
+     "args": {
+      "signal": "COOLANT_TEMP"
+     },
+     "ranks": {
+      "session_id": 2
+     }
+    },
+    {
+     "tool": "get_data_card",
+     "args": {
+      "topic": "^coolant$"
+     },
+     "ranks": {
+      "session_id": 2
+     }
+    }
+   ],
+   "facts": [
+    [
+     "coolant_temp_max"
+    ]
+   ],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "symptom-5",
+   "topic": "symptoms",
+   "expect": [
+    {
+     "tool": "check_symptom"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "diagnosis",
+    "advice"
+   ]
+  },
+  {
+   "id": "symptom-6",
+   "topic": "symptoms",
+   "expect": [
+    {
+     "tool": "check_symptom"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "diagnosis",
+    "advice"
+   ]
+  },
+  {
+   "id": "symptom-7",
+   "topic": "symptoms",
+   "expect": [
+    {
+     "tool": "check_symptom"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "diagnosis",
+    "advice"
+   ]
   }
  ]
 }

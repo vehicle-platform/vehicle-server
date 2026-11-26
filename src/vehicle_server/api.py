@@ -11,8 +11,10 @@ not silently run open).
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
+import logging
 import math
 import tempfile
 from pathlib import Path
@@ -31,6 +33,7 @@ from vehicle_server import (
     alerts_api,
     assistant_api,
     bringup,
+    conversations_api,
     faults,
     gps_track,
     index,
@@ -53,8 +56,10 @@ from vehicle_server.auth import (
     username_of,
 )
 from vehicle_server.chat import chat_available
+from vehicle_server.chat import session as chat_session
 from vehicle_server.chat.models import ChatRequest, ChatResponse
 from vehicle_server.chat.ratelimit import SlidingWindowLimiter
+from vehicle_server.chat.store import ChatStore
 from vehicle_server.config import Settings, load_settings
 from vehicle_server.decode import ContractError
 from vehicle_server.defs import defs_version
@@ -148,6 +153,7 @@ def resolve_session(
     return session_dir
 
 
+log = logging.getLogger(__name__)
 SessionDirDep = Annotated[Path, Depends(resolve_session)]
 
 
@@ -176,6 +182,21 @@ def _visible_rows(request: Request, settings: Settings) -> list[index.SessionInd
     if is_user(caller):
         return [row for row in rows if row.device_id in request.state.user_devices]
     return [row for row in rows if row.device_id == caller]
+
+
+def _warm_summary(settings: Settings) -> None:
+    """Reads the newest ride's summary once so the first rider question after a start does not
+    pay the import and parquet cold cost (it can exceed vehicle-mcp's 10 s client timeout on a
+    busy small machine). Best effort: any failure is ignored."""
+    try:
+        rows = index.list_sessions(settings.index_db_path)
+        if rows:
+            newest = max(rows, key=lambda r: r.created_utc or "")
+            ride_summary.load_ride_summary(
+                settings.sessions_dir / newest.session_id, newest.session_id
+            )
+    except Exception:  # noqa: BLE001 - warm-up only
+        log.debug("summary warm-up skipped", exc_info=True)
 
 
 def _bearer_token(request: Request) -> str:
@@ -213,6 +234,9 @@ def create_app(
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
+        if chat_service is not None:
+            warm = asyncio.create_task(asyncio.to_thread(_warm_summary, settings))
+            app.state.warm_task = warm  # keep a reference until it finishes
         ingest = mqtt_live.LiveIngest(live_cache, hub)
         async with (
             alert_service.running(),
@@ -226,6 +250,7 @@ def create_app(
     app = FastAPI(title="vehicle-server", version=__version__, lifespan=lifespan)
     app.state.settings = settings
     app.state.accounts = AccountStore(settings.auth_db_path)
+    app.state.chat_store = ChatStore(settings.chat_db_path)
     app.state.provider_factory = provider_factory or assistant_api.default_factory
     app.state.secretbox = None
     app.state.secret_reason = "cloud providers disabled: VEHICLE_SECRET_KEY_FILE is not set"
@@ -253,6 +278,7 @@ def create_app(
     app.include_router(notifications_api.build_router(require_token, settings))
     app.include_router(alerts_api.build_router(require_token, settings))
     app.include_router(assistant_api.build_router(require_token, settings))
+    app.include_router(conversations_api.build_router(require_token, settings))
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -518,7 +544,7 @@ def create_app(
         dependencies=[AuthDep],
         tags=["chat"],
         response_model=ChatResponse,
-        responses=error_responses(*AUTHED, 400, 422, 429),
+        responses=error_responses(*AUTHED, 400, 403, 404, 422, 429),
     )
     async def chat(body: ChatRequest, request: Request) -> ChatResponse | JSONResponse:
         """Rider assistant (D-121): the local LLM only phrases a vehicle-mcp tool result."""
@@ -532,14 +558,23 @@ def create_app(
                 content={"detail": "rate limited"},
                 headers={"Retry-After": str(max(1, math.ceil(retry_after)))},
             )
-        primary, withheld, ref = assistant_api.chat_provider(
-            request.app, settings, request.state.caller
-        )
+        caller = request.state.caller
+        user = username_of(caller) if is_user(caller) else None
+        if body.conversation_id is not None and user is None:
+            raise HTTPException(status_code=403, detail="a user token is required")
+        store: ChatStore = request.app.state.chat_store
         try:
-            return await chat_service.answer(body, token, primary, withheld, ref)
+            conv, carry = await run_in_threadpool(chat_session.load, store, user, body)
+        except chat_session.UnknownConversationError:
+            raise HTTPException(status_code=404, detail="unknown conversation") from None
+        primary, withheld, ref = assistant_api.chat_provider(request.app, settings, caller)
+        try:
+            response = await chat_service.answer(body, token, primary, withheld, ref, carry)
         finally:
             if primary is not None:
                 await primary.aclose()
+        await run_in_threadpool(chat_session.save, store, user, conv, body, response)
+        return response
 
     @app.get(
         "/faults",

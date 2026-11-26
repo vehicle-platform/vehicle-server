@@ -501,7 +501,16 @@ def test_chat_uses_the_users_provider(tmp_path: Path) -> None:
     configure(w, token)
     out = ask(w, token)
     assert out["answer"] == "Sürüş yaklaşık 12,3 km sürdü." and out["source"] == "llm"
-    assert set(out) == {"answer", "source", "model", "tool", "result", "elapsed_ms"}
+    assert set(out) == {
+        "answer",
+        "source",
+        "model",
+        "tool",
+        "result",
+        "elapsed_ms",
+        "conversation_id",
+        "chips",
+    }
     assert out["model"] == {
         "provider_id": "anthropic",
         "label": "Anthropic Claude",

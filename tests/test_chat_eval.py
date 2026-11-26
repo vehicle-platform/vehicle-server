@@ -128,6 +128,8 @@ def test_run_waits_on_rate_limit_then_records_http_errors() -> None:
     calls = {"n": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.method != "POST":
+            return httpx.Response(200, json=[])
         calls["n"] += 1
         if calls["n"] == 1:
             return httpx.Response(429, headers={"Retry-After": "2"})
