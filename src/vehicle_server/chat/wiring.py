@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from vehicle_server.chat import budget
 from vehicle_server.chat.llm import OpenAiCompatLlm
 from vehicle_server.chat.models import ModelUsed
 from vehicle_server.chat.pool import McpSessionPool
@@ -30,4 +31,11 @@ def build_chat_service(settings: Settings) -> ChatService:
         return pool.lease(token)
 
     local = ModelUsed(provider_id="local", label=PRESETS[0].label, model=settings.llm_model)
-    return ChatService(llm, runner_factory, local, on_close=pool.aclose)
+    return ChatService(
+        llm,
+        runner_factory,
+        local,
+        on_close=pool.aclose,
+        local_budgets=budget.parse(settings.chat_budget_local, budget.LOCAL),
+        cloud_budgets=budget.parse(settings.chat_budget_cloud, budget.CLOUD),
+    )

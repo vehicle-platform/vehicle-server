@@ -157,7 +157,7 @@ def test_missing_session_uses_newest_session(tmp_path: Path) -> None:
     llm = FakeLlm(choice("get_ride_summary"), "x")
     client, runner = make_client(tmp_path, llm)
     ask(client)
-    assert runner.calls[0] == ("list_sessions", {"limit": 1})
+    assert runner.calls[0] == ("list_sessions", {"limit": 200})
     assert runner.calls[1] == ("get_ride_summary", {"session_id": SID})
 
 

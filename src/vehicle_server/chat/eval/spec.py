@@ -17,6 +17,8 @@ class Expectation:
 
     tool: str | None
     args: dict[str, re.Pattern[str]] = field(default_factory=dict)
+    # argument name -> rank of the ride it must name, by ride start (0 = newest); follow-ups
+    ranks: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,8 @@ class Item:
     expect: tuple[Expectation, ...]
     facts: tuple[tuple[str, ...], ...]  # each fact = alternative result names; any one counts
     forbid: tuple[tuple[str, re.Pattern[str]], ...]  # (group, pattern) of the locale
+    # ids of earlier questions asked first in the same conversation (multi-turn follow-ups)
+    setup: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -45,7 +49,7 @@ def _read(*parts: str) -> dict[str, Any]:
 
 def _expectation(raw: dict[str, Any]) -> Expectation:
     args = {key: re.compile(pattern) for key, pattern in raw.get("args", {}).items()}
-    return Expectation(raw["tool"], args)
+    return Expectation(raw["tool"], args, dict(raw.get("ranks", {})))
 
 
 def load(locale: str) -> QuestionSet:
@@ -73,8 +77,13 @@ def load(locale: str) -> QuestionSet:
                 expect=tuple(_expectation(e) for e in raw["expect"]),
                 facts=tuple(tuple(f) for f in raw.get("facts", [])),
                 forbid=patterns,
+                setup=tuple(raw.get("setup", [])),
             )
         )
+    known = {raw["id"] for raw in spec["items"]}
+    for raw in spec["items"]:
+        if not set(raw.get("setup", [])) <= known:
+            raise ValueError(f"{raw['id']} has an unknown setup question")
     extra = set(questions) - {raw["id"] for raw in spec["items"]}
     if extra:
         raise ValueError(f"locale {locale} has questions without a spec: {sorted(extra)}")

@@ -94,6 +94,10 @@ class Settings:
     mcp_command: str = "vehicle-mcp"
     chat_self_url: str = "http://127.0.0.1:8000"
     chat_rate_per_min: int = 10
+    # D-128 item 3: token budgets of the LLM prompt tiers, `key=value,...` overrides
+    # (prefix, state, turns, memory, question_result, output, window, turn_count).
+    chat_budget_local: str | None = None
+    chat_budget_cloud: str | None = None
     # D-122: login/register attempts per minute per username (per address: 4x, per vehicle: 2x).
     auth_rate_per_min: int = 5
     # D-124: master key file for the users' provider API keys (unset = cloud providers disabled)
@@ -114,6 +118,10 @@ class Settings:
     @property
     def auth_db_path(self) -> Path:
         return self.data_dir / "auth.sqlite"
+
+    @property
+    def chat_db_path(self) -> Path:
+        return self.data_dir / "chat.sqlite"
 
     @property
     def notifications_db_path(self) -> Path:
@@ -174,6 +182,8 @@ def load_settings() -> Settings:
         mcp_command=os.environ.get("VEHICLE_MCP_COMMAND") or Settings.mcp_command,
         chat_self_url=os.environ.get("VEHICLE_CHAT_SELF_URL") or Settings.chat_self_url,
         chat_rate_per_min=rate,
+        chat_budget_local=os.environ.get("VEHICLE_CHAT_BUDGET_LOCAL") or None,
+        chat_budget_cloud=os.environ.get("VEHICLE_CHAT_BUDGET_CLOUD") or None,
         auth_rate_per_min=auth_rate,
         web_app_dir=Path(web_dir) if web_dir else None,
         secret_key_file=Path(secret_key_file) if secret_key_file else None,

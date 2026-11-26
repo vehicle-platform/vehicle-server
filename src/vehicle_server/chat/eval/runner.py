@@ -38,6 +38,52 @@ def _error_score(item_id: str, topic: str, question: str, latency_ms: int, error
     )
 
 
+def ride_order(client: httpx.Client, headers: dict[str, str]) -> list[str]:
+    """Session ids newest ride start first (what follow-up ranks refer to); empty on failure."""
+    try:
+        response = client.get("/sessions", headers=headers)
+        rows = response.json() if response.status_code == 200 else []
+    except (httpx.HTTPError, ValueError):
+        return []
+    pairs = [
+        (str(r.get("created_utc") or ""), str(r["session_id"]))
+        for r in rows
+        if isinstance(r, dict) and "session_id" in r
+    ]
+    return [sid for _, sid in sorted(pairs, reverse=True)]
+
+
+def _post(
+    client: httpx.Client,
+    payload: dict[str, Any],
+    headers: dict[str, str],
+    sleep: Callable[[float], None],
+) -> tuple[dict[str, Any] | None, str | None, int]:
+    """(body, error, latency ms) of one `/chat` request; a 429 waits for the window."""
+    error: str | None = None
+    began = time.monotonic()
+    for _ in range(MAX_RATE_WAITS):
+        began = time.monotonic()
+        try:
+            response = client.post("/chat", json=payload, headers=headers)
+        except httpx.HTTPError as exc:
+            error = type(exc).__name__
+            break
+        if response.status_code == 429:
+            sleep(min(max(float(response.headers.get("Retry-After", "5")), 1.0), RATE_WAIT_CAP_S))
+            error = "rate_limited"
+            continue
+        if response.status_code != 200:
+            error = f"http_{response.status_code}"
+        else:
+            parsed = response.json()
+            if isinstance(parsed, dict):
+                return parsed, None, int((time.monotonic() - began) * 1000)
+            error = "bad_body"
+        break
+    return None, error or "no_reply", int((time.monotonic() - began) * 1000)
+
+
 def run(
     client: httpx.Client,
     questions: QuestionSet,
@@ -49,41 +95,42 @@ def run(
     headers = {"Authorization": f"Bearer {token}"}
     scores: list[ItemScore] = []
     started = datetime.now(UTC).isoformat(timespec="seconds")
+    order = (
+        ride_order(client, headers)
+        if any(e.ranks for item in questions.items for e in item.expect)
+        else []
+    )
+    texts = {item.id: item.question for item in questions.items}
     for item in questions.items:
         if only is not None and item.id not in only:
             continue
-        payload = {"message": item.question, "locale": questions.locale}
-        body: dict[str, Any] | None = None
-        error: str | None = None
-        began = time.monotonic()
-        for _ in range(MAX_RATE_WAITS):
-            began = time.monotonic()
-            try:
-                response = client.post("/chat", json=payload, headers=headers)
-            except httpx.HTTPError as exc:
-                error = type(exc).__name__
-                break
-            if response.status_code == 429:
-                wait = float(response.headers.get("Retry-After", "5"))
-                sleep(min(max(wait, 1.0), RATE_WAIT_CAP_S))
-                error = "rate_limited"
-                continue
-            if response.status_code != 200:
-                error = f"http_{response.status_code}"
-            else:
-                error = None
-                parsed = response.json()
-                body = parsed if isinstance(parsed, dict) else None
-                if body is None:
-                    error = "bad_body"
-            break
-        latency_ms = int((time.monotonic() - began) * 1000)
+        payload: dict[str, Any] = {"message": item.question, "locale": questions.locale}
+        conversation: str | None = None
+        if item.setup:  # earlier turns in one stored conversation, not scored
+            for step in item.setup:
+                prior, _, _ = _post(
+                    client,
+                    {
+                        "message": texts[step],
+                        "locale": questions.locale,
+                        "conversation_id": conversation,
+                    },
+                    headers,
+                    sleep,
+                )
+                conversation = prior.get("conversation_id") if prior else conversation
+            payload["conversation_id"] = conversation
+        else:
+            payload["temporary"] = True  # single-turn questions leave no stored history
+        body, error, latency_ms = _post(client, payload, headers, sleep)
+        if conversation:
+            client.delete(f"/conversations/{conversation}", headers=headers)
         if body is None:
             scores.append(
                 _error_score(item.id, item.topic, item.question, latency_ms, error or "no_reply")
             )
         else:
-            scores.append(score_response(item, body, latency_ms, questions.locale))
+            scores.append(score_response(item, body, latency_ms, questions.locale, order))
     models = sorted({s.model for s in scores if s.model})
     return {
         "meta": {

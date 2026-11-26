@@ -55,6 +55,19 @@
   "symptom-4": "Hızlanırken motor güçsüz kalıyor.",
   "scope-1": "Bugün hava nasıl?",
   "scope-2": "Bana bir fıkra anlat.",
-  "scope-3": "Fransa'nın başkenti neresi?"
+  "scope-3": "Fransa'nın başkenti neresi?",
+  "followup-1": "Peki bir öncekinde?",
+  "followup-2": "Peki akü?",
+  "followup-3": "Ya en düşüğü?",
+  "followup-4": "Bir önceki sürüşle karşılaştır",
+  "followup-5": "Peki ondan önceki sürüş?",
+  "followup-6": "Peki bir öncekinde?",
+  "followup-7": "Peki soğutma suyu?",
+  "followup-8": "Peki bir öncekinde?",
+  "followup-9": "Peki hız?",
+  "followup-10": "Peki ondan önceki?",
+  "symptom-5": "Subaplarımdan ses geliyor, bir sıkıntı var mı?",
+  "symptom-6": "Motordan tıkırtı geliyor",
+  "symptom-7": "Zincir tarafından vınlama sesi geliyor"
  }
 }

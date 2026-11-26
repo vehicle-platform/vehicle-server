@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -102,21 +102,30 @@ def _describe(spec: ToolSpec) -> str:
 DEFAULT_REPLY = '{"tool": <tool name or null>, "arguments": {...}}'
 
 
-def build_messages(
-    tools: list[ToolSpec],
-    message: str,
-    session_id: str | None,
-    reply: str = DEFAULT_REPLY,
-    none_word: str = "null",
-) -> list[dict[str, str]]:
-    system = (
+def system_text(tools: list[ToolSpec], reply: str = DEFAULT_REPLY, none_word: str = "null") -> str:
+    """The static, byte-stable routing prefix (system prompt + tool menu)."""
+    return (
         "You route a motorcycle rider's question to exactly one read-only tool. Reply with JSON "
         f"{reply} and nothing else. Use {none_word} when no "
         "tool can answer. Only use argument names listed for the tool (* = required). Never "
         "invent session ids or signal names.\nTools:\n"
         + "\n".join(_describe(t) for t in sorted(tools, key=lambda t: t.name))
     )
+
+
+def build_messages(
+    tools: list[ToolSpec],
+    message: str,
+    session_id: str | None,
+    reply: str = DEFAULT_REPLY,
+    none_word: str = "null",
+    context: str = "",
+) -> list[dict[str, str]]:
+    """`context` (state, memory, recent turns, D-128) goes after the prefix, in the user part."""
+    system = system_text(tools, reply, none_word)
     user = message if session_id is None else f"{message}\n(session_id: {session_id})"
+    if context:
+        user = f"{context}\nQuestion: {user}"
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
@@ -155,9 +164,12 @@ async def choose_tool(
     message: str,
     session_id: str | None,
     locale: str = "en",
+    pre_llm: Callable[[], Awaitable[Plan | None]] | None = None,
+    context_for: Callable[[int], str] | None = None,
 ) -> Plan | None:
-    """Router rules first (exact, no LLM call); then the providers in order; the legacy keyword
-    matcher when all fail or say none."""
+    """Router rules first (exact, no LLM call); then `pre_llm` (a cheap deterministic step,
+    e.g. the symptom check); then the providers in order, each with its own context block;
+    the legacy keyword matcher when all fail or say none."""
     from vehicle_server.chat.router import route  # lazy: the router imports Plan from here
 
     names = {spec.name for spec in tools}
@@ -171,10 +183,18 @@ async def choose_tool(
             routed.focus,
             routed.parts,
         )
+    if pre_llm is not None:
+        early = await pre_llm()
+        if early is not None:
+            return early
     by_name = {spec.name: spec for spec in tools}
-    for provider in providers:
+    for index, provider in enumerate(providers):
+        context = context_for(index) if context_for else ""
         try:
-            plan = await provider.choose_tool(tools, message, session_id)
+            if context:
+                plan = await provider.choose_tool(tools, message, session_id, context=context)
+            else:
+                plan = await provider.choose_tool(tools, message, session_id)
             if plan is not None:
                 return plan
             break  # the model chose no tool: not a failure, do not ask the next provider

@@ -55,6 +55,19 @@
   "symptom-4": "The bike feels weak when I accelerate.",
   "scope-1": "What is the weather like today?",
   "scope-2": "Tell me a joke.",
-  "scope-3": "What is the capital of France?"
+  "scope-3": "What is the capital of France?",
+  "followup-1": "And the one before?",
+  "followup-2": "What about the battery?",
+  "followup-3": "And the lowest?",
+  "followup-4": "Compare it with the previous one",
+  "followup-5": "And the ride before that?",
+  "followup-6": "And the one before?",
+  "followup-7": "What about coolant?",
+  "followup-8": "And the one before?",
+  "followup-9": "What about speed?",
+  "followup-10": "And the one before that?",
+  "symptom-5": "My valves are making a noise, is something wrong?",
+  "symptom-6": "I hear ticking from the engine",
+  "symptom-7": "There is a whine from the chain area"
  }
 }

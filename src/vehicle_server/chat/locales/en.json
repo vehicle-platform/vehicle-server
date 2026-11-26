@@ -145,7 +145,14 @@
       "sluggish",
       "rough",
       "misfire",
-      "jerk"
+      "jerk",
+      "ticking",
+      "tapping",
+      "rattle",
+      "valve",
+      "chain",
+      "whine",
+      "vibration"
     ],
     "stat_max": [
       "highest",
@@ -199,6 +206,112 @@
     ],
     "advice_stop": [
       "\\b(?:stop|pull over)\\b"
+    ],
+    "assumed": "On your {date} ride: {answer}",
+    "no_other_ride": "There is no other ride before or after that one in the recorded history.",
+    "remembered": "Okay, I will remember: {fact}",
+    "forgot": "Forgotten: {count} saved fact(s).",
+    "forgot_none": "I found no saved fact matching that.",
+    "memory_full": "Your memory is full. Delete a fact in the settings first.",
+    "memory_temporary": "This is a temporary chat and nothing is saved. Turn it off to save facts.",
+    "memory_user_only": "Facts can only be saved for a signed-in rider.",
+    "memory_empty_fact": "Tell me what to remember, for example: remember that my bike has an aftermarket exhaust.",
+    "symptom_data": "I have no catalog description for this, but here is what your bike measured: {items}. This is data, not a diagnosis.",
+    "months": [
+      "Jan",
+      "Feb",
+      "Mar",
+      "Apr",
+      "May",
+      "Jun",
+      "Jul",
+      "Aug",
+      "Sep",
+      "Oct",
+      "Nov",
+      "Dec"
+    ],
+    "date_format": "{day} {month}"
+  },
+  "followups": {
+    "previous": [
+      "the one before",
+      "one before",
+      "previous ride",
+      "previous one",
+      "before that",
+      "the earlier one",
+      "earlier ride",
+      "the ride before"
+    ],
+    "next": [
+      "the one after",
+      "next ride",
+      "the next one",
+      "the one after that",
+      "the later one"
+    ],
+    "cue": [
+      "what about",
+      "how about",
+      "and the",
+      "and my",
+      "and what",
+      "and for",
+      "what of"
+    ],
+    "compare": [
+      "compare it",
+      "compare that",
+      "compare with",
+      "compare to",
+      "versus",
+      "vs "
+    ],
+    "yesterday": [
+      "yesterday",
+      "the day before"
+    ],
+    "last": [
+      "the last one",
+      "last one",
+      "the latest one"
     ]
+  },
+  "memory": {
+    "remember": [
+      "remember that",
+      "please remember",
+      "remember:",
+      "remember this",
+      "note that",
+      "keep in mind that"
+    ],
+    "forget": [
+      "forget that",
+      "forget about",
+      "forget",
+      "delete from memory",
+      "remove from memory"
+    ],
+    "forget_all": [
+      "forget everything",
+      "clear my memory",
+      "clear memory",
+      "forget all"
+    ]
+  },
+  "chips": {
+    "previous": "And the one before?",
+    "compare": "Compare it with the previous ride",
+    "about_coolant": "What about coolant?",
+    "about_battery": "What about the battery?",
+    "about_speed": "What about speed?",
+    "about_rpm": "What about engine speed?",
+    "about_throttle": "What about the throttle?",
+    "about_fuel": "What about fuel?",
+    "summary": "How was my last ride?",
+    "sessions": "How many rides are recorded?",
+    "faults": "List the fault catalog"
   }
 }

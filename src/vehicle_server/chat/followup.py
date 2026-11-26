@@ -1,0 +1,179 @@
+"""Deterministic follow-up resolution (D-128 item 2b): references in a question are resolved
+against the conversation state before any tool choice or LLM call.
+
+Handled (words from the locale `followups` tables, D-125):
+- "and the one before?" / "the next one": the same question on the previous / next ride by
+  ride start time;
+- "what about coolant?" / "and the lowest?": the same ride, a new topic or statistic part;
+- "compare it with yesterday / the last one": `compare_sessions` of the carried ride and the
+  other one.
+Anything not resolvable returns None and the normal path runs.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import date, timedelta
+from functools import cache
+from importlib import resources
+from typing import Any
+
+from vehicle_server.chat.keywords import LOCALES, normalize
+from vehicle_server.chat.planner import Plan
+from vehicle_server.chat.router import (
+    CARD_TOPICS,
+    SIGNAL_TOPICS,
+    SIGNALS,
+    STAT_PARTS,
+    _has,
+    load_routes,
+    route,
+)
+from vehicle_server.chat.state import ConvState
+
+Ride = tuple[str, str]  # (session_id, ride start created_utc), newest start first
+RideLister = Callable[[], Awaitable[list[Ride]]]
+MAX_FOLLOWUP_WORDS = 8  # a longer question is a fresh question, not a reference
+
+
+@dataclass(frozen=True)
+class Resolution:
+    plan: Plan | None  # None with a `notice`: the reference cannot be satisfied
+    session_id: str  # the ride the answer is about, named in the answer
+    ride_date: str | None
+    notice: str | None = None  # answers-table key of a fixed reply (e.g. `no_other_ride`)
+
+
+@cache
+def load_followups() -> dict[str, tuple[str, ...]]:
+    merged: dict[str, list[str]] = {}
+    for locale in LOCALES:
+        raw = resources.files("vehicle_server.chat").joinpath("locales", f"{locale}.json")
+        for rule, words in json.loads(raw.read_text(encoding="utf-8")).get("followups", {}).items():
+            merged.setdefault(rule, []).extend(normalize(w).strip() for w in words)
+    return {rule: tuple(words) for rule, words in merged.items()}
+
+
+def _rebuild(state: ConvState, session_id: str) -> Plan | None:
+    """The previous question's plan on another ride."""
+    if state.tool is None or state.tool in ("compare_sessions", "query_ride_history"):
+        return None
+    if "session_id" not in state.arguments:
+        return None
+    args = {**state.arguments, "session_id": session_id}
+    parts = tuple(p for p in (state.metric or "").split(",") if p)
+    return Plan(state.tool, args, state.topic, parts)
+
+
+def _is_followup_shape(text: str) -> bool:
+    return len(text.split()) <= MAX_FOLLOWUP_WORDS
+
+
+async def resolve(
+    message: str,
+    state: ConvState,
+    tool_names: set[str],
+    list_rides: RideLister,
+    session_id_pinned: str | None = None,
+    locale: str = "en",
+) -> Resolution | None:
+    if state.empty or state.session_id is None or session_id_pinned is not None:
+        return None
+    text = normalize(message)
+    words = load_followups()
+    wants_compare = _has(text, words["compare"])
+    if not _is_followup_shape(text) and not wants_compare:
+        return None
+    if wants_compare:
+        return await _compare(text, state, tool_names, list_rides)
+    for rule, offset in (("previous", 1), ("next", -1)):
+        if _has(text, words[rule]):
+            return await _neighbour(offset, state, tool_names, list_rides)
+    return _refocus(message, text, state, tool_names, locale)
+
+
+def _made(plan: Plan | None, sid: str, ride_date: str | None, names: set[str]) -> Resolution | None:
+    return Resolution(plan, sid, ride_date) if plan and plan.tool in names else None
+
+
+async def _shifted(state: ConvState, list_rides: RideLister, offset: int) -> Ride | None:
+    rides = await list_rides()
+    ids = [sid for sid, _ in rides]
+    if state.session_id not in ids:
+        return None
+    index = ids.index(state.session_id) + offset
+    return rides[index] if 0 <= index < len(rides) else None
+
+
+async def _compare(
+    text: str, state: ConvState, names: set[str], list_rides: RideLister
+) -> Resolution | None:
+    """compare it with yesterday / the previous one: the carried ride against another."""
+    assert state.session_id is not None
+    words, routes = load_followups(), load_routes()
+    if "compare_sessions" not in names:
+        return None
+    signal = state.arguments.get("signal") or next(
+        (SIGNALS[t] for t in SIGNAL_TOPICS if _has(text, routes[t])), None
+    )
+    if signal is None:
+        return None
+    target: Ride | None = None
+    if _has(text, words["yesterday"]) and state.ride_date:
+        day = (date.fromisoformat(state.ride_date) - timedelta(days=1)).isoformat()
+        target = next(((s, c) for s, c in await list_rides() if c[:10] == day), None)
+    elif _has(text, words["previous"]) or _has(text, words["last"]):
+        target = await _shifted(state, list_rides, 1)
+    if target is None:
+        return None
+    args = {"session_a": state.session_id, "session_b": target[0], "signal": signal}
+    return _made(
+        Plan("compare_sessions", args, "compare"), state.session_id, state.ride_date, names
+    )
+
+
+async def _neighbour(
+    offset: int, state: ConvState, names: set[str], list_rides: RideLister
+) -> Resolution | None:
+    """The one before / after: the previous question on the adjacent ride by start time."""
+    assert state.session_id is not None
+    plan = _rebuild(state, state.session_id)
+    if plan is None:
+        return None
+    ride = await _shifted(state, list_rides, offset)
+    if ride is None:
+        return Resolution(None, state.session_id, state.ride_date, "no_other_ride")
+    plan = _rebuild(state, ride[0])
+    return _made(plan, ride[0], ride[1][:10], names)
+
+
+def _refocus(
+    message: str, text: str, state: ConvState, names: set[str], locale: str
+) -> Resolution | None:
+    """what about <topic> / and the <part>: the same ride, a new topic or statistic part."""
+    assert state.session_id is not None
+    words, routes = load_followups(), load_routes()
+    topic = next((t for t in (*SIGNAL_TOPICS, *CARD_TOPICS) if _has(text, routes[t])), None)
+    cue = _has(text, words["cue"])
+    if topic and (cue or len(text.split()) <= 4):
+        plan = route(message, names, state.session_id, locale)
+        return _made(plan, state.session_id, state.ride_date, names)
+    parts = tuple(p for p in STAT_PARTS if _has(text, routes[f"stat_{p}"]))
+    if parts and (cue or len(text.split()) <= 4) and state.tool == "compute_signal_stats":
+        base = _rebuild(state, state.session_id)
+        if base is not None:
+            plan = Plan(base.tool, base.arguments, base.focus, parts)
+            return _made(plan, state.session_id, state.ride_date, names)
+    return None
+
+
+def ride_order(rows: Any) -> list[Ride]:
+    """`(session_id, created_utc)` sorted by ride start, newest first (never import order)."""
+    out: list[Ride] = []
+    for row in rows if isinstance(rows, list) else []:
+        if isinstance(row, dict) and isinstance(row.get("session_id"), str):
+            created = row.get("created_utc")
+            out.append((row["session_id"], created if isinstance(created, str) else ""))
+    return sorted(out, key=lambda r: (r[1], r[0]), reverse=True)

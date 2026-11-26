@@ -144,10 +144,10 @@ class AnthropicProvider:
         return str(text.strip())
 
     async def choose_tool(
-        self, tools: list[ToolSpec], question: str, session_id: str | None
+        self, tools: list[ToolSpec], question: str, session_id: str | None, context: str = ""
     ) -> Plan | None:
         by_name = {spec.name: spec for spec in tools}
-        built = build_messages(tools, question, session_id, _REPLY, f'"{NO_TOOL}"')
+        built = build_messages(tools, question, session_id, _REPLY, f'"{NO_TOOL}"', context=context)
         raw = await self._text(
             built[0]["content"], built[1:], CHOICE_MAX_TOKENS, choice_schema(sorted(by_name))
         )

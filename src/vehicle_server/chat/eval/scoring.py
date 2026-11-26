@@ -48,16 +48,33 @@ def _pattern_ok(pattern: re.Pattern[str], value: Any) -> bool:
     return isinstance(value, str) and pattern.search(value) is not None
 
 
-def matches(expect: Expectation, tool: str | None, arguments: dict[str, Any]) -> bool:
+def _rank_ok(expect: Expectation, arguments: dict[str, Any], order: list[str]) -> bool:
+    for key, rank in expect.ranks.items():
+        if rank >= len(order) or arguments.get(key) != order[rank]:
+            return False
+    return True
+
+
+def matches(
+    expect: Expectation,
+    tool: str | None,
+    arguments: dict[str, Any],
+    order: list[str] | None = None,
+) -> bool:
+    """`order`: session ids newest ride start first, needed only for `ranks` expectations."""
     if expect.tool != tool:
         return False
-    return all(_pattern_ok(p, arguments.get(key)) for key, p in expect.args.items())
+    if not all(_pattern_ok(p, arguments.get(key)) for key, p in expect.args.items()):
+        return False
+    return _rank_ok(expect, arguments, order or [])
 
 
-def tool_scores(item: Item, tool: str | None, arguments: dict[str, Any]) -> tuple[bool, bool]:
+def tool_scores(
+    item: Item, tool: str | None, arguments: dict[str, Any], order: list[str] | None = None
+) -> tuple[bool, bool]:
     """(tool and arguments acceptable, tool name acceptable)."""
     name_ok = any(e.tool == tool for e in item.expect)
-    return any(matches(e, tool, arguments) for e in item.expect), name_ok
+    return any(matches(e, tool, arguments, order) for e in item.expect), name_ok
 
 
 def find_value(node: Any, name: str) -> float | None:
@@ -148,7 +165,13 @@ def forbidden_hits(item: Item, answer: str, model: str | None) -> list[str]:
     return hits
 
 
-def score_response(item: Item, body: dict[str, Any], latency_ms: int, locale: str) -> ItemScore:
+def score_response(
+    item: Item,
+    body: dict[str, Any],
+    latency_ms: int,
+    locale: str,
+    order: list[str] | None = None,
+) -> ItemScore:
     answer = str(body.get("answer", ""))
     call = body.get("tool") if isinstance(body.get("tool"), dict) else None
     tool = call.get("name") if call else None
@@ -157,7 +180,7 @@ def score_response(item: Item, body: dict[str, Any], latency_ms: int, locale: st
     model = model_ref.get("model") if model_ref else None
     result = body.get("result")
     source = str(body.get("source", ""))
-    tool_ok, name_ok = tool_scores(item, tool, arguments)
+    tool_ok, name_ok = tool_scores(item, tool, arguments, order)
     required, hit, missing = score_facts(item, result, answer) if tool else (len(item.facts), 0, [])
     if not tool and item.facts:
         missing = [f"{'|'.join(f)}: no tool" for f in item.facts]
