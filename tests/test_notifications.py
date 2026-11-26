@@ -163,7 +163,7 @@ def test_upload_generates_the_three_kinds(env, demo_zips):
     assert "yaklaşık 57 sn içinde ısınıyor" in outlook["body"]
     assert set(summary) == {
         "id", "vehicle_id", "kind", "severity", "title", "body",
-        "session_id", "fault_id", "created_utc", "read",
+        "session_id", "fault_id", "rule_id", "created_utc", "read",
     }  # fmt: skip
 
 

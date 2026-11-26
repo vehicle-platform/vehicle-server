@@ -27,6 +27,7 @@ if _DEFS_PYTHON.is_dir() and str(_DEFS_PYTHON) not in sys.path:
 try:
     import vehicle_defs  # noqa: E402
     from vehicle_defs import (  # noqa: E402
+        alert_rules,
         ble,
         position,
         uds,
@@ -74,6 +75,7 @@ def defs_version() -> str:
 
 __all__ = [
     "vehicle_defs",
+    "alert_rules",
     "ble",
     "position",
     "uds",

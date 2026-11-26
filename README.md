@@ -168,9 +168,20 @@ After each ride ingest (upload or CLI import; a failure is logged, recorded as `
 
 | Method & path | Description |
 |---|---|
-| `GET /notifications?since_id=0&limit=50` | `limit` 1..100. Returns `{notifications: [{id, vehicle_id\|null, kind: ride_summary\|fault\|data_quality\|outlook, severity: info\|warning\|critical, title, body, session_id\|null, fault_id\|null, created_utc, read}], latest_id}` ordered by `id` ascending. `latest_id` is the id of the last item returned (or `since_id` when none), so a client that polls with `since_id=latest_id` never skips a row. Scope: the operator and `reader` devices see all; a user the devices of its vehicles; a device token the devices of its own vehicle (itself when unbound). |
+| `GET /notifications?since_id=0&limit=50` | `limit` 1..100. Returns `{notifications: [{id, vehicle_id\|null, kind: ride_summary\|fault\|data_quality\|outlook\|anomaly, severity: info\|warning\|critical, title, body, session_id\|null, fault_id\|null, rule_id\|null, created_utc, read}], latest_id}` ordered by `id` ascending. `latest_id` is the id of the last item returned (or `since_id` when none), so a client that polls with `since_id=latest_id` never skips a row. Scope: the operator and `reader` devices see all; a user the devices of its vehicles; a device token the devices of its own vehicle (itself when unbound). |
 | `POST /notifications/{id}/read` | `204`; `404` for an id outside the caller's scope (same as an unknown id). |
 | `POST /notifications/read-all` | `204`. |
+
+### In-ride alerts (D-129, PROVISIONAL)
+
+`alerts/engine.py` is a pure, deterministic evaluator of the `vehicle_defs.alert_rules` rules (nothing is hand-written here, invariant 2): per device and rule a state machine idle -> pending (debounce `sustain_s`) -> firing -> clearing (hysteresis band, then a clear hold of `min(sustain_s, 5 s)`) -> idle, with gates, `above`/`below`/`rate_*` (least-squares slope over `rate_window_s`)/`absent` conditions, per-rule cooldown and a per-ride cap on spoken alerts. A ride starts with the first sample after at least 60 s of silence and that silence ends it (firing rules clear with reason `ride_end`, cooldowns and the spoken counters reset). `alerts/service.py` taps `LiveHub.publish` (mock and MQTT), keeps one engine per device on the server's receive time, stores each fired alert as an `anomaly` notification (critical for P1, warning for P2, `session_id` null, `rule_id` set, text from the rule, detail with the value that fired it and its unit) and pushes it live. Only P1 alerts under the cap have `speak: true`.
+
+| Route | Notes |
+|---|---|
+| `GET /alerts/stream` | Server-Sent Events (`text/event-stream`), same auth and device scope as `/notifications`. Events `alert` and `clear`, `data` = `{event, id (stored notification id or null), rule_id, class: P1\|P2, severity: critical\|warning, text, detail, value\|null, unit, device_id\|null, ts (UTC ISO-8601 ms), speak, reason}` (`reason`: null for `alert`, `recovered\|gate\|ride_end` for `clear`; for a `rate_*` rule `value` is the slope and `unit` is `<unit>/min`). A `: heartbeat` comment every 15 s and one on connect. No replay: after a reconnect read `GET /notifications` (kind `anomaly`). `429` above 64 open streams. |
+| `GET /ws/live` | Also carries `{"type": "alert", "payload": <same object as the SSE data>}` to the clients that may see the device (a slow client can lose events like batches). Existing message types are unchanged. |
+
+`vehicle-server alerts replay <session_id>|--all [--dry-run]` re-runs the rules over the stored `did.*` series (Parquet) with the same engine and stores `anomaly` notifications with the `session_id` (idempotent; an alert already raised live on the device within 2 minutes of the same wall-clock time is not stored twice). The ingest runs it after the notifications (a failure is recorded as `alerts.error` in the report and never fails the ingest). The mock source can demo it: `VEHICLE_LIVE_MOCK_SCENARIO=normal|overheat|weak-charging|dropout` (normal never alerts; the others fire ALR-001 / ALR-002 / ALR-004 after the rule's sustain time and clear later) and `VEHICLE_LIVE_MOCK_DEVICE_ID` (the device the mock's samples belong to, so a user token bound to it sees them).
 
 Read state is per caller (`user:<name>`, `operator` or the device id). Delivery is pull-only (no push provider).
 
@@ -443,6 +454,8 @@ vehicle-mcp exposes no position tool).
 | `VEHICLE_PUBLIC_HOST` | *(none)* | Compose `remote` profile only: public hostname Caddy serves with TLS. Not read by the server. |
 | `VEHICLE_MAX_UPLOAD_MB` | `100` | Maximum accepted `POST /sessions` upload size. |
 | `VEHICLE_CORS_ORIGINS` | *(empty)* | Comma-separated browser origins allowed to call the API (e.g. `http://localhost:5173` for vehicle-analyzer). Empty: no CORS middleware. Methods GET/POST, headers Authorization + Content-Type, no credentials. |
+| `VEHICLE_LIVE_MOCK_SCENARIO` | `normal` | Mock live source shaping for alert demos (D-129): `normal`, `overheat`, `weak-charging`, `dropout`. |
+| `VEHICLE_LIVE_MOCK_DEVICE_ID` | unset | Device id stamped on the mock's batches (unset: visible to the operator only). |
 | `VEHICLE_LIVE_SOURCE` | `none` | Producer of `/ws/live`: `none` (heartbeats only) or `mock` (synthetic frames built from defs by `mock_stream.py`; the heartbeat says `"source": "mock"`). The real source (rt-core via the Raspi, D-077) is not built yet. |
 | `VEHICLE_CHAT_ENABLED` | *(off)* | `1` turns on `POST /chat` (D-121). Needs `uv sync --extra chat` (`mcp`, `httpx`); otherwise the endpoint answers `503 chat disabled`. |
 | `VEHICLE_LLM_URL` | `http://127.0.0.1:8081/v1` | OpenAI-compatible base URL of the local LLM (llama.cpp `llama-server`). https, or plain http on loopback only; startup error otherwise. |

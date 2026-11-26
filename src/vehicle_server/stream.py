@@ -11,6 +11,8 @@ Protocol (JSON text messages):
   The token travels in the message, never in the URL.
 - server -> client: StreamMessageDto envelopes, {"type": "batch", "payload": ...} and
   every HEARTBEAT_PERIOD_S {"type": "heartbeat", "payload": {"source", "dropped", ...}}.
+  D-129: {"type": "alert", "payload": {"event": "alert" | "clear", "rule_id", "class", ...}} for
+  the in-ride alerts of the device(s) the client may see (same shape as `GET /alerts/stream`).
 - Close codes: 1008 bad or missing hello/token, 1011 VEHICLE_API_TOKEN not configured.
 
 Live sources: "none" (default; heartbeats only), "mock" (MockCanStreamer, synthetic data
@@ -23,8 +25,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
 
@@ -39,6 +44,8 @@ from vehicle_server.auth import (
 from vehicle_server.mock_stream import MockCanStreamer
 from vehicle_server.schemas.stream import StreamBatchDto, StreamMessageDto
 
+log = logging.getLogger(__name__)
+
 LIVE_SOURCES = ("none", "mock", "mqtt")
 QUEUE_BATCHES = 256  # ~5 s at the mock's 50 Hz
 HELLO_TIMEOUT_S = 5.0
@@ -51,6 +58,14 @@ MAX_UNAUTHENTICATED = 32  # sockets that are connected but have not sent a valid
 MAX_SUBSCRIBERS = 64
 
 
+@dataclass(frozen=True)
+class AlertMessage:
+    """An in-ride alert event (D-129) on its way to the `/ws/live` clients of its device."""
+
+    device_id: str | None
+    payload: dict[str, Any]
+
+
 @dataclass(eq=False)
 class Subscriber:
     channels: frozenset[int] | None = None
@@ -60,12 +75,12 @@ class Subscriber:
     device_id: str | None = None
     # A user token (D-122) sees the batches of every device bound to its vehicles.
     device_ids: frozenset[str] | None = None
-    queue: asyncio.Queue[StreamBatchDto] = field(
+    queue: asyncio.Queue[StreamBatchDto | AlertMessage] = field(
         default_factory=lambda: asyncio.Queue(maxsize=QUEUE_BATCHES)
     )
     dropped: int = 0
 
-    def accepts(self, batch: StreamBatchDto) -> bool:
+    def accepts(self, batch: StreamBatchDto | AlertMessage) -> bool:
         batch_device = getattr(batch, "device_id", None)
         if self.device_ids is not None:
             return batch_device is not None and batch_device in self.device_ids
@@ -86,10 +101,20 @@ class Subscriber:
 class LiveHub:
     """Non-blocking publisher with one bounded queue per subscriber."""
 
-    def __init__(self, source: str = "none") -> None:
+    def __init__(
+        self,
+        source: str = "none",
+        mock_scenario: str = "normal",
+        mock_device_id: str | None = None,
+    ) -> None:
         if source not in LIVE_SOURCES:
             raise ValueError(f"unknown live source {source!r}, expected one of {LIVE_SOURCES}")
         self.source = source
+        self.mock_scenario = mock_scenario
+        self.mock_device_id = mock_device_id
+        # In-process consumers of every published batch (the alert service, D-129): called
+        # synchronously, so they must be cheap; a failing tap never reaches the producer.
+        self.taps: list[Callable[[StreamBatchDto], None]] = []
         self._subscribers: set[Subscriber] = set()
         self.unauthenticated = 0
 
@@ -112,19 +137,31 @@ class LiveHub:
         self._subscribers.discard(sub)
 
     def publish(self, batch: StreamBatchDto) -> None:
+        for tap in self.taps:
+            try:
+                tap(batch)
+            except Exception:  # noqa: BLE001 - a consumer must not break the live feed
+                log.exception("live tap failed")
+        self._deliver(batch)
+
+    def publish_alert(self, device_id: str | None, payload: dict[str, Any]) -> None:
+        """Sends an alert event to the clients that may see `device_id` (not filtered further)."""
+        self._deliver(AlertMessage(device_id, payload))
+
+    def _deliver(self, item: StreamBatchDto | AlertMessage) -> None:
         for sub in self._subscribers:
-            if not sub.accepts(batch):
+            if not sub.accepts(item):
                 continue
             if sub.queue.full():
                 sub.queue.get_nowait()
                 sub.dropped += 1
-            sub.queue.put_nowait(sub.select(batch))
+            sub.queue.put_nowait(item if isinstance(item, AlertMessage) else sub.select(item))
 
     async def run_mock(self, rate_hz: int = 50) -> None:
         """Producer for source "mock": publishes until cancelled, idle without clients."""
-        streamer = MockCanStreamer()
+        streamer = MockCanStreamer(scenario=self.mock_scenario, device_id=self.mock_device_id)
         async for batch in streamer.stream_batches(rate_hz=rate_hz):
-            if self._subscribers:
+            if self._subscribers or self.taps:
                 self.publish(batch)
 
 
@@ -216,7 +253,9 @@ async def serve_client(
                 batch = await asyncio.wait_for(sub.queue.get(), timeout)
             except TimeoutError:
                 batch = None
-            if batch is not None:
+            if isinstance(batch, AlertMessage):
+                await websocket.send_text(json.dumps({"type": "alert", "payload": batch.payload}))
+            elif batch is not None:
                 await websocket.send_text(
                     StreamMessageDto(type="batch", payload=batch).model_dump_json()
                 )
