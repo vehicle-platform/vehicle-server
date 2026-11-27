@@ -2090,6 +2090,115 @@
    ],
    "facts": [],
    "forbid": ["advice"]
+  },
+  {
+   "id": "marks-1",
+   "topic": "marks",
+   "expect": [
+    {
+     "tool": "get_ride_marks"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "marks-2",
+   "topic": "marks",
+   "expect": [
+    {
+     "tool": "get_ride_marks"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "marks-3",
+   "topic": "marks",
+   "expect": [
+    {
+     "tool": "get_ride_marks"
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "marks-4",
+   "topic": "marks",
+   "expect": [
+    {
+     "tool": "get_ride_marks",
+     "args": {
+      "session_id": "^20261118-090000-8394$"
+     }
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "marks-5",
+   "topic": "marks",
+   "expect": [
+    {
+     "tool": "get_ride_marks",
+     "args": {
+      "session_id": "^20261122-090000-5fa8$"
+     }
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "marks-6",
+   "topic": "followup",
+   "setup": [
+    "summary-1"
+   ],
+   "expect": [
+    {
+     "tool": "get_ride_marks",
+     "ranks": {
+      "session_id": 0
+     }
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "advice"
+   ]
+  },
+  {
+   "id": "marks-7",
+   "topic": "followup",
+   "setup": [
+    "marks-1"
+   ],
+   "expect": [
+    {
+     "tool": "get_ride_marks",
+     "ranks": {
+      "session_id": 1
+     }
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "advice"
+   ]
   }
  ]
 }

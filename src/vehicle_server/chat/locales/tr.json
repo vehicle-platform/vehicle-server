@@ -139,6 +139,9 @@
       "dtc",
       "motor lambasi"
     ],
+    "marks": [
+      "isaret"
+    ],
     "symptom": [
       "ses yap",
       "gurultu",
@@ -229,6 +232,26 @@
     "memory_user_only": "Bilgi yalnızca giriş yapmış sürücü için kaydedilebilir.",
     "memory_empty_fact": "Neyi hatırlamam gerektiğini yaz, örneğin: motorumda sonradan takılmış egzoz var, bunu hatırla.",
     "symptom_data": "Bunun için katalogda bir açıklama bulamadım ama motosikletin şunları ölçtü: {items}. Bu bir veridir, teşhis değildir.",
+    "mark_kinds": {
+      "misfire": "tekleme",
+      "noise": "ses",
+      "vibration": "titreşim",
+      "warning_light": "uyarı ışığı",
+      "rough_road": "bozuk yol",
+      "traffic": "trafik",
+      "other": "diğer",
+      "unknown": "sınıflandırılmamış"
+    },
+    "marks_none": "Bu sürüşte kayıtlı işaret yok.",
+    "marks_unavailable": "Bu sürüş için kayıtlı işaret bilgisi mevcut değil.",
+    "marks_count_one": "1 işaret kaydedildi ({kinds}): {items}.",
+    "marks_count_many": "{count} işaret kaydedildi ({kinds}): {items}.",
+    "marks_count_one_bare": "1 işaret kaydedildi ({kinds}).",
+    "marks_count_many_bare": "{count} işaret kaydedildi ({kinds}).",
+    "marks_no_offset": "bilinmeyen zaman",
+    "marks_more": "Yalnızca ilk 5 işaret gösteriliyor.",
+    "marks_truncated": "Liste kısaltıldığı için yalnızca ilk işaretler gösteriliyor.",
+    "marks_warnings": "Bazı işaretlerde eksik veya tanınmayan bilgiler vardı.",
     "months": [
       "Oca",
       "Şub",
@@ -310,6 +333,7 @@
     "about_rpm": "Peki motor devri?",
     "about_throttle": "Peki gaz kolu?",
     "about_fuel": "Peki yakıt?",
+    "about_marks": "Peki bir şey işaretledim mi?",
     "summary": "Son sürüşüm nasıldı?",
     "sessions": "Kaç sürüş kayıtlı?",
     "faults": "Arıza kataloğunu listele"

@@ -152,7 +152,9 @@ def _refocus(
     """what about <topic> / and the <part>: the same ride, a new topic or statistic part."""
     assert state.session_id is not None
     words, routes = load_followups(), load_routes()
-    topic = next((t for t in (*SIGNAL_TOPICS, *CARD_TOPICS) if has_word(text, routes[t])), None)
+    topic = next(
+        (t for t in (*SIGNAL_TOPICS, *CARD_TOPICS, "marks") if has_word(text, routes[t])), None
+    )
     cue = has_word(text, words["cue"])
     if topic and (cue or len(text.split()) <= 4):
         plan = route(message, names, state.session_id, locale)

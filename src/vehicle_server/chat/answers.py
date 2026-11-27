@@ -16,6 +16,7 @@ from typing import Any
 from vehicle_server import i18n, rider_text
 from vehicle_server.chat.numbers import numbers_grounded
 from vehicle_server.chat.planner import Plan
+from vehicle_server.marks import MARK_KINDS
 
 # Rider-readable unit text and decimals per tool unit.
 _UNITS = {"degC": " °C", "V": " V", "km/h": " km/h", "rpm": " rpm", "%": " %", "kPa": " kPa"}
@@ -25,6 +26,9 @@ _DECIMALS = {"degC": 1, "V": 2, "km/h": 1, "rpm": 0, "%": 1, "kPa": 1}
 # (`rider_text.ride_sentence`), while the 1.5B model dropped values and mixed up units.
 LLM_FOCUS = frozenset({"symptom", "compare"})
 MAX_LLM_TOKENS = 120
+MAX_MARKS_SHOWN = 5
+MAX_MARK_NOTE_CHARS = 80
+_CONTROL_WS = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
 _INTERNAL = re.compile(
     r"\b(?:did|derived|sensor|window|const)\.[A-Za-z]|\b[A-Za-z]+(?:_[A-Za-z0-9]+)+\b"
     r"|\.gguf\b|(?:^|[\s(])/[\w.-]+/[\w./-]+|\b[A-Za-z]:\\|\d[.,]\d{3,}"
@@ -229,8 +233,115 @@ def _data_only_text(entries: list[Any], locale: i18n.Locale) -> str | None:
     return fixed("symptom_data", locale, items=", ".join(pieces[:6]))
 
 
+def _unwrap_text(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict) and isinstance(value.get("untrusted_text"), str):
+        return str(value["untrusted_text"])
+    return ""
+
+
+def _mark_kind_label(kind: str, mark_kinds: dict[str, Any]) -> str:
+    if kind in MARK_KINDS and kind in mark_kinds:
+        return str(mark_kinds[kind])
+    return str(mark_kinds["unknown"])
+
+
+def _format_mark_note(raw: Any) -> str | None:
+    text = _unwrap_text(raw)
+    clean = " ".join(_CONTROL_WS.sub(" ", text).split())
+    if not clean:
+        return None
+    if len(clean) > MAX_MARK_NOTE_CHARS:
+        clean = clean[: MAX_MARK_NOTE_CHARS - 3].rstrip() + "..."
+    return clean
+
+
+def _mark_kind_counts(
+    values: dict[str, tuple[float, str | None]],
+    raw_marks: list[Any],
+    mark_kinds: dict[str, Any],
+    total: int,
+) -> str:
+    counts: dict[str, int] = {}
+    for name, (val, _unit) in values.items():
+        if name.startswith("mark_count_"):
+            slug = name[len("mark_count_") :]
+            bucket = slug if slug in MARK_KINDS else "unknown"
+            n = max(0, int(round(val)))
+            if n > 0:
+                counts[bucket] = counts.get(bucket, 0) + n
+    if not counts:
+        for entry in raw_marks:
+            raw_k = _unwrap_text(entry.get("kind")).strip() if isinstance(entry, dict) else ""
+            bucket = raw_k if raw_k in MARK_KINDS else "unknown"
+            counts[bucket] = counts.get(bucket, 0) + 1
+    ordered = [k for k in (*MARK_KINDS, "unknown") if counts.get(k, 0) > 0]
+    if ordered:
+        return ", ".join(f"{counts[k]} {mark_kinds[k]}" for k in ordered)
+    return f"{total} {mark_kinds['unknown']}"
+
+
+def _format_mark_item(
+    entry: Any, texts: dict[str, Any], mark_kinds: dict[str, Any], locale: i18n.Locale
+) -> str:
+    if not isinstance(entry, dict):
+        return f"{texts['marks_no_offset']} — {mark_kinds['unknown']}"
+    offset_obj = entry.get("offset")
+    if isinstance(offset_obj, dict) and _is_num(offset_obj.get("value")):
+        offset_text = rider_text.format_duration(float(offset_obj["value"]), locale)
+    else:
+        offset_text = str(texts["marks_no_offset"])
+    kind_label = _mark_kind_label(_unwrap_text(entry.get("kind")).strip(), mark_kinds)
+    note_text = _format_mark_note(entry.get("note"))
+    base = f"{offset_text} — {kind_label}"
+    return f'{base} ("{note_text}")' if note_text is not None else base
+
+
+def _marks(result: dict[str, Any], locale: i18n.Locale) -> str:
+    """Template-only rendering for `get_ride_marks` (D-133 item 4): never phrased by an LLM."""
+    texts = _texts(locale)
+    if result.get("available") is False:
+        return str(texts["marks_unavailable"])
+    mark_kinds: dict[str, Any] = texts["mark_kinds"]
+    raw_marks_val = result.get("marks")
+    raw_marks: list[Any] = raw_marks_val if isinstance(raw_marks_val, list) else []
+    values = values_by_name(result)
+    mark_count_entry = values.get("mark_count")
+    total = (
+        max(0, int(round(mark_count_entry[0]))) if mark_count_entry is not None else len(raw_marks)
+    )
+    has_warnings = isinstance(result.get("warnings"), list) and len(result["warnings"]) > 0
+    if total == 0:
+        parts = [str(texts["marks_none"])]
+        if has_warnings:
+            parts.append(str(texts["marks_warnings"]))
+        return " ".join(parts)
+
+    kinds_str = _mark_kind_counts(values, raw_marks, mark_kinds, total)
+    listed = [_format_mark_item(e, texts, mark_kinds, locale) for e in raw_marks[:MAX_MARKS_SHOWN]]
+    if listed:
+        key = "marks_count_one" if total == 1 else "marks_count_many"
+        sentences = [str(texts[key]).format(count=total, kinds=kinds_str, items="; ".join(listed))]
+    else:
+        key = "marks_count_one_bare" if total == 1 else "marks_count_many_bare"
+        sentences = [str(texts[key]).format(count=total, kinds=kinds_str)]
+
+    if result.get("truncated") is True:
+        sentences.append(str(texts["marks_truncated"]))
+    elif len(raw_marks) > MAX_MARKS_SHOWN:
+        sentences.append(str(texts["marks_more"]))
+    if has_warnings:
+        sentences.append(str(texts["marks_warnings"]))
+    return " ".join(sentences)
+
+
 def render(plan: Plan, result: Any, locale: i18n.Locale) -> str | None:
     """The template answer, None when the result lacks what the template needs."""
+    if plan.tool == "get_ride_marks":
+        if not isinstance(result, dict):
+            return str(_texts(locale)["marks_unavailable"])
+        return _marks(result, locale)
     if not isinstance(result, dict):
         return None
     texts = _texts(locale)
@@ -268,7 +379,9 @@ def render(plan: Plan, result: Any, locale: i18n.Locale) -> str | None:
 
 def uses_llm(plan: Plan, result: Any = None) -> bool:
     """LLM phrasing for narratives and for plans the LLM chose itself. A symptom check that
-    matched nothing is a fixed sentence."""
+    matched nothing is a fixed sentence; ride marks are always template-only."""
+    if plan.tool == "get_ride_marks":
+        return False
     if plan.focus == "symptom":
         matched = result.get("matched") if isinstance(result, dict) else None
         return isinstance(matched, list) and any(

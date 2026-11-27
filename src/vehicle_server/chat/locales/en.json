@@ -137,6 +137,14 @@
       "diagnostic code",
       "dtc"
     ],
+    "marks": [
+      "mark$",
+      "marks$",
+      "marked$",
+      "marking$",
+      "ride mark",
+      "event mark"
+    ],
     "symptom": [
       "noise",
       "noisy",
@@ -229,6 +237,26 @@
     "memory_user_only": "Facts can only be saved for a signed-in rider.",
     "memory_empty_fact": "Tell me what to remember, for example: remember that my bike has an aftermarket exhaust.",
     "symptom_data": "I have no catalog description for this, but here is what your bike measured: {items}. This is data, not a diagnosis.",
+    "mark_kinds": {
+      "misfire": "misfire",
+      "noise": "noise",
+      "vibration": "vibration",
+      "warning_light": "warning light",
+      "rough_road": "rough road",
+      "traffic": "traffic",
+      "other": "other",
+      "unknown": "unclassified"
+    },
+    "marks_none": "No marks were recorded on this ride.",
+    "marks_unavailable": "Ride marks are not available for that ride.",
+    "marks_count_one": "1 mark was recorded ({kinds}): {items}.",
+    "marks_count_many": "{count} marks were recorded ({kinds}): {items}.",
+    "marks_count_one_bare": "1 mark was recorded ({kinds}).",
+    "marks_count_many_bare": "{count} marks were recorded ({kinds}).",
+    "marks_no_offset": "unknown time",
+    "marks_more": "Only the first 5 marks are shown.",
+    "marks_truncated": "Only the first marks are shown because the list was truncated.",
+    "marks_warnings": "Some marks had missing or unrecognized details.",
     "months": [
       "Jan",
       "Feb",
@@ -270,6 +298,7 @@
       "and my",
       "and what",
       "and for",
+      "and did",
       "what of"
     ],
     "compare": [
@@ -322,6 +351,7 @@
     "about_rpm": "What about engine speed?",
     "about_throttle": "What about the throttle?",
     "about_fuel": "What about fuel?",
+    "about_marks": "And did I mark anything?",
     "summary": "How was my last ride?",
     "sessions": "How many rides are recorded?",
     "faults": "List the fault catalog"

@@ -81,6 +81,8 @@ def route(
     if len(dates) >= 2:
         args = {"start_date": min(dates[:2]), "end_date": max(dates[:2])}
         return plan("query_ride_history", args, "history")
+    if has("marks"):
+        return plan("get_ride_marks", dict(base), "marks")
     if has("symptom"):
         return plan(
             "check_symptom", {"complaint": message[:500], "locale": locale, **base}, "symptom"
