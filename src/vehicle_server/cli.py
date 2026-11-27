@@ -465,7 +465,14 @@ def _cmd_marks(args: argparse.Namespace) -> int:
         )
     for warning in summary.warnings:
         print(f"warning: {warning}", file=sys.stderr)
-    print(f"exported {summary.exported} mark(s) to {out_path}")
+    if summary.unmapped_marks > 0:
+        print(
+            f"exported {summary.exported} mark(s) to {out_path} "
+            f"({summary.unmapped_marks} without device_time_ms across "
+            f"{summary.unmapped_sessions} session(s))"
+        )
+    else:
+        print(f"exported {summary.exported} mark(s) to {out_path}")
     return EXIT_OK_OR_WARN
 
 
