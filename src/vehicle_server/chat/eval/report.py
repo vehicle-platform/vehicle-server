@@ -43,6 +43,45 @@ def _timings_rows(scores: dict[str, Any]) -> list[str]:
     ]
 
 
+def _turn_rows(scores: dict[str, Any]) -> list[str]:
+    by_turn = scores.get("by_turn")
+    if not isinstance(by_turn, dict) or not by_turn:
+        return []
+    lines = [
+        "",
+        "### Multi-turn per-turn metrics",
+        "",
+        "| turn | n | tool ok | timed | cached / prompt tokens | cached share "
+        "| prompt eval (TTFT) p50 / p95 |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for turn in sorted(by_turn, key=int):
+        row = by_turn[turn]
+        t = row["timings"]
+        cache_n, prompt_n = t.get("cache_n"), t.get("prompt_n")
+        tokens = (
+            f"{cache_n}/{cache_n + prompt_n}"
+            if cache_n is not None and prompt_n is not None
+            else "n/a"
+        )
+        ttft = f"{_ms(t.get('prompt_ms_p50'))} / {_ms(t.get('prompt_ms_p95'))}"
+        lines.append(
+            f"| {turn} | {row['n']} | {row['tool_ok']}/{row['n']} ({_pct(row['tool_accuracy'])}) "
+            f"| {t['responses']} | {tokens} | {_pct(t.get('cached_share'))} | {ttft} |"
+        )
+    mt = scores.get("multiturn_summary")
+    if isinstance(mt, dict):
+        t1 = mt["turn_1"]["timings"]
+        t2 = mt["turns_2_plus"]["timings"]
+        lines.append(
+            f"\nTurn 1 cached share: {_pct(t1.get('cached_share'))} "
+            f"(TTFT p50 {_ms(t1.get('prompt_ms_p50'))}, {t1['responses']} timed) vs turns 2+: "
+            f"{_pct(t2.get('cached_share'))} (TTFT p50 {_ms(t2.get('prompt_ms_p50'))}, "
+            f"{t2['responses']} timed)."
+        )
+    return lines
+
+
 def _suite_lines(run: dict[str, Any]) -> list[str]:
     meta, s = run["meta"], run["scores"]
     suite_prefix = f"Suite `{meta['suite']}`, " if meta.get("suite") else ""
@@ -68,6 +107,7 @@ def _suite_lines(run: dict[str, Any]) -> list[str]:
     for topic, row in sorted(s["by_topic"].items()):
         facts = f"{row['facts_hit']}/{row['facts_required']}" if row["facts_required"] else "-"
         lines.append(f"| {topic} | {row['n']} | {row['tool_ok']}/{row['n']} | {facts} |")
+    lines.extend(_turn_rows(s))
     wrong = [i["id"] for i in run["items"] if not i["tool_ok"]]
     forbidden = {i["id"]: i["forbidden_hits"] for i in run["items"] if i["forbidden_hits"]}
     lines += ["", f"Wrong tool or arguments: {', '.join(wrong) or 'none'}."]
