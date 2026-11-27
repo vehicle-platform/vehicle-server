@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from functools import cache
 from typing import Any
 
@@ -28,7 +29,6 @@ LLM_FOCUS = frozenset({"symptom", "compare"})
 MAX_LLM_TOKENS = 120
 MAX_MARKS_SHOWN = 5
 MAX_MARK_NOTE_CHARS = 80
-_CONTROL_WS = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
 _INTERNAL = re.compile(
     r"\b(?:did|derived|sensor|window|const)\.[A-Za-z]|\b[A-Za-z]+(?:_[A-Za-z0-9]+)+\b"
     r"|\.gguf\b|(?:^|[\s(])/[\w.-]+/[\w./-]+|\b[A-Za-z]:\\|\d[.,]\d{3,}"
@@ -248,8 +248,14 @@ def _mark_kind_label(kind: str, mark_kinds: dict[str, Any]) -> str:
 
 
 def _format_mark_note(raw: Any) -> str | None:
-    text = _unwrap_text(raw)
-    clean = " ".join(_CONTROL_WS.sub(" ", text).split())
+    """The rider's note as plain one-line text: control and format characters (bidi overrides,
+    zero-width) dropped, double quotes swapped so the note cannot close its own quotes."""
+    text = "".join(
+        " " if unicodedata.category(ch) in ("Cc", "Zl", "Zp") else ch
+        for ch in _unwrap_text(raw)
+        if unicodedata.category(ch) != "Cf"
+    ).replace('"', "'")
+    clean = " ".join(text.split())
     if not clean:
         return None
     if len(clean) > MAX_MARK_NOTE_CHARS:
@@ -271,15 +277,15 @@ def _mark_kind_counts(
             n = max(0, int(round(val)))
             if n > 0:
                 counts[bucket] = counts.get(bucket, 0) + n
-    if not counts:
+    if not counts and len(raw_marks) == total:  # the list is complete, so counting it is exact
         for entry in raw_marks:
             raw_k = _unwrap_text(entry.get("kind")).strip() if isinstance(entry, dict) else ""
             bucket = raw_k if raw_k in MARK_KINDS else "unknown"
             counts[bucket] = counts.get(bucket, 0) + 1
+    if sum(counts.values()) < total:  # marks the per-kind numbers do not cover
+        counts["unknown"] = counts.get("unknown", 0) + total - sum(counts.values())
     ordered = [k for k in (*MARK_KINDS, "unknown") if counts.get(k, 0) > 0]
-    if ordered:
-        return ", ".join(f"{counts[k]} {mark_kinds[k]}" for k in ordered)
-    return f"{total} {mark_kinds['unknown']}"
+    return ", ".join(f"{counts[k]} {mark_kinds[k]}" for k in ordered)
 
 
 def _format_mark_item(
@@ -330,7 +336,7 @@ def _marks(result: dict[str, Any], locale: i18n.Locale) -> str:
     if result.get("truncated") is True:
         sentences.append(str(texts["marks_truncated"]))
     elif len(raw_marks) > MAX_MARKS_SHOWN:
-        sentences.append(str(texts["marks_more"]))
+        sentences.append(str(texts["marks_more"]).format(shown=MAX_MARKS_SHOWN))
     if has_warnings:
         sentences.append(str(texts["marks_warnings"]))
     return " ".join(sentences)

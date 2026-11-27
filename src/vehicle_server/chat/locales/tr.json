@@ -249,7 +249,7 @@
     "marks_count_one_bare": "1 işaret kaydedildi ({kinds}).",
     "marks_count_many_bare": "{count} işaret kaydedildi ({kinds}).",
     "marks_no_offset": "bilinmeyen zaman",
-    "marks_more": "Yalnızca ilk 5 işaret gösteriliyor.",
+    "marks_more": "Yalnızca ilk {shown} işaret gösteriliyor.",
     "marks_truncated": "Liste kısaltıldığı için yalnızca ilk işaretler gösteriliyor.",
     "marks_warnings": "Bazı işaretlerde eksik veya tanınmayan bilgiler vardı.",
     "months": [

@@ -19,6 +19,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from vehicle_server.chat.policy import UNTRUSTED_TEXT_TOOLS, WITHHELD_ANSWER
+
 TITLE_MAX = 80
 MAX_RESULT_JSON = 8000  # a larger tool result is stored as a reference note instead
 MAX_MEMORY_FACTS = 50
@@ -330,16 +332,21 @@ class ChatStore:
         return [_message(r) for r in rows]
 
     def recent_pairs(self, conversation_id: str, count: int) -> list[tuple[str, str]]:
-        """The last `count` (question, answer) exchanges, oldest first."""
+        """The last `count` (question, answer) exchanges, oldest first. An answer that quotes
+        rider-written text (`policy.UNTRUSTED_TEXT_TOOLS`) comes back as a placeholder: these
+        pairs feed later LLM prompts."""
         with self._read() as conn:
             if conn is None:
                 return []
             rows = conn.execute(
-                "SELECT role, text FROM messages WHERE conversation_id = ? "
+                "SELECT role, text, tool_name FROM messages WHERE conversation_id = ? "
                 "ORDER BY id DESC LIMIT ?",
                 (conversation_id, count * 2),
             ).fetchall()
-        ordered = [(r["role"], r["text"]) for r in reversed(rows)]
+        ordered = [
+            (r["role"], WITHHELD_ANSWER if r["tool_name"] in UNTRUSTED_TEXT_TOOLS else r["text"])
+            for r in reversed(rows)
+        ]
         pairs: list[tuple[str, str]] = []
         pending: str | None = None
         for role, text in ordered:

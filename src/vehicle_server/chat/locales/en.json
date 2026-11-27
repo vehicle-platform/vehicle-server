@@ -254,7 +254,7 @@
     "marks_count_one_bare": "1 mark was recorded ({kinds}).",
     "marks_count_many_bare": "{count} marks were recorded ({kinds}).",
     "marks_no_offset": "unknown time",
-    "marks_more": "Only the first 5 marks are shown.",
+    "marks_more": "Only the first {shown} marks are shown.",
     "marks_truncated": "Only the first marks are shown because the list was truncated.",
     "marks_warnings": "Some marks had missing or unrecognized details.",
     "months": [
