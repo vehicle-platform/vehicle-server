@@ -7,7 +7,9 @@ from contextvars import ContextVar
 from typing import Any, Protocol
 
 import httpx
+from pydantic import ValidationError
 
+from vehicle_server.chat.models import LlmTimings
 from vehicle_server.chat.providers.base import ModelInfo, ProviderError
 
 # Kept as the historic name: the LLM transport and the providers raise the same error.
@@ -23,6 +25,8 @@ _MODES = ("json_schema", "json_object", "none")
 # The `model` field of the last OpenAI-compatible reply in this task's context (D-127 item 1).
 # A ContextVar, not an attribute: one client serves concurrent requests.
 REPORTED_MODEL: ContextVar[str | None] = ContextVar("reported_model", default=None)
+# Per-request list collecting llama-server `timings` objects across LLM calls in one turn (T72).
+REPORTED_TIMINGS: ContextVar[list[LlmTimings] | None] = ContextVar("reported_timings", default=None)
 MAX_REPORTED_MODEL_CHARS = 200
 
 
@@ -31,6 +35,18 @@ def _reported_model(data: Any) -> str | None:
     if isinstance(value, str) and value.strip() and len(value) <= MAX_REPORTED_MODEL_CHARS:
         return value.strip()
     return None
+
+
+def _extract_timings(data: Any) -> LlmTimings | None:
+    """Parse llama-server's `timings` block; absent, partial or malformed -> None."""
+    raw = data.get("timings") if isinstance(data, dict) else None
+    if not isinstance(raw, dict):
+        return None
+    fields = ("prompt_n", "cache_n", "prompt_ms", "predicted_ms")
+    try:
+        return LlmTimings.model_validate({k: raw.get(k) for k in fields})
+    except ValidationError:
+        return None
 
 
 class Llm(Protocol):
@@ -119,6 +135,11 @@ class OpenAiCompatLlm:
             data = response.json()
             content = data["choices"][0]["message"]["content"]
             REPORTED_MODEL.set(_reported_model(data))
+            timings = _extract_timings(data)
+            if timings is not None:
+                bucket = REPORTED_TIMINGS.get()
+                if bucket is not None:
+                    bucket.append(timings)
         except httpx.HTTPError as exc:
             raise ProviderError(
                 f"LLM request failed: {type(exc).__name__}", _kind_of(exc)

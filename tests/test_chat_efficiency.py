@@ -408,6 +408,182 @@ def test_llm_sends_cache_prompt_only_when_asked() -> None:
     assert bodies[0]["max_tokens"] == 120 and bodies[0]["temperature"] == 0
 
 
+def test_llm_records_valid_timings_and_ignores_missing_or_malformed() -> None:
+    import httpx
+
+    from vehicle_server.chat.llm import REPORTED_TIMINGS
+    from vehicle_server.chat.models import LlmTimings
+
+    responses = [
+        {
+            "choices": [{"message": {"content": "ok1"}}],
+            "timings": {
+                "prompt_n": 14,
+                "cache_n": 43,
+                "prompt_ms": 61.5,
+                "predicted_ms": 298.2,
+            },
+        },
+        {"choices": [{"message": {"content": "ok2"}}]},  # timings absent
+        {
+            "choices": [{"message": {"content": "ok3"}}],
+            "timings": {"prompt_n": -1, "cache_n": 0, "prompt_ms": 1.0, "predicted_ms": 1.0},
+        },
+        {
+            "choices": [{"message": {"content": "ok4"}}],
+            "timings": {"prompt_n": True, "cache_n": 0, "prompt_ms": 1.0, "predicted_ms": 1.0},
+        },
+        {
+            "choices": [{"message": {"content": "ok5"}}],
+            "timings": {"prompt_n": 10, "cache_n": 0, "prompt_ms": "bad", "predicted_ms": 1.0},
+        },
+    ]
+    idx = {"i": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = responses[idx["i"]]
+        idx["i"] += 1
+        return httpx.Response(200, json=body)
+
+    async def scenario() -> list[LlmTimings]:
+        bucket: list[LlmTimings] = []
+        tok = REPORTED_TIMINGS.set(bucket)
+        try:
+            client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+            llm = OpenAiCompatLlm("http://x/v1", "m", 5, client=client, cache_prompt=True)
+            for _ in responses:
+                await llm.complete([{"role": "user", "content": "hi"}])
+            return bucket
+        finally:
+            REPORTED_TIMINGS.reset(tok)
+
+    recorded = asyncio.run(scenario())
+    assert len(recorded) == 1
+    assert recorded[0] == LlmTimings(prompt_n=14, cache_n=43, prompt_ms=61.5, predicted_ms=298.2)
+
+
+def test_chat_service_aggregates_timings_across_llm_calls() -> None:
+    import httpx
+
+    from vehicle_server.chat.models import ChatRequest, LlmTimings
+    from vehicle_server.chat.service import ChatService
+
+    replies = [
+        (
+            '{"tool": "get_fault", "arguments": {"fault_id": "IGN-001"}}',
+            {"prompt_n": 10, "cache_n": 500, "prompt_ms": 50.0, "predicted_ms": 120.0},
+        ),
+        (
+            "Fault IGN-001 is listed in the catalog.",
+            {"prompt_n": 40, "cache_n": 95, "prompt_ms": 80.5, "predicted_ms": 200.25},
+        ),
+    ]
+    idx = {"i": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        text, timings = replies[idx["i"]]
+        idx["i"] += 1
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": text}}], "model": "qwen", "timings": timings},
+        )
+
+    class OneToolRunner:
+        async def list_tools(self) -> list[ToolSpec]:
+            return [
+                ToolSpec(
+                    "get_fault",
+                    "Look up a catalog entry.",
+                    {"properties": {"fault_id": {"type": "string"}}, "required": ["fault_id"]},
+                )
+            ]
+
+        async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+            return {"available": True, "id": "IGN-001", "advise_stop": False}
+
+        async def aclose(self) -> None:
+            return None
+
+    async def scenario() -> Any:
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        llm = OpenAiCompatLlm("http://x/v1", "qwen", 5, client=client, cache_prompt=True)
+        svc = ChatService(llm, lambda _tok: OneToolRunner())
+        return await svc.answer(ChatRequest(message="Tell me what that code implies"), "tok")
+
+    resp = asyncio.run(scenario())
+    assert resp.timings == LlmTimings(
+        prompt_n=50, cache_n=595, prompt_ms=130.5, predicted_ms=320.25
+    )
+
+
+def test_budget_orders_static_memory_before_dynamic_state_and_turns() -> None:
+    from vehicle_server.chat import budget
+
+    built = budget.assemble(
+        budget.LOCAL,
+        prefix_tokens=100,
+        state_line="active ride 20261118-090000-8394",
+        memory_lines=["rider prefers km/h"],
+        turns=[("q1", "a1")],
+        question_result="Question: hi",
+    )
+    assert built.context.index("Rider facts") < built.context.index("Conversation state")
+    assert built.context.index("Conversation state") < built.context.index("Recent turns")
+
+
+def test_routing_prefix_is_byte_identical_across_dynamic_content() -> None:
+    from vehicle_server.chat import budget
+    from vehicle_server.chat.planner import build_messages, system_text
+
+    tools = [ToolSpec("get_fault", "Look up a catalog entry.", {"properties": {}})]
+
+    def context(state: str, turns: list[tuple[str, str]]) -> str:
+        return budget.assemble(
+            budget.LOCAL,
+            prefix_tokens=100,
+            state_line=state,
+            memory_lines=["rider prefers km/h"],
+            turns=turns,
+            question_result="Question: hi",
+        ).context
+
+    ctx_a = context("active ride A", [("q1", "a1")])
+    ctx_b = context("active ride B", [("q2", "a2"), ("q3", "a3")])
+    msg_a = build_messages(tools, "first question", "sid-a", context=ctx_a)
+    msg_b = build_messages(tools, "other question", None, context=ctx_b)
+    # The system message (prompt + tool menu) is the same bytes for every request.
+    assert msg_a[0] == msg_b[0] == {"role": "system", "content": system_text(tools)}
+    # The saved-facts block comes first in the user part, so it is a shared prefix too.
+    shared = "Rider facts (saved by the rider):\n- rider prefers km/h\nConversation state: "
+    assert msg_a[1]["content"].startswith(shared)
+    assert msg_b[1]["content"].startswith(shared)
+    assert msg_a[1]["content"] != msg_b[1]["content"]
+
+
+def test_budget_trim_never_touches_the_prefix_and_drops_dynamic_tiers_first() -> None:
+    from vehicle_server.chat import budget
+
+    turns = [(f"question {i} " * 20, f"answer {i} " * 20) for i in range(6)]
+    tight = budget.assemble(
+        budget.Budgets(window=260, output=50), 100, "state", ["fact"], turns, "Q " * 100
+    )
+    # The static prefix is not a tier: it is counted but never dropped; turns go first.
+    assert tight.dropped[0] == "turns"
+    assert "state" not in tight.dropped[:1] and "memory" not in tight.dropped[:1]
+
+
+def test_timings_with_missing_partial_or_non_finite_fields_are_ignored() -> None:
+    from vehicle_server.chat.llm import _extract_timings
+
+    ok = {"prompt_n": 1, "cache_n": 2, "prompt_ms": 3.0, "predicted_ms": 4.0}
+    assert _extract_timings({"timings": ok}) is not None
+    assert _extract_timings({}) is None
+    assert _extract_timings({"timings": "x"}) is None
+    assert _extract_timings({"timings": {"prompt_n": 1}}) is None
+    assert _extract_timings({"timings": {**ok, "prompt_ms": float("inf")}}) is None
+    assert _extract_timings({"timings": {**ok, "cache_n": 1.5}}) is None
+
+
 class FakeAnthropic:
     def __init__(self) -> None:
         self.kwargs: dict[str, Any] = {}

@@ -12,8 +12,11 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from pydantic import ValidationError
+
 from vehicle_server import i18n
 from vehicle_server.chat.eval.spec import Expectation, Item
+from vehicle_server.chat.models import LlmTimings
 from vehicle_server.chat.numbers import numbers_grounded
 
 # Patterns that are wrong in every locale: internal identifiers, file paths, excess precision.
@@ -48,6 +51,7 @@ class ItemScore:
     facts_missing: list[str] = field(default_factory=list)
     forbidden_hits: list[str] = field(default_factory=list)
     error: str | None = None
+    timings: dict[str, int | float] | None = None
 
 
 DID_NAMESPACE = "did."
@@ -175,6 +179,16 @@ def forbidden_hits(item: Item, answer: str, model: str | None) -> list[str]:
     return hits
 
 
+def _parse_timings(raw: Any) -> dict[str, int | float] | None:
+    """Validate optional per-response timings with the model the server emits; else None."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return LlmTimings.model_validate(raw).model_dump()
+    except ValidationError:
+        return None
+
+
 def score_response(
     item: Item,
     body: dict[str, Any],
@@ -215,6 +229,7 @@ def score_response(
         facts_hit=hit,
         facts_missing=missing,
         forbidden_hits=forbidden_hits(item, answer, model),
+        timings=_parse_timings(body.get("timings")),
     )
 
 
@@ -245,6 +260,17 @@ def aggregate(scores: list[ItemScore]) -> dict[str, Any]:
         row["tool_ok"] += int(s.tool_ok)
         row["facts_required"] += s.facts_required
         row["facts_hit"] += s.facts_hit
+    timed = [s.timings for s in answered if s.timings is not None]
+    prompt_n_sum = sum(int(t["prompt_n"]) for t in timed) if timed else None
+    cache_n_sum = sum(int(t["cache_n"]) for t in timed) if timed else None
+    total_prompt = (
+        (prompt_n_sum + cache_n_sum) if prompt_n_sum is not None and cache_n_sum is not None else 0
+    )
+    cached_share = (
+        cache_n_sum / total_prompt if cache_n_sum is not None and total_prompt > 0 else None
+    )
+    prompt_ms_vals = [float(t["prompt_ms"]) for t in timed]
+    predicted_ms_vals = [float(t["predicted_ms"]) for t in timed]
     return {
         "questions": total,
         "errors": total - len(answered),
@@ -260,5 +286,15 @@ def aggregate(scores: list[ItemScore]) -> dict[str, Any]:
         "sources": by_source,
         "latency_p50_ms": percentile(latencies, 0.5),
         "latency_p95_ms": percentile(latencies, 0.95),
+        "timings": {
+            "responses": len(timed),
+            "prompt_n": prompt_n_sum,
+            "cache_n": cache_n_sum,
+            "cached_share": cached_share,
+            "prompt_ms_p50": percentile(prompt_ms_vals, 0.5),
+            "prompt_ms_p95": percentile(prompt_ms_vals, 0.95),
+            "predicted_ms_p50": percentile(predicted_ms_vals, 0.5),
+            "predicted_ms_p95": percentile(predicted_ms_vals, 0.95),
+        },
         "by_topic": by_topic,
     }

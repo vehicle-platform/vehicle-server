@@ -304,3 +304,74 @@ def test_cli_chat_eval_missing_external_spec_exits_nonzero(
     with pytest.raises(SystemExit) as exit_info:  # --include-dev without --spec
         cli.main([*base, "--include-dev", *out])
     assert exit_info.value.code == 1
+
+
+def test_scoring_and_report_handle_timings_present_and_absent() -> None:
+    item = _item("scope-1")
+    with_t = _body(None, {}, None, "I cannot answer that.", source="unsupported")
+    with_t["timings"] = {
+        "prompt_n": 20,
+        "cache_n": 80,
+        "prompt_ms": 60.0,
+        "predicted_ms": 200.0,
+    }
+    without_t = _body(None, {}, None, "I cannot answer that.", source="unsupported")
+    bad_t = _body(None, {}, None, "I cannot answer that.", source="unsupported")
+    bad_t["timings"] = {"prompt_n": -5, "cache_n": 10, "prompt_ms": 1.0, "predicted_ms": 1.0}
+
+    s1 = scoring.score_response(item, with_t, 260, "en")
+    s2 = scoring.score_response(item, without_t, 5, "en")
+    s3 = scoring.score_response(item, bad_t, 5, "en")
+    assert s1.timings == {
+        "prompt_n": 20,
+        "cache_n": 80,
+        "prompt_ms": 60.0,
+        "predicted_ms": 200.0,
+    }
+    assert s2.timings is None and s3.timings is None
+
+    agg = scoring.aggregate([s1, s2, s3])
+    assert agg["timings"]["responses"] == 1
+    assert agg["timings"]["prompt_n"] == 20 and agg["timings"]["cache_n"] == 80
+    assert agg["timings"]["cached_share"] == pytest.approx(0.8)
+    assert agg["timings"]["prompt_ms_p50"] == 60.0
+    assert agg["timings"]["predicted_ms_p50"] == 200.0
+
+    md_with = report.markdown(
+        {
+            "meta": {"suite": "dev", "locale": "en", "models_seen": ["q4"]},
+            "scores": agg,
+            "items": [s1.__dict__],
+        },
+        "With timings",
+    )
+    assert "80% (80/100 tokens, 1 timed)" in md_with
+    assert "60.0 ms / 60.0 ms" in md_with
+    assert "200.0 ms / 200.0 ms" in md_with
+
+    agg_none = scoring.aggregate([s2, s3])
+    assert agg_none["timings"]["responses"] == 0
+    assert agg_none["timings"]["cached_share"] is None
+    md_none = report.markdown(
+        {
+            "meta": {"suite": "dev", "locale": "en", "models_seen": []},
+            "scores": agg_none,
+            "items": [s2.__dict__],
+        },
+        "No timings",
+    )
+    assert "| prompt cache share | n/a |" in md_none
+    assert "| prompt eval (TTFT) p50 / p95 | n/a |" in md_none
+    assert "| generation (predicted) p50 / p95 | n/a |" in md_none
+
+    # Legacy aggregate dicts without a `timings` key never crash markdown rendering.
+    legacy_scores = {k: v for k, v in agg_none.items() if k != "timings"}
+    md_legacy = report.markdown(
+        {
+            "meta": {"suite": "dev", "locale": "en", "models_seen": []},
+            "scores": legacy_scores,
+            "items": [s2.__dict__],
+        },
+        "Legacy",
+    )
+    assert "| prompt cache share | n/a |" in md_legacy
