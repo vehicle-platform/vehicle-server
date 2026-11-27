@@ -85,23 +85,25 @@ def create_mark(
     """
     assigned_id = mark_id or uuid.uuid4().hex
     with index.connect(db_path) as conn:
-        existing_row = conn.execute(
-            "SELECT id, t_utc, kind, note FROM ride_marks WHERE owner = ? AND id = ?",
-            (owner, assigned_id),
-        ).fetchone()
-        if existing_row is not None:
-            existing = RideMark.from_row(existing_row)
-            if existing.t_utc == t_utc and existing.kind == kind and existing.note == note:
-                return existing, False
-            raise MarkConflictError(f"mark {assigned_id} already exists with different content")
-        conn.execute(
+        # `INSERT OR IGNORE` + re-read keeps the retry rule race-free: two concurrent posts of
+        # the same `(owner, id)` yield one row, one 201 and one 200 (never an IntegrityError).
+        cur = conn.execute(
             """
-            INSERT INTO ride_marks (id, owner, t_utc, kind, note, created_utc)
+            INSERT OR IGNORE INTO ride_marks (id, owner, t_utc, kind, note, created_utc)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
             (assigned_id, owner, t_utc, kind, note, _now_utc()),
         )
-    return RideMark(id=assigned_id, t_utc=t_utc, kind=kind, note=note), True
+        if cur.rowcount == 1:
+            return RideMark(id=assigned_id, t_utc=t_utc, kind=kind, note=note), True
+        existing_row = conn.execute(
+            "SELECT id, t_utc, kind, note FROM ride_marks WHERE owner = ? AND id = ?",
+            (owner, assigned_id),
+        ).fetchone()
+    existing = RideMark.from_row(existing_row)
+    if existing.t_utc == t_utc and existing.kind == kind and existing.note == note:
+        return existing, False
+    raise MarkConflictError(f"mark {assigned_id} already exists with different content")
 
 
 def list_marks_in_window(db_path: Path, owner: str, start_ms: int, end_ms: int) -> list[RideMark]:

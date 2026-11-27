@@ -20,6 +20,7 @@ from vehicle_server import index, marks
 from vehicle_server.config import Settings
 from vehicle_server.errors import AUTHED, error_responses
 
+# Typing needs literal values; `tests/test_marks.py` asserts they equal `marks.MARK_KINDS`.
 MarkKind = Literal[
     "misfire",
     "noise",
@@ -36,7 +37,7 @@ class MarkCreate(BaseModel):
 
     id: str | None = Field(
         default=None,
-        pattern=r"^[A-Za-z0-9_-]{1,64}$",
+        pattern=marks.MARK_ID_RE.pattern,
         description="Optional client-generated id for offline deduplication.",
     )
     t_utc: StrictInt = Field(

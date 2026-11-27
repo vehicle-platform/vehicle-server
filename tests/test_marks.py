@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
+from typing import get_args
 
 from fastapi.testclient import TestClient
 
-from vehicle_server import accounts, index, marks
+from vehicle_server import accounts, index, marks, marks_api
 from vehicle_server.api import create_app
 from vehicle_server.auth import parse_device_entries
 from vehicle_server.config import Settings
@@ -307,3 +308,26 @@ def test_legacy_index_sqlite_migrates_ride_marks_table(tmp_path: Path) -> None:
     assert row is not None and row.session_id == RIDE_ID
     found = marks.list_marks_in_window(db_path, "user:alice", RIDE_START_MS, RIDE_START_MS + 10_000)
     assert [m.id for m in found] == ["m-mig"]
+
+
+def test_kind_literal_matches_single_source() -> None:
+    assert get_args(marks_api.MarkKind) == marks.MARK_KINDS
+
+
+def test_create_mark_retry_is_idempotent_and_conflict_keeps_original(tmp_path: Path) -> None:
+    db_path = tmp_path / "index.sqlite"
+    first, created = marks.create_mark(
+        db_path, "op", t_utc=RIDE_START_MS, kind="noise", note="a", mark_id="m1"
+    )
+    again, created_again = marks.create_mark(
+        db_path, "op", t_utc=RIDE_START_MS, kind="noise", note="a", mark_id="m1"
+    )
+    assert created and not created_again and first == again
+    try:
+        marks.create_mark(db_path, "op", t_utc=RIDE_START_MS, kind="other", mark_id="m1")
+    except marks.MarkConflictError:
+        pass
+    else:
+        raise AssertionError("expected MarkConflictError")
+    found = marks.list_marks_in_window(db_path, "op", 0, RIDE_START_MS * 2)
+    assert [(m.id, m.kind) for m in found] == [("m1", "noise")]
