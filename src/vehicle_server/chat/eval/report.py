@@ -43,10 +43,6 @@ def _timings_rows(scores: dict[str, Any]) -> list[str]:
     ]
 
 
-def _ratio(value: float | None) -> str:
-    return "n/a" if value is None else f"{value:.2f}"
-
-
 def _turn_rows(scores: dict[str, Any]) -> list[str]:
     by_turn = scores.get("by_turn")
     if not isinstance(by_turn, dict) or not by_turn:
@@ -55,32 +51,33 @@ def _turn_rows(scores: dict[str, Any]) -> list[str]:
         "",
         "### Multi-turn per-turn metrics",
         "",
-        "| turn | n | tool ok | timed | cache_n / prompt_n | cached share | TTFT p50 / p95 |",
+        "| turn | n | tool ok | timed | cached / prompt tokens | cached share "
+        "| prompt eval (TTFT) p50 / p95 |",
         "|---|---|---|---|---|---|---|",
     ]
-    for turn in sorted(by_turn, key=lambda k: int(k)):
+    for turn in sorted(by_turn, key=int):
         row = by_turn[turn]
-        cache_n, prompt_n = row.get("cache_n"), row.get("prompt_n")
-        ratio = _ratio(row.get("cache_to_prompt"))
-        ratio_cell = (
-            f"{ratio} ({cache_n}/{prompt_n})"
+        t = row["timings"]
+        cache_n, prompt_n = t.get("cache_n"), t.get("prompt_n")
+        tokens = (
+            f"{cache_n}/{cache_n + prompt_n}"
             if cache_n is not None and prompt_n is not None
             else "n/a"
         )
-        ttft = f"{_ms(row.get('prompt_ms_p50'))} / {_ms(row.get('prompt_ms_p95'))}"
+        ttft = f"{_ms(t.get('prompt_ms_p50'))} / {_ms(t.get('prompt_ms_p95'))}"
         lines.append(
             f"| {turn} | {row['n']} | {row['tool_ok']}/{row['n']} ({_pct(row['tool_accuracy'])}) "
-            f"| {row['timed_responses']} | {ratio_cell} | {_pct(row.get('cached_share'))} "
-            f"| {ttft} |"
+            f"| {t['responses']} | {tokens} | {_pct(t.get('cached_share'))} | {ttft} |"
         )
     mt = scores.get("multiturn_summary")
     if isinstance(mt, dict):
-        t1 = mt.get("turn_1") or {}
-        t2 = mt.get("turns_2_plus") or {}
+        t1 = mt["turn_1"]["timings"]
+        t2 = mt["turns_2_plus"]["timings"]
         lines.append(
             f"\nTurn 1 cached share: {_pct(t1.get('cached_share'))} "
-            f"(TTFT p50 {_ms(t1.get('prompt_ms_p50'))}) vs turns 2+: "
-            f"{_pct(t2.get('cached_share'))} (TTFT p50 {_ms(t2.get('prompt_ms_p50'))})."
+            f"(TTFT p50 {_ms(t1.get('prompt_ms_p50'))}, {t1['responses']} timed) vs turns 2+: "
+            f"{_pct(t2.get('cached_share'))} (TTFT p50 {_ms(t2.get('prompt_ms_p50'))}, "
+            f"{t2['responses']} timed)."
         )
     return lines
 

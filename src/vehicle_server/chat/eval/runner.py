@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
@@ -11,6 +12,8 @@ import httpx
 
 from vehicle_server.chat.eval.scoring import ItemScore, aggregate, score_response
 from vehicle_server.chat.eval.spec import Item, QuestionSet
+
+log = logging.getLogger(__name__)
 
 MAX_RATE_WAITS = 5
 RATE_WAIT_CAP_S = 65.0
@@ -95,9 +98,21 @@ def _post(
     return None, error or "no_reply", int((time.monotonic() - began) * 1000)
 
 
+def _forget(client: httpx.Client, conversation: str | None, headers: dict[str, str]) -> None:
+    """Delete a stored eval conversation; a failed delete never hides the run's own error."""
+    if not conversation:
+        return
+    try:
+        client.delete(f"/conversations/{conversation}", headers=headers)
+    except httpx.HTTPError as exc:
+        log.warning("could not delete eval conversation %s: %s", conversation, exc)
+
+
 def _select_turns(
     conv_key: str, turns: list[Item], only: frozenset[str] | None
 ) -> tuple[list[Item], set[str]]:
+    """Turns to send and ids to score. `--only` with a turn id also sends the earlier turns of
+    its conversation (unscored), so the selected turn keeps its context."""
     if only is None or conv_key in only:
         return turns, {t.id for t in turns}
     selected = [t for t in turns if t.id in only]
@@ -118,34 +133,42 @@ def _run_conversation(
 ) -> list[ItemScore]:
     results: list[ItemScore] = []
     conversation: str | None = None
+    failed: str | None = None
     try:
         for turn_item in turns:
+            if failed is not None:  # later turns would run without their context: not scored
+                if turn_item.id in selected_ids:
+                    results.append(_turn_error(turn_item, 0, f"prior_turn_failed:{failed}"))
+                continue
             payload: dict[str, Any] = {"message": turn_item.question, "locale": questions.locale}
             if conversation is not None:
                 payload["conversation_id"] = conversation
             body, error, latency_ms = _post(client, payload, headers, sleep)
             if body is not None and isinstance(body.get("conversation_id"), str):
                 conversation = body["conversation_id"]
+            if body is None:
+                failed = turn_item.id
             if turn_item.id not in selected_ids:
                 continue
             if body is None:
-                results.append(
-                    _error_score(
-                        turn_item.id,
-                        turn_item.topic,
-                        turn_item.question,
-                        latency_ms,
-                        error or "no_reply",
-                        conversation=turn_item.conversation,
-                        turn=turn_item.turn,
-                    )
-                )
+                results.append(_turn_error(turn_item, latency_ms, error or "no_reply"))
             else:
                 results.append(score_response(turn_item, body, latency_ms, questions.locale, order))
     finally:
-        if conversation:
-            client.delete(f"/conversations/{conversation}", headers=headers)
+        _forget(client, conversation, headers)
     return results
+
+
+def _turn_error(item: Item, latency_ms: int, error: str) -> ItemScore:
+    return _error_score(
+        item.id,
+        item.topic,
+        item.question,
+        latency_ms,
+        error,
+        conversation=item.conversation,
+        turn=item.turn,
+    )
 
 
 def _run_single(
@@ -178,8 +201,7 @@ def _run_single(
             payload["temporary"] = True  # single-turn questions leave no stored history
         body, error, latency_ms = _post(client, payload, headers, sleep)
     finally:
-        if conversation:
-            client.delete(f"/conversations/{conversation}", headers=headers)
+        _forget(client, conversation, headers)
     if body is None:
         return _error_score(item.id, item.topic, item.question, latency_ms, error or "no_reply")
     return score_response(item, body, latency_ms, questions.locale, order)

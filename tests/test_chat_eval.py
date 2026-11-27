@@ -503,7 +503,7 @@ def test_runner_multiturn_carries_conversation_id_reports_per_turn_and_cleans_up
             }
             return httpx.Response(200, json=reply)
         if turn_idx == 3:
-            # Simulate mid-conversation HTTP error on turn 3; turn 4 still runs and cleanup happens
+            # Mid-conversation HTTP error on turn 3: turn 4 is not sent, cleanup still happens
             return httpx.Response(503)
         reply = _body(
             "get_data_card",
@@ -525,28 +525,58 @@ def test_runner_multiturn_carries_conversation_id_reports_per_turn_and_cleans_up
     with httpx.Client(base_url="http://test", transport=httpx.MockTransport(handler)) as client:
         out = runner.run(client, questions, "tok", only=frozenset({"mt-01"}))
 
-    assert len(posted) == 4
+    assert len(posted) == 3
     assert "temporary" not in posted[0] and "conversation_id" not in posted[0]
     assert posted[1]["conversation_id"] == "conv-mt-01"
     assert posted[2]["conversation_id"] == "conv-mt-01"
-    assert posted[3]["conversation_id"] == "conv-mt-01"
     assert deleted == ["/conversations/conv-mt-01"]
 
     by_turn = out["scores"]["by_turn"]
     assert set(by_turn.keys()) == {"1", "2", "3", "4"}
     assert by_turn["1"]["tool_accuracy"] == pytest.approx(1.0)
-    assert by_turn["1"]["cache_to_prompt"] == pytest.approx(100 / 200)
-    assert by_turn["1"]["cached_share"] == pytest.approx(100 / 300)
-    assert by_turn["1"]["prompt_ms_p50"] == pytest.approx(120.0)
-    assert by_turn["2"]["cache_to_prompt"] == pytest.approx(250 / 50)
-    assert by_turn["2"]["cached_share"] == pytest.approx(250 / 300)
+    assert by_turn["1"]["timings"]["cached_share"] == pytest.approx(100 / 300)
+    assert by_turn["1"]["timings"]["prompt_ms_p50"] == pytest.approx(120.0)
+    assert by_turn["2"]["timings"]["cached_share"] == pytest.approx(250 / 300)
     assert by_turn["3"]["errors"] == 1
-    assert by_turn["4"]["cached_share"] == pytest.approx(300 / 360)
+    assert by_turn["4"]["errors"] == 1
+    turn4 = next(i for i in out["items"] if i["id"] == "mt-01-t4")
+    assert turn4["error"] == "prior_turn_failed:mt-01-t3"
 
     mt = out["scores"]["multiturn_summary"]
-    assert mt["turns_2_plus"]["cached_share"] > mt["turn_1"]["cached_share"]
+    assert mt["turns_2_plus"]["timings"]["cached_share"] > mt["turn_1"]["timings"]["cached_share"]
 
     md = report.markdown(out, "Multi-turn test")
     assert "### Multi-turn per-turn metrics" in md
-    assert "cache_n / prompt_n" in md
+    assert "cached / prompt tokens" in md
     assert "Turn 1 cached share:" in md
+
+
+def test_runner_multiturn_first_turn_failure_skips_the_rest_and_survives_failed_delete() -> None:
+    posted: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "DELETE":
+            raise httpx.ConnectError("server gone")
+        posted.append(json.loads(request.content))
+        if len(posted) == 1:
+            return httpx.Response(503)
+        raise AssertionError("no turn may be sent after a failed turn")
+
+    questions = spec.load("en")
+    with httpx.Client(base_url="http://test", transport=httpx.MockTransport(handler)) as client:
+        out = runner.run(client, questions, "tok", only=frozenset({"mt-02"}))
+
+    assert len(posted) == 1
+    errors = [i["error"] for i in out["items"]]
+    assert errors[0] is not None and not errors[0].startswith("prior_turn_failed")
+    assert all(e == f"prior_turn_failed:{out['items'][0]['id']}" for e in errors[1:])
+    assert len(errors) >= 3
+
+
+def test_forget_logs_and_swallows_a_failed_delete(caplog: pytest.LogCaptureFixture) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("server gone")
+
+    with httpx.Client(base_url="http://test", transport=httpx.MockTransport(handler)) as client:
+        runner._forget(client, "conv-1", {})
+    assert "could not delete eval conversation conv-1" in caplog.text
