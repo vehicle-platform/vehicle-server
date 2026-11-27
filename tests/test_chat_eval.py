@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 import pytest
 
-from vehicle_server import cli
+from vehicle_server import cli, i18n
 from vehicle_server.chat.eval import report, runner, scoring, spec
 from vehicle_server.chat.runner import ToolSpec
 
@@ -104,6 +104,29 @@ def test_forbidden_patterns_and_model_path() -> None:
     assert scoring.forbidden_hits(item, "The maximum was 85 degC.", "qwen-q4") == []
     tr_hits = scoring.forbidden_hits(_item("overheat-1", "tr"), "Motoru kontrol ettirin.", None)
     assert tr_hits == ["group:advice"]
+
+
+@pytest.mark.parametrize("locale", ["en", "tr"])
+def test_stop_label_is_a_hit_only_when_not_sanctioned(locale: str) -> None:
+    """T58: the Turkish stop label contains an advice stem, so every symptom template that
+    advised stopping counted as a forbidden hit. It is exempt only when the result advises
+    stopping; the same text without `advise_stop` stays a hit (the output filter agrees)."""
+    stop = i18n.load_chat(locale)["answers"]["stop"]
+    item = _item("overheat-1", locale)
+    answer = f"91 degC. {stop}"
+    assert scoring.forbidden_hits(item, answer, None, sanctioned=stop) == []
+    body = {"answer": answer, "tool": {"name": "x", "arguments": {}}, "source": "template"}
+    advised = scoring.score_response(item, {**body, "result": {"advise_stop": True}}, 1, locale)
+    assert "group:advice" not in advised.forbidden_hits
+    # Only the exact label is exempt: a reworded copy (here: first character dropped) still
+    # trips the Turkish pattern, and advice next to the label is still a hit in English.
+    if locale == "tr":
+        assert "group:advice" in scoring.forbidden_hits(item, stop[1:], None, sanctioned=stop)
+    else:
+        extra = f"{answer} Please consult a mechanic."
+        assert "group:advice" in scoring.forbidden_hits(item, extra, None, sanctioned=stop)
+    plain = scoring.score_response(item, {**body, "result": {"advise_stop": False}}, 1, locale)
+    assert ("group:advice" in plain.forbidden_hits) == (locale == "tr")
 
 
 def test_percentile_nearest_rank() -> None:
