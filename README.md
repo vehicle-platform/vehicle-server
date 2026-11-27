@@ -385,6 +385,8 @@ Before the LLM tool choice, the deterministic `check_symptom` runs on a question
 matched; a non-empty `matched` list is used (entries of `kind: data_only` are rendered as values
 only, never as a cause), then a data card by topic, then the unsupported answer.
 
+**Explain mode (D-131, T57):** a why / what-does-it-mean / is-it-normal question about a reading (explicit, or a follow-up to a data answer through the conversation state) routes to vehicle-mcp `explain_context` (`router.explain_plan`, `followup._explain`, keywords in the locale `routes.explain` lists). `chat/explain.py` renders the result as a fixed template of at most 3 sentences (reading, rank against previous rides, references with status and source, ride conditions, possible causes, the stop instruction when `advise_stop`); a provider whose model passes `explain.prose_allowed` gets a compact payload (at most 500 tokens, least relevant parts dropped first, no rider-written text) and its text goes through the number guard, a never-reassure filter and the stop instruction.
+
 ## Rider assistant (`POST /chat`, D-121)
 
 ```bash
@@ -555,6 +557,7 @@ vehicle-mcp exposes no position tool).
 | `VEHICLE_TRUSTED_PROXIES` | *(empty)* | D-124: comma-separated peer IPs whose `X-Forwarded-Proto: https` is believed when a key is sent. |
 | `VEHICLE_CHAT_SELF_URL` | `http://127.0.0.1:8000` | This server's own base URL, passed to vehicle-mcp. |
 | `VEHICLE_CHAT_BUDGET_LOCAL` / `VEHICLE_CHAT_BUDGET_CLOUD` | *(defaults)* | Token budgets of the LLM prompt tiers (D-128), `key=value,...`. |
+| `VEHICLE_EXPLAIN_PROSE_MIN_B` | `4` | Smallest model (billions of parameters, read from the model id) that may write an explain-mode answer as free prose; smaller or unsized local models get the fixed template, cloud providers without a size in the id get prose (D-131, D-137). |
 | `VEHICLE_CHAT_RATE_PER_MIN` | `10` | `/chat` requests per token per 60 s (sliding window, in memory). |
 | `VEHICLE_AUTH_RATE_PER_MIN` | `5` | D-122: login/register attempts per username per 60 s (per client address 4x, per vehicle id 2x). |
 | `VEHICLE_WEB_APP_DIR` | *(none)* | Directory of the Flutter web build; served without auth at `/app` (static files hold no data). |
