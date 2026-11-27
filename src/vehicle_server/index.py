@@ -78,15 +78,30 @@ class SessionIndexRow:
         )
 
 
+_MARKS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS ride_marks (
+    id TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    t_utc INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    note TEXT,
+    created_utc TEXT NOT NULL,
+    PRIMARY KEY (owner, id)
+);
+CREATE INDEX IF NOT EXISTS idx_ride_marks_owner_time ON ride_marks(owner, t_utc);
+"""
+
+
 def _migrate(conn: sqlite3.Connection) -> None:
     existing = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}
     for name, decl in _ADDED_COLUMNS.items():
         if name not in existing:
             conn.execute(f"ALTER TABLE sessions ADD COLUMN {name} {decl}")
+    conn.executescript(_MARKS_SCHEMA)
 
 
 @contextmanager
-def _connect(db_path: Path) -> Iterator[sqlite3.Connection]:
+def connect(db_path: Path) -> Iterator[sqlite3.Connection]:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
@@ -97,6 +112,9 @@ def _connect(db_path: Path) -> Iterator[sqlite3.Connection]:
         conn.commit()
     finally:
         conn.close()
+
+
+_connect = connect
 
 
 def upsert_session(db_path: Path, row: SessionIndexRow) -> None:

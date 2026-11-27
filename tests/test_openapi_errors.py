@@ -80,6 +80,9 @@ EXPECTED: dict[tuple[str, str], set[int]] = {
     ("delete", "/assistant/memory/{key}"): {401, 403, 404, 422, 503},
     ("get", "/faults"): {401, 422, 503},
     ("get", "/faults/{fault_id}"): {401, 404, 422, 503},
+    ("post", "/marks"): {400, 401, 409, 422, 503},
+    ("get", "/rides/{ride_id}/marks"): {401, 404, 422, 503},
+    ("delete", "/marks/{mark_id}"): {401, 404, 422, 503},
 }
 
 
@@ -88,6 +91,8 @@ EXPECTED: dict[tuple[str, str], set[int]] = {
 UNREACHABLE_422 = {
     ("get", "/sessions/{session_id}/report"),
     ("get", "/sessions/{session_id}/summary"),
+    ("get", "/rides/{ride_id}/marks"),
+    ("delete", "/marks/{mark_id}"),
 }
 
 
@@ -472,6 +477,28 @@ CASES: dict[tuple[str, str, int], Trigger] = {
     ("get", "/faults", 422): _get("/faults", subsystem="zz"),
     ("get", "/faults/{fault_id}", 404): _get("/faults/NOPE"),
     ("get", "/faults/{fault_id}", 422): _get("/faults/NOPE", include_unconfirmed="zz"),
+    ("post", "/marks", 400): lambda w: w.client.post(
+        "/marks",
+        headers={**bearer(OP), "Content-Type": "application/json"},
+        content=b"\xff",
+    ),
+    ("post", "/marks", 409): lambda w: (
+        w.client.post(
+            "/marks",
+            headers=bearer(OP),
+            json={"id": "openapi-conflict", "t_utc": 1700000000000, "kind": "noise"},
+        ),
+        w.client.post(
+            "/marks",
+            headers=bearer(OP),
+            json={"id": "openapi-conflict", "t_utc": 1700000000000, "kind": "misfire"},
+        ),
+    )[1],
+    ("post", "/marks", 422): lambda w: w.client.post("/marks", headers=bearer(OP), json={}),
+    ("get", "/rides/{ride_id}/marks", 404): _get("/rides/NOPE/marks"),
+    ("delete", "/marks/{mark_id}", 404): lambda w: w.client.delete(
+        "/marks/unknown", headers=bearer(OP)
+    ),
 }
 
 
@@ -565,8 +592,10 @@ def test_real_error_matches_documentation(world: World, method: str, path: str, 
 def _concrete(world: World, path: str) -> str:
     return (
         path.replace("{session_id}", world.sid)
+        .replace("{ride_id}", world.sid)
         .replace("{notification_id}", "1")
         .replace("{fault_id}", "x")
+        .replace("{mark_id}", "x")
     )
 
 
