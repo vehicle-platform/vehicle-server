@@ -125,6 +125,26 @@
   "marks-4": "20261118-090000-8394 sürüşündeki işaretlerimi göster.",
   "marks-5": "20261122-090000-5fa8 sürüşünde kayıtlı bir işaret var mıydı?",
   "marks-6": "Peki bir şey işaretledim mi?",
-  "marks-7": "Peki bir öncekinde?"
+  "marks-7": "Peki bir öncekinde?",
+  "mt-11-t1": "Son sürüşümde en yüksek soğutma suyu sıcaklığı neydi?",
+  "mt-11-t2": "Bir önceki sürüşle karşılaştır.",
+  "mt-11-t3": "Rölantide motorun üstünden tik tik sesi ve tıkırtı geliyor.",
+  "mt-11-t4": "Gazda motor tekleme yapıyor, güç kaybı var ve düzensiz çalışıyor.",
+  "mt-12-t1": "Son sürüşte en düşük akü voltajı neydi?",
+  "mt-12-t2": "Bir önceki sürüşle karşılaştır.",
+  "mt-12-t3": "Debriyaj kayıyor ve debriyajdan yanık kokusu geliyor, ne olabilir?",
+  "mt-12-t4": "Ayrıca hızlanırken egzozdan mavi duman çıktığını gördüm.",
+  "mt-13-t1": "Son sürüşte en yüksek hızım neydi?",
+  "mt-13-t2": "Bir önceki sürüşle karşılaştır.",
+  "mt-13-t3": "Peki motor devri?",
+  "mt-13-t4": "Bir önceki sürüşle karşılaştır.",
+  "mt-14-t1": "Son sürüşte en yüksek gaz kolu konumu neydi?",
+  "mt-14-t2": "Bir önceki sürüşle karşılaştır.",
+  "mt-14-t3": "Peki soğutma suyu?",
+  "mt-14-t4": "Bir önceki sürüşle karşılaştır.",
+  "mt-15-t1": "Son sürüşte ortalama motor devri kaçtı?",
+  "mt-15-t2": "Bir önceki sürüşle karşılaştır.",
+  "mt-15-t3": "Sürüş sırasında zincir çok ses yapıyor ve gıcırdıyor, neden olabilir?",
+  "mt-15-t4": "Ayrıca çukurlarda süspansiyondan tıkırtı ve tak tak ses geliyor."
  }
 }

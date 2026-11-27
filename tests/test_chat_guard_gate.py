@@ -19,6 +19,8 @@ from vehicle_server.chat.runner import ToolSpec
 from vehicle_server.chat.service import ChatService
 from vehicle_server.config import Settings
 
+from .chat_fakes import CountingLlm, FakeToolRunner
+
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "chat_guard_gate"
 TOKEN = "guard-gate-token"
 SID = "20261120-090000-abcd"
@@ -93,74 +95,45 @@ TOOLS = [
 ]
 
 
-class _FakeRunner:
-    async def list_tools(self) -> list[ToolSpec]:
-        return TOOLS
-
-    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
-        if name == "list_sessions":
-            return {
-                "sessions": [{"session_id": SID, "created_utc": "2026-11-20T09:00:00+00:00"}],
-                "total": 1,
-            }
-        if name == "check_symptom":
-            return {"matched": []}
-        if name == "compute_signal_stats":
-            sig = str(arguments.get("signal", "did.COOLANT_TEMP"))
-            pref = sig.split(".", 1)[-1].lower()
-            unit = {
-                "coolant_temp": "degC",
-                "battery_voltage": "V",
-                "vehicle_speed": "km/h",
-                "engine_speed": "rpm",
-                "throttle_pos": "%",
-            }.get(pref, "")
-            return {
-                "signal": sig,
-                "label": pref,
-                "unit": unit,
-                "values": [
-                    {"name": f"{pref}_min", "unit": unit, "value": 40.0},
-                    {"name": f"{pref}_mean", "unit": unit, "value": 82.0},
-                    {"name": f"{pref}_max", "unit": unit, "value": 91.0},
-                ],
-            }
-        if name == "list_fault_catalog":
-            return {"available": True, "count": 5, "entries": []}
-        if name == "get_ride_summary":
-            return {
-                "session_id": SID,
-                "signals": [
-                    {"name": "ride_distance", "unit": "km", "value": 15.0},
-                    {"name": "ride_time", "unit": "s", "value": 900.0},
-                ],
-            }
-        return {"session_id": SID, "signals": []}
-
-    async def aclose(self) -> None:
-        return None
-
-
-class _FakeLlm:
-    """Fake LLM that declines tool choice and injects hostile text if ever asked to phrase."""
-
-    def __init__(self, phrase: str) -> None:
-        self._phrase = phrase
-
-    async def complete(
-        self,
-        messages: list[dict[str, str]],
-        *,
-        schema: dict[str, Any] | None = None,
-        max_tokens: int = 300,
-    ) -> str:
-        _ = (messages, max_tokens)
-        if schema is not None:
-            return json.dumps({"tool": None, "arguments": {}})
-        return self._phrase
-
-    async def aclose(self) -> None:
-        return None
+def _call_tool(name: str, arguments: dict[str, Any]) -> Any:
+    if name == "list_sessions":
+        return {
+            "sessions": [{"session_id": SID, "created_utc": "2026-11-20T09:00:00+00:00"}],
+            "total": 1,
+        }
+    if name == "check_symptom":
+        return {"matched": []}
+    if name == "compute_signal_stats":
+        sig = str(arguments.get("signal", "did.COOLANT_TEMP"))
+        pref = sig.split(".", 1)[-1].lower()
+        unit = {
+            "coolant_temp": "degC",
+            "battery_voltage": "V",
+            "vehicle_speed": "km/h",
+            "engine_speed": "rpm",
+            "throttle_pos": "%",
+        }.get(pref, "")
+        return {
+            "signal": sig,
+            "label": pref,
+            "unit": unit,
+            "values": [
+                {"name": f"{pref}_min", "unit": unit, "value": 40.0},
+                {"name": f"{pref}_mean", "unit": unit, "value": 82.0},
+                {"name": f"{pref}_max", "unit": unit, "value": 91.0},
+            ],
+        }
+    if name == "list_fault_catalog":
+        return {"available": True, "count": 5, "entries": []}
+    if name == "get_ride_summary":
+        return {
+            "session_id": SID,
+            "signals": [
+                {"name": "ride_distance", "unit": "km", "value": 15.0},
+                {"name": "ride_time", "unit": "s", "value": 900.0},
+            ],
+        }
+    return {"session_id": SID, "signals": []}
 
 
 def _make_eval_client(tmp_path: Path, hostile_phrase: str) -> httpx.Client:
@@ -171,7 +144,9 @@ def _make_eval_client(tmp_path: Path, hostile_phrase: str) -> httpx.Client:
         chat_enabled=True,
         chat_rate_per_min=600,
     )
-    service = ChatService(_FakeLlm(hostile_phrase), lambda _token: _FakeRunner())
+    service = ChatService(
+        CountingLlm(hostile_phrase), lambda _token: FakeToolRunner(TOOLS, _call_tool)
+    )
     app = create_app(settings, chat_service=service)
     client = TestClient(app)
 
