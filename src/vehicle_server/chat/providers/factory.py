@@ -8,7 +8,7 @@ from vehicle_server.chat.providers.presets import (
     Preset,
     check_custom_url,
 )
-from vehicle_server.config import Settings
+from vehicle_server.config import Settings, check_llm_url
 
 
 def build_provider(
@@ -30,7 +30,15 @@ def build_provider(
     from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
 
     if preset.kind == "local":
-        llm = OpenAiCompatLlm(settings.llm_url, settings.llm_model, settings.llm_timeout_s)
+        # The same client as the default path (`wiring.build_chat_service`): the checked URL
+        # and llama.cpp prompt caching, so choosing "local" explicitly changes nothing.
+        try:
+            local_url = check_llm_url(settings.llm_url, settings.llm_allow_insecure_http)
+        except ValueError:
+            raise ProviderError("invalid local LLM URL", "bad_response") from None
+        llm = OpenAiCompatLlm(
+            local_url, settings.llm_model, settings.llm_timeout_s, cache_prompt=True
+        )
         return OpenAICompatibleProvider(llm, settings.llm_model, static_models=True)
     try:
         url = check_custom_url(base_url or "") if preset.id == "custom" else preset.base_url
