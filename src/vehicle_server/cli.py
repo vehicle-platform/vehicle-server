@@ -463,6 +463,8 @@ def _cmd_marks(args: argparse.Namespace) -> int:
             f"skipped {summary.outside_window} mark(s) outside every stored session window",
             file=sys.stderr,
         )
+    for warning in summary.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
     print(f"exported {summary.exported} mark(s) to {out_path}")
     return EXIT_OK_OR_WARN
 

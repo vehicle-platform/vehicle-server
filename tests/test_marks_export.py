@@ -280,7 +280,7 @@ def test_export_empty_store_and_db_without_marks_table(
     )
     assert code == 0
     assert "exported 0 mark(s)" in stdout
-    assert stderr == ""
+    assert "warning: no index database" in stderr  # a missing input is never silent
     assert out_file.read_text(encoding="utf-8") == ""
     # Read-only export must not create index.sqlite in an empty store.
     assert not (empty_dir / "index.sqlite").exists()
@@ -293,13 +293,14 @@ def test_export_empty_store_and_db_without_marks_table(
     conn.commit()
     conn.close()
     out_old = tmp_path / "old.jsonl"
-    code_old, _, _ = _run_cli(
+    code_old, _, stderr_old = _run_cli(
         monkeypatch,
         capsys,
         old_dir,
         ["marks", "export", "--out", str(out_old)],
     )
     assert code_old == 0
+    assert "no ride_marks table" in stderr_old
     assert out_old.read_text(encoding="utf-8") == ""
 
 
@@ -401,3 +402,47 @@ def test_export_unreadable_data_dir_corrupt_db_and_missing_out_dir_exit_1(
             assert "not readable" in stderr_locked
         finally:
             os.chmod(locked_dir, stat.S_IRWXU)
+
+
+def test_export_overlapping_windows_and_missing_owner_are_reported(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    monkeypatch.setenv("VEHICLE_DATA_DIR", str(data_dir))
+    from vehicle_server.config import load_settings
+
+    settings = load_settings()
+    # Two sessions whose windows overlap (09:00-09:20 and 09:10-09:30).
+    _seed_session(settings, RIDE_A_ID, RIDE_A_START_UTC, RIDE_A_DURATION_MS)
+    _seed_session(settings, "20261116-091000-cccc", "2026-11-16T09:10:00.000Z", 1_200_000)
+    marks.create_mark(
+        settings.index_db_path,
+        owner="user:alice",
+        mark_id="both",
+        t_utc=RIDE_A_START_MS + 900_000,
+        kind="noise",
+        note=None,
+    )
+    out_file = tmp_path / "out.jsonl"
+    code, _, stderr = _run_cli(
+        monkeypatch, capsys, data_dir, ["marks", "export", "--out", str(out_file)]
+    )
+    assert code == 0
+    rows = _read_jsonl(out_file)
+    # One line per window, as each ride's GET /rides/{id}/marks lists it; offsets differ.
+    assert sorted(r["session_id"] for r in rows) == sorted([RIDE_A_ID, "20261116-091000-cccc"])
+    assert sorted(r["offset_s"] for r in rows) == [300.0, 900.0]
+    assert "1 mark(s) fall inside more than one session window" in stderr
+    assert "no --owner given" in stderr
+
+    code_owner, _, stderr_owner = _run_cli(
+        monkeypatch,
+        capsys,
+        data_dir,
+        ["marks", "export", "--out", str(out_file), "--owner", "user:alice"],
+    )
+    assert code_owner == 0
+    assert "no --owner given" not in stderr_owner

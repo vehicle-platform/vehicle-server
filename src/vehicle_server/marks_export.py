@@ -34,6 +34,8 @@ class ExportSummary:
     exported: int
     outside_window: int
     sessions_scanned: int
+    multi_window: int = 0  # marks inside more than one (overlapping) session window
+    warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -83,6 +85,16 @@ def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
         (name,),
     ).fetchone()
     return row is not None
+
+
+def _has_marks_table(db_path: Path) -> bool:
+    conn = _open_readonly(db_path)
+    try:
+        return _table_exists(conn, "ride_marks")
+    except sqlite3.Error as exc:
+        raise MarksExportError(f"failed to read index database: {exc}") from None
+    finally:
+        conn.close()
 
 
 def _load_sessions_and_marks(
@@ -185,8 +197,10 @@ def export_marks(
 ) -> ExportSummary:
     """Export marks inside stored session windows to a JSONL file.
 
-    Returns counts of exported rows, marks outside every stored session window, and sessions
-    scanned. Raises `MarksExportError` on invalid dates, unreadable data dir/DB, or write errors.
+    Returns counts of exported rows, marks outside every stored session window, marks inside
+    several windows, sessions scanned, and warnings for missing inputs (no index, no marks table,
+    no owner filter). Raises `MarksExportError` on invalid dates, an unreadable data dir/DB,
+    or write errors.
     """
     from_ms = _parse_bound_ms(from_date, end=False)
     to_ms = _parse_bound_ms(to_date, end=True)
@@ -194,6 +208,11 @@ def export_marks(
         raise MarksExportError("--from must not be after --to")
 
     _check_readable_dir(settings.data_dir)
+    warnings: list[str] = []
+    if not settings.index_db_path.exists():
+        warnings.append(f"no index database in the data directory ({settings.index_db_path.name})")
+    elif not _has_marks_table(settings.index_db_path):
+        warnings.append("the index database has no ride_marks table (created before D-133)")
     sessions, stored_marks = _load_sessions_and_marks(
         settings.index_db_path,
         owner=owner,
@@ -212,24 +231,27 @@ def export_marks(
 
     lines: list[str] = []
     outside_window = 0
+    multi_window = 0
     for mark in stored_marks:
-        matched = False
-        for start_ms, end_ms, session_id in windows:
-            if start_ms <= mark.t_utc <= end_ms:
-                matched = True
-                rec = _build_record(
-                    session_id,
-                    start_ms,
-                    mark,
-                    include_notes=include_notes,
-                )
-                lines.append(json.dumps(rec, ensure_ascii=False))
-        if not matched:
+        hits = [(start, sid) for start, end, sid in windows if start <= mark.t_utc <= end]
+        if not hits:
             outside_window += 1
+        elif len(hits) > 1:
+            multi_window += 1  # one line per window, as each ride's GET /marks lists it
+        for start_ms, session_id in hits:
+            rec = _build_record(session_id, start_ms, mark, include_notes=include_notes)
+            lines.append(json.dumps(rec, ensure_ascii=False))
+    if multi_window:
+        warnings.append(f"{multi_window} mark(s) fall inside more than one session window")
+    if owner is None:
+        # Mark ids are unique per owner only; without --owner two owners may share a mark_id.
+        warnings.append("no --owner given: marks of every principal are exported")
 
     _write_jsonl_atomic(out_path, lines)
     return ExportSummary(
         exported=len(lines),
         outside_window=outside_window,
         sessions_scanned=len(sessions),
+        multi_window=multi_window,
+        warnings=tuple(warnings),
     )
