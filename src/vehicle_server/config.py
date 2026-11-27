@@ -102,6 +102,9 @@ class Settings:
     # (prefix, state, turns, memory, question_result, output, window, turn_count).
     chat_budget_local: str | None = None
     chat_budget_cloud: str | None = None
+    # D-131 item 3: smallest model (billions of parameters) that may write the explanation as
+    # free prose; a smaller or unsized local model gets the fixed template (D-137).
+    explain_prose_min_b: float = 4.0
     # D-122: login/register attempts per minute per username (per address: 4x, per vehicle: 2x).
     auth_rate_per_min: int = 5
     # D-124: master key file for the users' provider API keys (unset = cloud providers disabled)
@@ -166,6 +169,11 @@ def load_settings() -> Settings:
     rate = int(os.environ.get("VEHICLE_CHAT_RATE_PER_MIN", Settings.chat_rate_per_min))
     if rate < 1:
         raise ValueError("VEHICLE_CHAT_RATE_PER_MIN must be at least 1")
+    explain_min_b = float(
+        os.environ.get("VEHICLE_EXPLAIN_PROSE_MIN_B", Settings.explain_prose_min_b)
+    )
+    if not explain_min_b > 0:
+        raise ValueError("VEHICLE_EXPLAIN_PROSE_MIN_B must be a positive number")
     auth_rate = int(os.environ.get("VEHICLE_AUTH_RATE_PER_MIN", Settings.auth_rate_per_min))
     if auth_rate < 1:
         raise ValueError("VEHICLE_AUTH_RATE_PER_MIN must be at least 1")
@@ -195,6 +203,7 @@ def load_settings() -> Settings:
         chat_rate_per_min=rate,
         chat_budget_local=os.environ.get("VEHICLE_CHAT_BUDGET_LOCAL") or None,
         chat_budget_cloud=os.environ.get("VEHICLE_CHAT_BUDGET_CLOUD") or None,
+        explain_prose_min_b=explain_min_b,
         auth_rate_per_min=auth_rate,
         web_app_dir=Path(web_dir) if web_dir else None,
         secret_key_file=Path(secret_key_file) if secret_key_file else None,

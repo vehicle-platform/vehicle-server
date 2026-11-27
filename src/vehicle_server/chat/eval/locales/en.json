@@ -145,6 +145,12 @@
   "mt-15-t1": "What was the average engine rpm on my last ride?",
   "mt-15-t2": "Compare it with the previous ride.",
   "mt-15-t3": "My chain is noisy and squeaking loudly while riding.",
-  "mt-15-t4": "I also hear a rattle from the suspension and clunking over bumps."
+  "mt-15-t4": "I also hear a rattle from the suspension and clunking over bumps.",
+  "explain-fu-1": "Why is that?",
+  "explain-fu-2": "Is that normal?",
+  "explain-fu-3": "What does that mean?",
+  "explain-fu-4": "Is that normal for this bike?",
+  "explain-fu-5": "Why is it so high?",
+  "explain-fu-6": "What causes that?"
  }
 }

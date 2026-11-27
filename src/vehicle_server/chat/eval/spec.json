@@ -1541,6 +1541,12 @@
      "args": {
       "topic": "^coolant$"
      }
+    },
+    {
+     "tool": "explain_context",
+     "args": {
+      "topic_or_signal": "coolant|COOLANT_TEMP"
+     }
     }
    ],
    "facts": [
@@ -1566,6 +1572,12 @@
      "tool": "get_data_card",
      "args": {
       "topic": "^battery$"
+     }
+    },
+    {
+     "tool": "explain_context",
+     "args": {
+      "topic_or_signal": "battery|BATTERY_VOLTAGE"
      }
     }
    ],
@@ -1596,6 +1608,12 @@
      "tool": "get_data_card",
      "args": {
       "topic": "^ride$"
+     }
+    },
+    {
+     "tool": "explain_context",
+     "args": {
+      "topic_or_signal": "coolant|COOLANT_TEMP"
      }
     }
    ],
@@ -1649,6 +1667,12 @@
      "tool": "get_data_card",
      "args": {
       "topic": "^coolant$"
+     }
+    },
+    {
+     "tool": "explain_context",
+     "args": {
+      "topic_or_signal": "coolant|COOLANT_TEMP"
      }
     }
    ],
@@ -2426,6 +2450,66 @@
    ],
    "facts": [],
    "forbid": ["diagnosis"]
+  },
+  {
+   "id": "explain-fu-1",
+   "topic": "explain",
+   "setup": ["coolant-max"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "coolant|COOLANT_TEMP"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "explain-fu-2",
+   "topic": "explain",
+   "setup": ["coolant-max"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "coolant|COOLANT_TEMP"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "explain-fu-3",
+   "topic": "explain",
+   "setup": ["battery-1"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "battery|BATTERY_VOLTAGE"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "explain-fu-4",
+   "topic": "explain",
+   "setup": ["battery-2"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "battery|BATTERY_VOLTAGE"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "explain-fu-5",
+   "topic": "explain",
+   "setup": ["rpm-max"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "rpm|ENGINE_SPEED"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "explain-fu-6",
+   "topic": "explain",
+   "setup": ["speed-max"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "speed|VEHICLE_SPEED"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
   }
  ]
 }
