@@ -17,7 +17,7 @@ from collections.abc import Callable
 from typing import Any
 
 SESSION_ARGS = ("session_id", "session_a", "session_b")
-NEVER_CACHED = frozenset({"list_sessions", "query_ride_history"})
+NEVER_CACHED = frozenset({"list_sessions", "query_ride_history", "get_ride_marks"})
 
 
 def scope_of(token: str) -> str:

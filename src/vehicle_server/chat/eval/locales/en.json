@@ -118,6 +118,13 @@
   "mt-09-t4": "Why did the coolant climb during those stops?",
   "mt-10-t1": "I heard a metallic clicking sound near the cylinder head after warming up.",
   "mt-10-t2": "Could high engine temperature make that worse?",
-  "mt-10-t3": "Compare coolant temperatures with the previous ride."
+  "mt-10-t3": "Compare coolant temperatures with the previous ride.",
+  "marks-1": "Did I mark anything on my last ride?",
+  "marks-2": "Show my marks from the latest ride.",
+  "marks-3": "What did I mark on my last ride?",
+  "marks-4": "Show my marks from ride 20261118-090000-8394.",
+  "marks-5": "Were there any marks recorded on ride 20261122-090000-5fa8?",
+  "marks-6": "And did I mark anything?",
+  "marks-7": "And the one before?"
  }
 }

@@ -33,7 +33,9 @@ def chip_keys(plan: Plan | None, ride_bound: bool) -> list[str]:
     elif tool == "compare_sessions":
         keys = [*_others(focus, 2), "previous"]
     elif tool == "get_ride_summary":
-        keys = ["previous", "about_coolant", "about_battery", "about_speed"]
+        keys = ["previous", "about_marks", "about_coolant", "about_battery"]
+    elif tool == "get_ride_marks":
+        keys = ["previous", "summary", "about_coolant", "about_battery"]
     elif tool == "check_symptom":
         keys = ["about_coolant", "about_battery", "summary", "faults"]
     else:
