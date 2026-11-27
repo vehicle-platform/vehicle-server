@@ -1,5 +1,5 @@
 """Command-line entry point: `vehicle-server <command>` (import, serve, report, bringup, list,
-derive, golden, export, mqtt-render, vehicle, user, notify, secret, chat-eval)."""
+derive, golden, export, marks, mqtt-render, vehicle, user, notify, secret, chat-eval)."""
 
 from __future__ import annotations
 
@@ -441,6 +441,64 @@ def _add_account_parsers(subparsers: Any) -> None:
     secret_parser.set_defaults(func=_cmd_secret)
 
 
+def _cmd_marks(args: argparse.Namespace) -> int:
+    from vehicle_server import marks_export
+
+    settings = load_settings()
+    out_path = Path(args.out)
+    try:
+        summary = marks_export.export_marks(
+            settings,
+            out_path,
+            owner=args.owner,
+            from_date=args.from_date,
+            to_date=args.to_date,
+            include_notes=args.include_notes,
+        )
+    except marks_export.MarksExportError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_FAIL_OR_ERROR
+    if summary.outside_window > 0:
+        print(
+            f"skipped {summary.outside_window} mark(s) outside every stored session window",
+            file=sys.stderr,
+        )
+    print(f"exported {summary.exported} mark(s) to {out_path}")
+    return EXIT_OK_OR_WARN
+
+
+def _add_marks_parser(subparsers: Any) -> None:
+    marks_parser = subparsers.add_parser("marks", help="ride event marks tools (D-133, proposed)")
+    marks_sub = marks_parser.add_subparsers(dest="marks_command", required=True)
+    export_cmd = marks_sub.add_parser(
+        "export", help="export marks inside stored session windows as JSONL (proposed)"
+    )
+    export_cmd.add_argument("--out", required=True, metavar="FILE.JSONL", help="output JSONL path")
+    export_cmd.add_argument(
+        "--owner", default=None, metavar="PRINCIPAL", help="filter marks to one owner principal"
+    )
+    export_cmd.add_argument(
+        "--from",
+        dest="from_date",
+        default=None,
+        metavar="DATE",
+        help="inclusive lower UTC date or ISO-8601 timestamp bound on mark t_utc",
+    )
+    export_cmd.add_argument(
+        "--to",
+        dest="to_date",
+        default=None,
+        metavar="DATE",
+        help="inclusive upper UTC date or ISO-8601 timestamp bound on mark t_utc",
+    )
+    export_cmd.add_argument(
+        "--include-notes",
+        action="store_true",
+        help="include rider note text (omitted by default; notes may hold personal text)",
+    )
+    marks_parser.set_defaults(func=_cmd_marks)
+
+
 def _add_alerts_parser(subparsers: Any) -> None:
     alerts_parser = subparsers.add_parser("alerts", help="in-ride alert rules (D-129)")
     alerts_sub = alerts_parser.add_subparsers(dest="alerts_command", required=True)
@@ -477,6 +535,7 @@ def build_parser() -> argparse.ArgumentParser:
     notify_parser.set_defaults(func=_cmd_notify)
 
     _add_alerts_parser(subparsers)
+    _add_marks_parser(subparsers)
 
     serve_parser = subparsers.add_parser("serve", help="run the HTTP API (uvicorn)")
     serve_parser.add_argument("--host", default="0.0.0.0")

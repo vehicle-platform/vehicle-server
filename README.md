@@ -112,6 +112,7 @@ uv run vehicle-server derive <session_id>         # recompute the derived signal
 uv run vehicle-server derive --all                # ... of every stored session
 uv run vehicle-server export <session_id>         # write <session>/parquet/<session_id>.mf4
 uv run vehicle-server export <session_id> --include-position  # include GPS position columns (off by default, D-076)
+uv run vehicle-server marks export --out <file.jsonl> [--owner <principal>] [--from <date>] [--to <date>] [--include-notes]  # export ride marks for training (proposed, D-133)
 uv run vehicle-server serve [--host] [--port] [--reload]
 uv run vehicle-server mqtt-render [--out deploy/mosquitto]  # Mosquitto passwd.plain + acl from the tokens (D-109)
 uv run vehicle-server secret init --file <path>   # create a 0600 Fernet master key for user LLM keys (D-124)
@@ -206,6 +207,10 @@ Timestamped, position-free rider marks (`src/vehicle_server/marks.py`, `src/vehi
 | `POST /marks` | Body `{id?, t_utc, kind, note?}`: `id` optional client-generated dedup key (`^[A-Za-z0-9_-]{1,64}$`, server assigns UUID hex if omitted), `t_utc` integer UTC epoch ms (`0..4102444800000`), `kind` in `misfire \| noise \| vibration \| warning_light \| rough_road \| traffic \| other`, `note` optional (`<= 200` chars after stripping, empty becomes `null`). Race-free `INSERT OR IGNORE`: returns `201` on fresh insert, `200` on identical retry, `409` if `(owner, id)` already exists with different fields, `422` on invalid payload. |
 | `GET /rides/{ride_id}/marks` | Returns `{ride_id, start_utc_ms, end_utc_ms, marks: [{id, t_utc, kind, note}]}` ordered by `(t_utc, id)` for the caller's marks inside that ride's window (`marks: []` and null bounds when the ride has no determinable UTC window). `404` for an unknown or out-of-scope ride. |
 | `DELETE /marks/{mark_id}` | Deletes one of the caller's marks (`204`); `404` for an unknown mark or another principal's mark. |
+
+#### Marks export (proposed)
+
+`uv run vehicle-server marks export --out <file.jsonl> [--owner <principal>] [--from <date>] [--to <date>] [--include-notes]` exports stored marks as weak labels for offline training (`src/vehicle_server/marks_export.py`, D-133 item 4). Each line is one JSON object `{session_id, mark_id, offset_s, kind, has_note}` for a mark whose `t_utc` falls inside a stored session's inclusive `[start_ms, end_ms]` window (reusing `marks.ride_window_ms`, the same rule as `GET /rides/{ride_id}/marks`). Rider notes are excluded by default (`note` is written only with `--include-notes`, since notes may hold personal text), and neither position nor the `owner` principal appears in the output. Marks outside every stored session window are counted and reported on stderr, not exported. `--from` and `--to` accept inclusive UTC ISO 8601 dates or timestamps (`ride_summary.parse_utc_bound`); invalid dates or an unreadable `VEHICLE_DATA_DIR` exit with code `1`.
 
 ### Chat answers and rider text
 
