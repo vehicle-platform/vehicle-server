@@ -421,8 +421,8 @@ uv run vehicle-server chat-eval \
   --base-url http://127.0.0.1:8000 \
   --token-file <user-token-file> \
   --locale en \
-  --spec ../vehicle-ml/eval/chat_heldout/spec.json \
-  --locales-dir ../vehicle-ml/eval/chat_heldout/locales \
+  --spec ../vehicle-ml/src/vehicle_ml/ride_llm/eval/heldout/spec.json \
+  --locales-dir ../vehicle-ml/src/vehicle_ml/ride_llm/eval/heldout/locales \
   --suite-name heldout \
   --include-dev \
   --out results.json \
@@ -430,7 +430,7 @@ uv run vehicle-server chat-eval \
 ```
 
 Use `--only <id1,id2,...>` to run a subset of question IDs. The built-in `dev` set (`src/vehicle_server/chat/eval/spec.json`, locale texts in `chat/eval/locales/{en,tr}.json`) covers last ride, distance/time/stops/idle, coolant, battery, speed, rpm, throttle, warm-up, comparison, history, faults, symptoms, follow-ups, explain, and out-of-scope questions. Scores reported: tool accuracy (name and argument patterns, with one leading `did.` prefix stripped before matching), fact coverage (unit conversions allowed), forbidden-pattern hits, number-guard outcome, latency p50/p95, and `llama-server` prompt-cache/TTFT timings (`prompt_n`, `cache_n`, cached share, `prompt_ms` p50/p95, `predicted_ms` p50/p95). A missing or invalid `--spec` path exits non-zero. Use a server whose `VEHICLE_CHAT_SELF_URL` points at itself and a raised `VEHICLE_CHAT_RATE_PER_MIN` (follow-up items use the conversation store and require a user token).
-Baselines and later runs: `vehicle-defs/docs/test-results/chat-eval/`. Never publish raw answers on public pages.
+Baselines and later runs: `vehicle-defs/docs/test-results/chat-eval/`. The results JSON holds the raw answers: commit it only for the English run.
 
 ### Chat in Docker
 
