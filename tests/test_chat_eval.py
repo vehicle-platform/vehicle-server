@@ -375,3 +375,178 @@ def test_scoring_and_report_handle_timings_present_and_absent() -> None:
         "Legacy",
     )
     assert "| prompt cache share | n/a |" in md_legacy
+
+
+@pytest.mark.parametrize("locale", spec.LOCALES)
+def test_dev_set_has_ten_multiturn_conversations(locale: str) -> None:
+    questions = spec.load(locale)
+    by_conv: dict[str, list[int]] = {}
+    for item in questions.items:
+        if item.conversation is not None:
+            assert item.turn is not None
+            by_conv.setdefault(item.conversation, []).append(item.turn)
+    assert len(by_conv) >= 10
+    for conv_id, turns in by_conv.items():
+        assert 3 <= len(turns) <= 4, conv_id
+        assert sorted(turns) == list(range(1, len(turns) + 1)), conv_id
+
+
+def test_multiturn_spec_validation_rejects_broken_turns(tmp_path: Path) -> None:
+    # Gap in turn numbers (1, 3 without 2)
+    ext = tmp_path / "gap"
+    (ext / "locales").mkdir(parents=True)
+    (ext / "spec.json").write_text(
+        json.dumps(
+            {
+                "items": [
+                    {
+                        "id": "c-1",
+                        "topic": "multiturn",
+                        "conversation": "c1",
+                        "turn": 1,
+                        "expect": [{"tool": None}],
+                    },
+                    {
+                        "id": "c-3",
+                        "topic": "multiturn",
+                        "conversation": "c1",
+                        "turn": 3,
+                        "expect": [{"tool": None}],
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (ext / "locales" / "en.json").write_text(
+        json.dumps({"questions": {"c-1": "First?", "c-3": "Third?"}, "forbidden": {}}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="contiguous 1-based turns"):
+        spec.load_external("en", ext / "spec.json", ext / "locales")
+
+    # Missing turn when conversation is set
+    ext2 = tmp_path / "missing_turn"
+    (ext2 / "locales").mkdir(parents=True)
+    (ext2 / "spec.json").write_text(
+        json.dumps(
+            {
+                "items": [
+                    {
+                        "id": "c-1",
+                        "topic": "multiturn",
+                        "conversation": "c1",
+                        "expect": [{"tool": None}],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (ext2 / "locales" / "en.json").write_text(
+        json.dumps({"questions": {"c-1": "First?"}, "forbidden": {}}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="must set both"):
+        spec.load_external("en", ext2 / "spec.json", ext2 / "locales")
+
+
+def test_runner_multiturn_carries_conversation_id_reports_per_turn_and_cleans_up() -> None:
+    posted: list[dict[str, Any]] = []
+    deleted: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path == "/sessions":
+            return httpx.Response(
+                200,
+                json=[
+                    {"session_id": "ride-new", "created_utc": "2026-11-26T09:00:00Z"},
+                    {"session_id": "ride-old", "created_utc": "2026-11-25T09:00:00Z"},
+                ],
+            )
+        if request.method == "DELETE":
+            deleted.append(request.url.path)
+            return httpx.Response(204)
+        body = json.loads(request.content)
+        posted.append(body)
+        turn_idx = len(posted)
+        if turn_idx == 1:
+            reply = _body(
+                "get_data_card",
+                {"topic": "coolant", "session_id": "ride-new"},
+                {},
+                "85 C",
+                model="qwen",
+            )
+            reply["conversation_id"] = "conv-mt-01"
+            reply["timings"] = {
+                "prompt_n": 200,
+                "cache_n": 100,
+                "prompt_ms": 120.0,
+                "predicted_ms": 300.0,
+            }
+            return httpx.Response(200, json=reply)
+        if turn_idx == 2:
+            reply = _body(
+                "compare_sessions",
+                {"signal": "did.COOLANT_TEMP", "session_a": "ride-old", "session_b": "ride-new"},
+                {},
+                "Compared.",
+                model="qwen",
+            )
+            reply["conversation_id"] = "conv-mt-01"
+            reply["timings"] = {
+                "prompt_n": 50,
+                "cache_n": 250,
+                "prompt_ms": 40.0,
+                "predicted_ms": 280.0,
+            }
+            return httpx.Response(200, json=reply)
+        if turn_idx == 3:
+            # Simulate mid-conversation HTTP error on turn 3; turn 4 still runs and cleanup happens
+            return httpx.Response(503)
+        reply = _body(
+            "get_data_card",
+            {"topic": "battery", "session_id": "ride-new"},
+            {},
+            "13.8 V",
+            model="qwen",
+        )
+        reply["conversation_id"] = "conv-mt-01"
+        reply["timings"] = {
+            "prompt_n": 60,
+            "cache_n": 300,
+            "prompt_ms": 45.0,
+            "predicted_ms": 250.0,
+        }
+        return httpx.Response(200, json=reply)
+
+    questions = spec.load("en")
+    with httpx.Client(base_url="http://test", transport=httpx.MockTransport(handler)) as client:
+        out = runner.run(client, questions, "tok", only=frozenset({"mt-01"}))
+
+    assert len(posted) == 4
+    assert "temporary" not in posted[0] and "conversation_id" not in posted[0]
+    assert posted[1]["conversation_id"] == "conv-mt-01"
+    assert posted[2]["conversation_id"] == "conv-mt-01"
+    assert posted[3]["conversation_id"] == "conv-mt-01"
+    assert deleted == ["/conversations/conv-mt-01"]
+
+    by_turn = out["scores"]["by_turn"]
+    assert set(by_turn.keys()) == {"1", "2", "3", "4"}
+    assert by_turn["1"]["tool_accuracy"] == pytest.approx(1.0)
+    assert by_turn["1"]["cache_to_prompt"] == pytest.approx(100 / 200)
+    assert by_turn["1"]["cached_share"] == pytest.approx(100 / 300)
+    assert by_turn["1"]["prompt_ms_p50"] == pytest.approx(120.0)
+    assert by_turn["2"]["cache_to_prompt"] == pytest.approx(250 / 50)
+    assert by_turn["2"]["cached_share"] == pytest.approx(250 / 300)
+    assert by_turn["3"]["errors"] == 1
+    assert by_turn["4"]["cached_share"] == pytest.approx(300 / 360)
+
+    mt = out["scores"]["multiturn_summary"]
+    assert mt["turns_2_plus"]["cached_share"] > mt["turn_1"]["cached_share"]
+
+    md = report.markdown(out, "Multi-turn test")
+    assert "### Multi-turn per-turn metrics" in md
+    assert "cache_n / prompt_n" in md
+    assert "Turn 1 cached share:" in md

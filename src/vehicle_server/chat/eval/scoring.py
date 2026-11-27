@@ -52,6 +52,8 @@ class ItemScore:
     forbidden_hits: list[str] = field(default_factory=list)
     error: str | None = None
     timings: dict[str, int | float] | None = None
+    conversation: str | None = None
+    turn: int | None = None
 
 
 DID_NAMESPACE = "did."
@@ -230,6 +232,8 @@ def score_response(
         facts_missing=missing,
         forbidden_hits=forbidden_hits(item, answer, model),
         timings=_parse_timings(body.get("timings")),
+        conversation=item.conversation,
+        turn=item.turn,
     )
 
 
@@ -240,6 +244,42 @@ def percentile(values: list[float], fraction: float) -> float | None:
     ordered = sorted(values)
     rank = max(1, math.ceil(fraction * len(ordered)))
     return ordered[rank - 1]
+
+
+def _summarize_turn_group(group: list[ItemScore]) -> dict[str, Any]:
+    total = len(group)
+    answered = [s for s in group if s.error is None]
+    timed = [s.timings for s in answered if s.timings is not None]
+    prompt_n_sum = sum(int(t["prompt_n"]) for t in timed) if timed else None
+    cache_n_sum = sum(int(t["cache_n"]) for t in timed) if timed else None
+    total_prompt = (
+        (prompt_n_sum + cache_n_sum) if prompt_n_sum is not None and cache_n_sum is not None else 0
+    )
+    cached_share = (
+        cache_n_sum / total_prompt if cache_n_sum is not None and total_prompt > 0 else None
+    )
+    cache_to_prompt = (
+        cache_n_sum / prompt_n_sum
+        if cache_n_sum is not None and prompt_n_sum is not None and prompt_n_sum > 0
+        else None
+    )
+    prompt_ms_vals = [float(t["prompt_ms"]) for t in timed]
+    latencies = [float(s.latency_ms) for s in answered]
+    tool_ok = sum(int(s.tool_ok) for s in group)
+    return {
+        "n": total,
+        "errors": total - len(answered),
+        "tool_ok": tool_ok,
+        "tool_accuracy": tool_ok / total if total else 0.0,
+        "timed_responses": len(timed),
+        "prompt_n": prompt_n_sum,
+        "cache_n": cache_n_sum,
+        "cache_to_prompt": cache_to_prompt,
+        "cached_share": cached_share,
+        "prompt_ms_p50": percentile(prompt_ms_vals, 0.5),
+        "prompt_ms_p95": percentile(prompt_ms_vals, 0.95),
+        "latency_p50_ms": percentile(latencies, 0.5),
+    }
 
 
 def aggregate(scores: list[ItemScore]) -> dict[str, Any]:
@@ -297,4 +337,20 @@ def aggregate(scores: list[ItemScore]) -> dict[str, Any]:
             "predicted_ms_p95": percentile(predicted_ms_vals, 0.95),
         },
         "by_topic": by_topic,
+        **(
+            {
+                "by_turn": {
+                    str(turn): _summarize_turn_group([s for s in scores if s.turn == turn])
+                    for turn in sorted({s.turn for s in scores if s.turn is not None})
+                },
+                "multiturn_summary": {
+                    "turn_1": _summarize_turn_group([s for s in scores if s.turn == 1]),
+                    "turns_2_plus": _summarize_turn_group(
+                        [s for s in scores if s.turn is not None and s.turn >= 2]
+                    ),
+                },
+            }
+            if any(s.turn is not None for s in scores)
+            else {}
+        ),
     }

@@ -10,13 +10,22 @@ from typing import Any
 import httpx
 
 from vehicle_server.chat.eval.scoring import ItemScore, aggregate, score_response
-from vehicle_server.chat.eval.spec import QuestionSet
+from vehicle_server.chat.eval.spec import Item, QuestionSet
 
 MAX_RATE_WAITS = 5
 RATE_WAIT_CAP_S = 65.0
 
 
-def _error_score(item_id: str, topic: str, question: str, latency_ms: int, error: str) -> ItemScore:
+def _error_score(
+    item_id: str,
+    topic: str,
+    question: str,
+    latency_ms: int,
+    error: str,
+    *,
+    conversation: str | None = None,
+    turn: int | None = None,
+) -> ItemScore:
     return ItemScore(
         id=item_id,
         topic=topic,
@@ -35,6 +44,8 @@ def _error_score(item_id: str, topic: str, question: str, latency_ms: int, error
         facts_required=0,
         facts_hit=0,
         error=error,
+        conversation=conversation,
+        turn=turn,
     )
 
 
@@ -84,28 +95,71 @@ def _post(
     return None, error or "no_reply", int((time.monotonic() - began) * 1000)
 
 
-def run(
+def _select_turns(
+    conv_key: str, turns: list[Item], only: frozenset[str] | None
+) -> tuple[list[Item], set[str]]:
+    if only is None or conv_key in only:
+        return turns, {t.id for t in turns}
+    selected = [t for t in turns if t.id in only]
+    if not selected:
+        return [], set()
+    max_turn = max(t.turn or 0 for t in selected)
+    return [t for t in turns if (t.turn or 0) <= max_turn], {t.id for t in selected}
+
+
+def _run_conversation(
     client: httpx.Client,
     questions: QuestionSet,
-    token: str,
-    sleep: Callable[[float], None] = time.sleep,
-    only: frozenset[str] | None = None,
-) -> dict[str, Any]:
-    """Sequential, one question at a time (a 429 waits for the rate-limit window)."""
-    headers = {"Authorization": f"Bearer {token}"}
-    scores: list[ItemScore] = []
-    started = datetime.now(UTC).isoformat(timespec="seconds")
-    order = (
-        ride_order(client, headers)
-        if any(e.ranks for item in questions.items for e in item.expect)
-        else []
-    )
-    texts = {item.id: item.question for item in questions.items}
-    for item in questions.items:
-        if only is not None and item.id not in only:
-            continue
-        payload: dict[str, Any] = {"message": item.question, "locale": questions.locale}
-        conversation: str | None = None
+    turns: list[Item],
+    selected_ids: set[str],
+    headers: dict[str, str],
+    sleep: Callable[[float], None],
+    order: list[str],
+) -> list[ItemScore]:
+    results: list[ItemScore] = []
+    conversation: str | None = None
+    try:
+        for turn_item in turns:
+            payload: dict[str, Any] = {"message": turn_item.question, "locale": questions.locale}
+            if conversation is not None:
+                payload["conversation_id"] = conversation
+            body, error, latency_ms = _post(client, payload, headers, sleep)
+            if body is not None and isinstance(body.get("conversation_id"), str):
+                conversation = body["conversation_id"]
+            if turn_item.id not in selected_ids:
+                continue
+            if body is None:
+                results.append(
+                    _error_score(
+                        turn_item.id,
+                        turn_item.topic,
+                        turn_item.question,
+                        latency_ms,
+                        error or "no_reply",
+                        conversation=turn_item.conversation,
+                        turn=turn_item.turn,
+                    )
+                )
+            else:
+                results.append(score_response(turn_item, body, latency_ms, questions.locale, order))
+    finally:
+        if conversation:
+            client.delete(f"/conversations/{conversation}", headers=headers)
+    return results
+
+
+def _run_single(
+    client: httpx.Client,
+    questions: QuestionSet,
+    item: Item,
+    texts: dict[str, str],
+    headers: dict[str, str],
+    sleep: Callable[[float], None],
+    order: list[str],
+) -> ItemScore:
+    payload: dict[str, Any] = {"message": item.question, "locale": questions.locale}
+    conversation: str | None = None
+    try:
         if item.setup:  # earlier turns in one stored conversation, not scored
             for step in item.setup:
                 prior, _, _ = _post(
@@ -123,14 +177,55 @@ def run(
         else:
             payload["temporary"] = True  # single-turn questions leave no stored history
         body, error, latency_ms = _post(client, payload, headers, sleep)
+    finally:
         if conversation:
             client.delete(f"/conversations/{conversation}", headers=headers)
-        if body is None:
-            scores.append(
-                _error_score(item.id, item.topic, item.question, latency_ms, error or "no_reply")
+    if body is None:
+        return _error_score(item.id, item.topic, item.question, latency_ms, error or "no_reply")
+    return score_response(item, body, latency_ms, questions.locale, order)
+
+
+def run(
+    client: httpx.Client,
+    questions: QuestionSet,
+    token: str,
+    sleep: Callable[[float], None] = time.sleep,
+    only: frozenset[str] | None = None,
+) -> dict[str, Any]:
+    """Sequential, one question at a time (a 429 waits for the rate-limit window)."""
+    headers = {"Authorization": f"Bearer {token}"}
+    scores: list[ItemScore] = []
+    started = datetime.now(UTC).isoformat(timespec="seconds")
+    order = (
+        ride_order(client, headers)
+        if any(e.ranks for item in questions.items for e in item.expect)
+        else []
+    )
+    texts = {item.id: item.question for item in questions.items}
+    grouped: dict[str, list[Item]] = {}
+    for item in questions.items:
+        if item.conversation is not None:
+            grouped.setdefault(item.conversation, []).append(item)
+    done_conversations: set[str] = set()
+
+    for item in questions.items:
+        if item.conversation is not None:
+            conv_key = item.conversation
+            if conv_key in done_conversations:
+                continue
+            done_conversations.add(conv_key)
+            turns, selected_ids = _select_turns(
+                conv_key, sorted(grouped[conv_key], key=lambda t: t.turn or 0), only
             )
-        else:
-            scores.append(score_response(item, body, latency_ms, questions.locale, order))
+            if turns:
+                scores.extend(
+                    _run_conversation(client, questions, turns, selected_ids, headers, sleep, order)
+                )
+            continue
+
+        if only is not None and item.id not in only:
+            continue
+        scores.append(_run_single(client, questions, item, texts, headers, sleep, order))
     models = sorted({s.model for s in scores if s.model})
     return {
         "meta": {

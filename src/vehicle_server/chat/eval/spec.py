@@ -17,7 +17,9 @@ log = logging.getLogger(__name__)
 LOCALES = i18n.LOCALES
 
 _KNOWN_SPEC_KEYS = frozenset({"items"})
-_KNOWN_ITEM_KEYS = frozenset({"id", "topic", "expect", "facts", "forbid", "setup"})
+_KNOWN_ITEM_KEYS = frozenset(
+    {"id", "topic", "expect", "facts", "forbid", "setup", "conversation", "turn"}
+)
 _KNOWN_EXPECT_KEYS = frozenset({"tool", "args", "ranks"})
 _KNOWN_LOCALE_KEYS = frozenset({"locale", "questions", "forbidden"})
 
@@ -42,6 +44,9 @@ class Item:
     forbid: tuple[tuple[str, re.Pattern[str]], ...]  # (group, pattern) of the locale
     # ids of earlier questions asked first in the same conversation (multi-turn follow-ups)
     setup: tuple[str, ...] = ()
+    # scored multi-turn conversation id and 1-based turn index (mutually exclusive with `setup`)
+    conversation: str | None = None
+    turn: int | None = None
 
 
 @dataclass(frozen=True)
@@ -110,6 +115,34 @@ def _forbid_patterns(
     return tuple(patterns)
 
 
+def _parse_conversation(raw: dict[str, Any], item_id: str) -> tuple[str | None, int | None]:
+    raw_conv = raw.get("conversation")
+    raw_turn = raw.get("turn")
+    if (raw_conv is None) != (raw_turn is None):
+        raise ValueError(f"{item_id} must set both `conversation` and `turn` or neither")
+    if raw_conv is None:
+        return None, None
+    if not isinstance(raw_conv, str) or not raw_conv.strip():
+        raise ValueError(f"{item_id} has an invalid `conversation` id")
+    if isinstance(raw_turn, bool) or not isinstance(raw_turn, int) or raw_turn < 1:
+        raise ValueError(f"{item_id} has an invalid `turn` (must be int >= 1)")
+    if raw.get("setup"):
+        raise ValueError(f"{item_id} cannot combine `conversation` with `setup`")
+    return raw_conv.strip(), raw_turn
+
+
+def _validate_conversations(items: list[Item]) -> None:
+    conv_turns: dict[str, list[int]] = {}
+    for item in items:
+        if item.conversation is not None and item.turn is not None:
+            conv_turns.setdefault(item.conversation, []).append(item.turn)
+    for conv_id, turns in conv_turns.items():
+        if sorted(turns) != list(range(1, len(turns) + 1)):
+            raise ValueError(
+                f"conversation {conv_id!r} must have contiguous 1-based turns, got {turns}"
+            )
+
+
 def _build_question_set(
     code: i18n.Locale,
     spec: dict[str, Any],
@@ -136,6 +169,7 @@ def _build_question_set(
             _expectation(e, warn_unknown=warn_unknown, context=f"{suite} item {item_id} expect")
             for e in raw["expect"]
         )
+        conv, turn = _parse_conversation(raw, item_id)
         items.append(
             Item(
                 id=item_id,
@@ -145,12 +179,15 @@ def _build_question_set(
                 facts=tuple(tuple(f) for f in raw.get("facts", [])),
                 forbid=patterns,
                 setup=tuple(raw.get("setup", [])),
+                conversation=conv,
+                turn=turn,
             )
         )
     known = {str(raw["id"]) for raw in raw_items}
     for raw in raw_items:
         if not set(raw.get("setup", [])) <= known:
             raise ValueError(f"{raw['id']} has an unknown setup question")
+    _validate_conversations(items)
     extra = set(questions) - known
     if extra:
         raise ValueError(f"locale {code} has questions without a spec: {sorted(extra)}")
