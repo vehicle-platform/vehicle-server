@@ -33,6 +33,12 @@ _INTERNAL = re.compile(
     r"\b(?:did|derived|sensor|window|const)\.[A-Za-z]|\b[A-Za-z]+(?:_[A-Za-z0-9]+)+\b"
     r"|\.gguf\b|(?:^|[\s(])/[\w.-]+/[\w./-]+|\b[A-Za-z]:\\|\d[.,]\d{3,}"
 )
+_INTERNAL_TOKEN = re.compile(
+    r"\b(?:did|derived|sensor|window|const)\.[A-Za-z0-9_]+\b|\b[A-Za-z]+(?:_[A-Za-z0-9]+)+\b"
+)
+_UPPER_CATALOG = re.compile(r"^[A-Z][A-Z0-9_]{2,}$")
+_BARE_FAULT_ID = re.compile(r"^[A-Z]{2,5}-\d{2,4}$")
+_STAT_SUFFIXES = ("_min", "_mean", "_max", "_last", "_p05", "_p50", "_p95", "_std")
 
 
 @cache
@@ -117,6 +123,107 @@ def _pieces(
     return ", ".join(pieces) or None
 
 
+def _is_raw_identifier(text: str) -> bool:
+    stripped = text.strip()
+    if not stripped:
+        return True
+    return bool(
+        _INTERNAL_TOKEN.search(stripped)
+        or _UPPER_CATALOG.match(stripped)
+        or _BARE_FAULT_ID.match(stripped)
+    )
+
+
+def _lookup_existing_label(identifier: str, locale: i18n.Locale) -> str | None:
+    """Resolve an identifier through the existing locale label maps only (no second map)."""
+    texts = _texts(locale)
+    raw = identifier.strip()
+    if not raw:
+        return None
+    # 1. Existing `rider.inputs` map (keyed by full `did.X` / `sensor.x` / `derived.x`).
+    inputs_table = i18n.load(locale)["rider"]["inputs"]
+    if isinstance(inputs_table, dict) and raw in inputs_table:
+        return str(inputs_table[raw])
+    # 2. Strip prefix (did./sensor./derived.) and stat suffix (_min/_max) for topic/rider maps.
+    tail = raw.split(".", 1)[-1].lower()
+    base = tail
+    for suffix in _STAT_SUFFIXES:
+        if base.endswith(suffix):
+            base = base[: -len(suffix)]
+            break
+    topic = _topic_of(base)
+    if topic in texts["labels"]:
+        return str(texts["labels"][topic])
+    rider_lbl = rider_text.label(tail, locale) or rider_text.label(base, locale)
+    if rider_lbl is not None:
+        return rider_lbl
+    return None
+
+
+def _rider_label(
+    raw_signal: str | None,
+    raw_label: Any,
+    focus: str | None,
+    locale: i18n.Locale,
+) -> str:
+    """Rider-readable label from existing maps or MCP's humanised label; generic word fallback."""
+    texts = _texts(locale)
+    if focus and focus in texts["labels"]:
+        return str(texts["labels"][focus])
+    if isinstance(raw_signal, str) and raw_signal.strip():
+        mapped = _lookup_existing_label(raw_signal, locale)
+        if mapped is not None:
+            return mapped
+    if isinstance(raw_label, str) and not _is_raw_identifier(raw_label):
+        return raw_label.strip()
+    return str(texts["generic_signal"])
+
+
+def _clean_rider_text(text: str, locale: i18n.Locale) -> str:
+    """Replace embedded internal identifiers in rider-facing text via existing maps or generic."""
+    fallback = str(_texts(locale)["generic_signal"]).lower()
+
+    def _replace(match: re.Match[str]) -> str:
+        token = match.group(0)
+        mapped = _lookup_existing_label(token, locale)
+        return mapped if mapped is not None else fallback
+
+    return _INTERNAL_TOKEN.sub(_replace, text)
+
+
+def _labelled_values(
+    node: Any, out: list[tuple[str, float, str | None, str | None]] | None = None
+) -> list[tuple[str, float, str | None, str | None]]:
+    """Every `{name, value, unit, label?}` entry in traversal order (first one per name wins)."""
+    found: list[tuple[str, float, str | None, str | None]] = [] if out is None else out
+    seen = {item[0] for item in found}
+    if isinstance(node, dict):
+        name, value = node.get("name"), node.get("value")
+        if (
+            isinstance(name, str)
+            and isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and name not in seen
+        ):
+            unit = node.get("unit")
+            lbl = node.get("label")
+            found.append(
+                (
+                    name,
+                    float(value),
+                    unit if isinstance(unit, str) else None,
+                    lbl if isinstance(lbl, str) else None,
+                )
+            )
+            seen.add(name)
+        for child in node.values():
+            _labelled_values(child, found)
+    elif isinstance(node, list):
+        for child in node:
+            _labelled_values(child, found)
+    return found
+
+
 def _stats(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None:
     texts = _texts(locale)
     signal = result.get("signal")
@@ -124,21 +231,26 @@ def _stats(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | Non
         return None
     prefix = signal.split(".", 1)[-1].lower()
     pieces = _pieces(values_by_name(result), prefix, plan.parts, locale)
-    label = texts["labels"].get(plan.focus or "", result.get("label"))
-    return texts["stats"].format(label=label, pieces=pieces) if pieces and label else None
+    label = _rider_label(signal, result.get("label"), plan.focus, locale)
+    return texts["stats"].format(label=label, pieces=pieces) if pieces else None
 
 
 def _card(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None:
     texts = _texts(locale)
-    label = texts["labels"].get(plan.focus or "")
+    focus_label = texts["labels"].get(plan.focus or "")
     lines: list[str] = []
     for signal in result.get("signals", [])[:2]:
         if not isinstance(signal, dict) or not isinstance(signal.get("signal"), str):
             continue
-        prefix = signal["signal"].split(".", 1)[-1].lower()
+        raw_sig = signal["signal"]
+        prefix = raw_sig.split(".", 1)[-1].lower()
         pieces = _pieces(values_by_name(signal), prefix, plan.parts, locale)
         if pieces:
-            name = label if label and not lines else str(signal.get("label", prefix))
+            name = (
+                str(focus_label)
+                if focus_label and not lines
+                else _rider_label(raw_sig, signal.get("label"), None, locale)
+            )
             lines.append(texts["card"].format(label=name, pieces=pieces))
     return " ".join(lines) or None
 
@@ -176,7 +288,12 @@ def _compare(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | N
     a, b = result.get("session_a"), result.get("session_b")
     if not isinstance(a, dict) or not isinstance(b, dict):
         return None
-    label = texts["labels"].get(plan.focus or "") or texts["labels"].get(_topic_of(sig), sig)
+    label = _rider_label(
+        result.get("signal") if isinstance(result.get("signal"), str) else None,
+        result.get("label"),
+        plan.focus,
+        locale,
+    )
     return str(texts["compare"]).format(
         label=label,
         day_a=_day(a.get("session_id")),
@@ -211,8 +328,12 @@ def _symptom(result: dict[str, Any], locale: i18n.Locale) -> str | None:
     for entry in matched[:3]:
         if isinstance(entry, dict):
             cause = entry.get("root_cause") or entry.get("cause") or entry.get("title")
-            if isinstance(cause, str):
-                items.append(f"{entry.get('id', '')} {cause}".strip())
+            fid = str(entry.get("id") or "").strip()
+            if isinstance(cause, str) and cause.strip():
+                clean_cause = _clean_rider_text(cause.strip(), locale)
+                items.append(f"{fid} {clean_cause}".strip())
+            elif fid:
+                items.append(f"{fid} {texts['generic_fault']}")
             stop = stop or entry.get("advise_stop") is True
     data = _data_only_text(data_only, locale)
     if not items:
@@ -226,11 +347,66 @@ def _data_only_text(entries: list[Any], locale: i18n.Locale) -> str | None:
     """Values only, for entries without a confirmed description: never a cause."""
     pieces: list[str] = []
     for entry in entries:
-        for name, (value, unit) in values_by_name(entry).items():
-            pieces.append(f"{name.replace('_', ' ')} {_num(value, unit, locale)}")
+        for name, value, unit, raw_label in _labelled_values(entry):
+            label = _rider_label(name, raw_label, None, locale)
+            pieces.append(f"{label} {_num(value, unit, locale)}")
     if not pieces:
         return None
     return fixed("symptom_data", locale, items=", ".join(pieces[:6]))
+
+
+def _explain(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None:
+    """Rider-safe template rendering for `explain_context` (no raw identifiers or JSON keys)."""
+    texts = _texts(locale)
+    if result.get("available") is False:
+        return str(texts["explain_unavailable"])
+    signal = result.get("signal")
+    reading = result.get("reading")
+    if not isinstance(signal, str) or not isinstance(reading, dict):
+        return None
+    prefix = signal.split(".", 1)[-1].lower()
+    pieces = _pieces(values_by_name(reading), prefix, plan.parts, locale)
+    if not pieces:
+        return None
+    label = _rider_label(signal, result.get("label"), plan.focus or result.get("topic"), locale)
+    sentences = [str(texts["stats"]).format(label=label, pieces=pieces)]
+    catalog = result.get("catalog")
+    if isinstance(catalog, list) and catalog:
+        cat_text = _symptom({"matched": catalog}, locale)
+        if cat_text:
+            sentences.append(cat_text)
+    return " ".join(sentences)
+
+
+def _knowledge(result: dict[str, Any], locale: i18n.Locale) -> str:
+    """Rider-safe template rendering for `search_knowledge` (no snake_case or bare fault ids)."""
+    texts = _texts(locale)
+    if result.get("available") is False:
+        return str(texts["knowledge_unavailable"])
+    hits = result.get("hits")
+    if not isinstance(hits, list) or not hits:
+        return str(texts["knowledge_none"])
+    items: list[str] = []
+    for hit in hits[:3]:
+        if not isinstance(hit, dict):
+            continue
+        raw_cit = hit.get("citation")
+        raw_title = raw_cit.get("title") if isinstance(raw_cit, dict) else ""
+        title_str = raw_title.strip() if isinstance(raw_title, str) else ""
+        title = _clean_rider_text(title_str, locale) if title_str else ""
+        if not title or _BARE_FAULT_ID.match(title) or _UPPER_CATALOG.match(title):
+            title = (
+                f"{title} ({texts['generic_fault']})"
+                if _BARE_FAULT_ID.match(title)
+                else str(texts["generic_reference"])
+            )
+        snippet_text = _clean_rider_text(_unwrap_text(hit.get("snippet")).strip(), locale)
+        if len(snippet_text) > 120:
+            snippet_text = snippet_text[:117].rstrip() + "..."
+        items.append(f"{title}: {snippet_text}" if snippet_text else title)
+    if not items:
+        return str(texts["knowledge_none"])
+    return str(texts["knowledge_found"]).format(items="; ".join(items))
 
 
 def _unwrap_text(value: Any) -> str:
@@ -342,6 +518,22 @@ def _marks(result: dict[str, Any], locale: i18n.Locale) -> str:
     return " ".join(sentences)
 
 
+def _fault_entry(result: dict[str, Any], locale: i18n.Locale) -> str | None:
+    entry = result.get("entry")
+    if not isinstance(entry, dict):
+        return None
+    texts = _texts(locale)
+    raw_cause = entry.get("root_cause")
+    cause = (
+        _clean_rider_text(raw_cause.strip(), locale)
+        if isinstance(raw_cause, str) and raw_cause.strip()
+        else str(texts["generic_fault"])
+    )
+    fid = str(entry.get("id") or "").strip()
+    text = str(texts["fault"]).format(id=fid, root_cause=cause) if fid else cause
+    return f"{text} {texts['stop']}" if entry.get("advise_stop") is True else text
+
+
 def render(plan: Plan, result: Any, locale: i18n.Locale) -> str | None:
     """The template answer, None when the result lacks what the template needs."""
     if plan.tool == "get_ride_marks":
@@ -362,6 +554,10 @@ def render(plan: Plan, result: Any, locale: i18n.Locale) -> str | None:
         return _compare(plan, result, locale)
     if tool == "check_symptom":
         return _symptom(result, locale)
+    if tool == "explain_context":
+        return _explain(plan, result, locale)
+    if tool == "search_knowledge":
+        return _knowledge(result, locale)
     if tool == "query_ride_history" and _is_num(result.get("count")):
         return str(texts["history"]).format(
             count=result["count"],
@@ -371,15 +567,13 @@ def render(plan: Plan, result: Any, locale: i18n.Locale) -> str | None:
     if tool == "list_sessions" and isinstance(result.get("total"), int):
         return str(texts["sessions"]).format(total=result["total"])
     if tool == "list_fault_catalog" and isinstance(result.get("count"), int):
-        if result.get("available") is False:
-            return None
-        return str(texts["faults"]).format(count=result["count"])
-    if tool == "get_fault" and isinstance(result.get("entry"), dict):
-        entry = result["entry"]
-        cause = entry.get("root_cause")
-        if isinstance(cause, str):
-            text = str(texts["fault"]).format(id=entry.get("id", ""), root_cause=cause)
-            return f"{text} {texts['stop']}" if entry.get("advise_stop") is True else text
+        return (
+            None
+            if result.get("available") is False
+            else str(texts["faults"]).format(count=result["count"])
+        )
+    if tool == "get_fault":
+        return _fault_entry(result, locale)
     return None
 
 

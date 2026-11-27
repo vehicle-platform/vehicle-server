@@ -197,6 +197,13 @@
       "fuel": "Yakıt düzeltmesi",
       "gears": "Vitesler"
     },
+    "generic_signal": "Sinyal",
+    "generic_fault": "Katalog kaydı",
+    "generic_reference": "Kaynak",
+    "explain_unavailable": "Bu sürüşte o okuma için bağlam bilgisi mevcut değil.",
+    "knowledge_unavailable": "Kaynak kütüphanesi şu an kullanılamıyor.",
+    "knowledge_none": "Eşleşen bir kaynak bulunamadı.",
+    "knowledge_found": "Kaynak kütüphanesinden (teşhis değil): {items}.",
     "stat_min": "en düşük {v}",
     "stat_mean": "ortalama {v}",
     "stat_max": "en yüksek {v}",
