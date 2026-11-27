@@ -103,6 +103,7 @@ VPS-ready; there is no VPS yet). Configuration comes from the environment or a `
 ```bash
 uv run vehicle-server import <folder-or-zip> [--device-id ID]  # ingest a session, print its report (--device-id: record it like an upload by that device)
 uv run vehicle-server notify rebuild <session_id>|--all   # regenerate the rider notifications (D-123)
+uv run vehicle-server alerts replay <session_id>|--all [--dry-run]  # replay D-129 alert rules over stored sessions
 uv run vehicle-server report <session_id>         # re-print a stored session's report
 uv run vehicle-server report <session_id> --format json
 uv run vehicle-server bringup <session_id> --gate V0 [--json]  # bring-up gate check (B0/V0/V1)
@@ -113,12 +114,15 @@ uv run vehicle-server export <session_id>         # write <session>/parquet/<ses
 uv run vehicle-server export <session_id> --include-position  # include GPS position columns (off by default, D-076)
 uv run vehicle-server serve [--host] [--port] [--reload]
 uv run vehicle-server mqtt-render [--out deploy/mosquitto]  # Mosquitto passwd.plain + acl from the tokens (D-109)
+uv run vehicle-server secret init --file <path>   # create a 0600 Fernet master key for user LLM keys (D-124)
+uv run vehicle-server chat-eval --base-url <url> --token-file <file> --locale en|tr --out <json> [--summary-md <md>] [--spec <path>] [--include-dev]
 uv run vehicle-server vehicle add --name "CL250" [--device ID ...]  # vehicle id + one-time claim code (D-122)
 uv run vehicle-server vehicle bind <vehicle_id> <device_id>  # bind an uploader device to a vehicle
 uv run vehicle-server vehicle claim-code <vehicle_id>        # a new 24 h single-use code (older unused ones stop working)
 uv run vehicle-server vehicle list
 uv run vehicle-server user list | disable <user> | enable <user>
 uv run vehicle-server user reset-password <user>  # password from a prompt (or one stdin line), never argv; revokes its sessions
+uv run vehicle-server user set-llm <user> --provider <id> [--consent]  # configure per-user LLM provider (key from stdin/prompt)
 ```
 
 `import` and `report` exit 0 for status `ok`/`warn`, 1 for `fail` or an
@@ -145,8 +149,12 @@ All endpoints except `GET /health`, `POST /auth/register` and `POST /auth/login`
 | `GET /faults/{fault_id}` | One catalog entry (same shape, with `complaints` and `complaints_i18n`) as `{defs_version, vehicle, entry}`. `404` if unknown or not applied to the CL250; an unconfirmed entry is `404` (message says unconfirmed) unless `include_unconfirmed=true`. |
 | `GET /sessions/{id}/bringup` | Bring-up gate check of a stored session (see *Bring-up gate check*). Query: `gate` (`B0`, `V0` or `V1`, case-insensitive). Returns the same JSON as `vehicle-server bringup --json`. `404` unknown session, `422` missing or unknown gate. |
 | `GET /sessions/{id}/stats` | Exact statistics over full-resolution points. Query: `signals` (comma-separated `did.<NAME>`, `sensor.<name>`, `derived.<signal>`; default all available), `start_ms`/`end_ms` (inclusive window relative to `t0_device_ms`, the same axis as `/series`). Returns `{session_id, t0_device_ms, start_ms, end_ms, series: [{name, kind, unit, count, mean, std, min, max, p05, p50, p95, t_first_ms, t_last_ms}]}`. `std` is the population standard deviation and percentiles use linear interpolation, computed before any downsampling; an empty window has `count: 0` and null statistics/times. `404` unknown session or unknown/position-looking series name (listed). Never contains a GPS position. |
-| `POST /chat` | Rider assistant (D-121; the caller's own provider when a user chose one, D-124, see "Assistant providers"; off unless `VEHICLE_CHAT_ENABLED=1`, needs the `chat` extra). Body `{"message": 1..500 chars, "session_id": optional, "locale": "en"|"tr" (default "en")}`. Pipeline: the local LLM (llama.cpp `llama-server`) picks one read-only vehicle-mcp tool (JSON-schema output; Turkish/English keyword matcher when the LLM fails), vehicle-mcp runs it over stdio with the caller's token, the LLM phrases the result briefly in the request locale, and a number guard falls back to a fixed template if any number in the answer is not in the tool result. `200 {"answer", "source": "llm"|"template"|"unsupported"|"error", "model": {"provider_id", "label", "model": string|null}|null, "tool": {"name","arguments"}|null, "result", "elapsed_ms"}` (`model` names the provider that phrased the answer after any fallback, D-127 item 1; `null` for a template, keyword, unsupported or error answer; the local entry carries the model id llama-server reports, else `VEHICLE_LLM_MODEL`); `400`, `401`, `422`, `429` (`Retry-After`, per-token sliding window), `503 {"detail": "chat disabled"}`. D-128 (T44): the body also takes `conversation_id` (32 hex, a stored conversation of this user; `404` if not yours, `403` for operator/device tokens) and `temporary` (bool, default false: nothing is stored), and the response adds `conversation_id` (null for a temporary chat or a non-user token) and `chips` (2-4 follow-up suggestions in the request locale, generated by code from the tool that ran); see "Conversations and memory". |
-| `GET /ws/live` (WebSocket) | Live stream (sources: none, mock, or `mqtt` when `VEHICLE_MQTT_URL` is set, D-109) for vehicle-analyzer (D-081). First message `{"type": "hello", "token": "<operator or device token>"}` within 5 s, optional frame filters `"channels": [1, 2]` and `"ids": [...]`; the token is never put in the URL. Then `{"type": "batch", "payload": StreamBatchDto}` messages and every 5 s `{"type": "heartbeat", "payload": {"source", "dropped", "timestamp_us"}}`. Optional query `?locale=en|tr` (default `en`) picks the language of `alert` texts. Close `1008` bad hello, bad token or unknown locale, `1011` no token configured. One bounded queue per client: a slow client loses its oldest batches (`dropped`), never blocks the others. |
+| `POST /chat` | Rider assistant (D-121; the caller's own provider when a user chose one, D-124, see "Assistant providers"; off unless `VEHICLE_CHAT_ENABLED=1`, needs the `chat` extra). Body `{"message": 1..500 chars, "session_id": optional, "locale": "en"|"tr" (default "en"), "conversation_id": optional 32 hex, "temporary": bool}`. Pipeline: refusal guard (`chat/guard.py`), deterministic follow-up/symptom/keyword router or LLM tool choice (JSON-schema output), one read-only vehicle-mcp tool over stdio with the caller's token, template-first rendering or LLM phrasing checked by the number guard and output filter. `200 {"answer", "source": "llm"|"template"|"unsupported"|"error", "model": {"provider_id", "label", "model": string|null}|null, "tool": {"name","arguments"}|null, "result", "elapsed_ms", "conversation_id", "chips", "timings": {"prompt_n", "cache_n", "prompt_ms", "predicted_ms"}|null}` (`timings` populated when `llama-server` emits prompt/cache timings, T72); `400`, `401`, `403`, `404`, `422`, `429` (`Retry-After`), `503 {"detail": "chat disabled"}`. |
+| `POST /marks` | Create or idempotently re-submit a position-free ride event mark (D-133). Body `{id?, t_utc, kind, note?}` (`extra="forbid"`). `201` created, `200` identical retry, `409` same `(owner, id)` with different payload, `422` invalid. See "Ride event marks". |
+| `GET /rides/{ride_id}/marks` | List the caller's marks whose `t_utc` falls inside that ride's UTC window `[start_utc_ms, end_utc_ms]` (inclusive). `404` unknown or out-of-scope ride. See "Ride event marks". |
+| `DELETE /marks/{mark_id}` | Delete one of the caller's marks: `204` deleted, `404` unknown or another caller's mark. |
+| `GET /alerts/stream` | Server-Sent Events (`text/event-stream`) stream of in-ride `alert` and `clear` events (D-129). Query `?locale=en\|tr` (default `en`). `429` above 64 streams. See "In-ride alerts". |
+| `GET /ws/live` (WebSocket) | Live stream (sources: none, mock, or `mqtt` when `VEHICLE_MQTT_URL` is set, D-109) for vehicle-analyzer (D-081). First message `{"type": "hello", "token": "<operator or device token>"}` within 5 s, optional frame filters `"channels": [1, 2]` and `"ids": [...]`; the token is never put in the URL. Then `{"type": "batch", "payload": StreamBatchDto}` messages, `{"type": "alert", "payload": ...}` events (D-129), and every 5 s `{"type": "heartbeat", "payload": {"source", "dropped", "timestamp_us"}}`. Optional query `?locale=en\|tr` (default `en`) picks the language of `alert` texts. Close `1008` bad hello, bad token or unknown locale, `1011` no token configured. One bounded queue per client: a slow client loses its oldest batches (`dropped`), never blocks the others. |
 
 ### User accounts (D-122, PROVISIONAL)
 
@@ -168,7 +176,7 @@ Scope: a user token reads only sessions, `/rides`, summaries and `/ws/live` batc
 
 **For client authors (vehicle-mobile):** notifications, alert texts and `/chat` answers now default to `en`; the app must pass `?locale=` (or the body `locale` for `/chat`) with its UI locale. Rows stored before this change keep their stored (Turkish) text; only rows with a `template_key` are re-rendered per locale. The alert `signal` name in absent-signal texts is the defs signal name in lower case (defs carries no localized signal labels), so clients that want a localized label should render from `rule_id` instead.
 
-After each ride ingest (upload or CLI import; a failure is logged, recorded as `notifications.error` in the report and never fails the ingest) the server writes language-neutral notification rows (`template_key` + numeric `template_params`) into `notifications.sqlite`, built from stored computed data only: `ride_summary` (distance km with one decimal, duration "18 min 36 s" / "18 dk 36 sn", stops, idle time), `data_quality` (report status warn/fail and at most 3 human labels of missing inputs; `fail` = `warning`), `outlook` (a pre-ride note from the device's last 5 rides: typical warm-up time and the last recording's state; one per device, replaced by the next ride) and `fault`. The `fault` kind is in the API but nothing writes it yet: the server has only the static catalog (`GET /faults`) and the stored reports carry no DTC or per-session fault data to match, so there is nothing to generate from. Titles and bodies are rendered at read time from `src/vehicle_server/locales/<locale>.json` (default `en`; legacy rows without a `template_key` keep their stored text). Rows are keyed per device and resolved to a vehicle at read time. Re-uploads and `vehicle-server notify rebuild <session-id>|--all` are idempotent (ids and read state are kept; stale rows of a session are removed).
+After each ride ingest (upload or CLI import; a failure is logged, recorded as `notifications.error` in the report and never fails the ingest) the server writes language-neutral notification rows (`template_key` + numeric `template_params`) into `notifications.sqlite`, built from stored computed data only: `ride_summary` (distance km with one decimal, duration in minutes and seconds, stops, idle time), `data_quality` (report status warn/fail and at most 3 human labels of missing inputs; `fail` = `warning`), `outlook` (a pre-ride note from the device's last 5 rides: typical warm-up time and the last recording's state; one per device, replaced by the next ride) and `fault`. The `fault` kind is in the API but nothing writes it yet: the server has only the static catalog (`GET /faults`) and the stored reports carry no DTC or per-session fault data to match, so there is nothing to generate from. Titles and bodies are rendered at read time from `src/vehicle_server/locales/<locale>.json` (default `en`; legacy rows without a `template_key` keep their stored text). Rows are keyed per device and resolved to a vehicle at read time. Re-uploads and `vehicle-server notify rebuild <session-id>|--all` are idempotent (ids and read state are kept; stale rows of a session are removed).
 
 | Method & path | Description |
 |---|---|
@@ -189,9 +197,19 @@ After each ride ingest (upload or CLI import; a failure is logged, recorded as `
 
 Read state is per caller (`user:<name>`, `operator` or the device id). Delivery is pull-only (no push provider).
 
+### Ride event marks (D-133, PROVISIONAL)
+
+Timestamped, position-free rider marks (`src/vehicle_server/marks.py`, `src/vehicle_server/marks_api.py`) are stored per caller principal (`owner`) in the `ride_marks` table of `index.sqlite` (primary key `(owner, id)`). Marks link to a ride strictly by UTC timestamp window (`[start_utc_ms, end_utc_ms]`, both ends inclusive; `start_utc_ms` from session `created_utc` plus `summary.json` `duration_ms`). No GPS or position fields are accepted (`extra="forbid"`, D-076).
+
+| Route | Notes |
+|---|---|
+| `POST /marks` | Body `{id?, t_utc, kind, note?}`: `id` optional client-generated dedup key (`^[A-Za-z0-9_-]{1,64}$`, server assigns UUID hex if omitted), `t_utc` integer UTC epoch ms (`0..4102444800000`), `kind` in `misfire \| noise \| vibration \| warning_light \| rough_road \| traffic \| other`, `note` optional (`<= 200` chars after stripping, empty becomes `null`). Race-free `INSERT OR IGNORE`: returns `201` on fresh insert, `200` on identical retry, `409` if `(owner, id)` already exists with different fields, `422` on invalid payload. |
+| `GET /rides/{ride_id}/marks` | Returns `{ride_id, start_utc_ms, end_utc_ms, marks: [{id, t_utc, kind, note}]}` ordered by `(t_utc, id)` for the caller's marks inside that ride's window (`marks: []` and null bounds when the ride has no determinable UTC window). `404` for an unknown or out-of-scope ride. |
+| `DELETE /marks/{mark_id}` | Deletes one of the caller's marks (`204`); `404` for an unknown mark or another principal's mark. |
+
 ### Chat answers and rider text
 
-`src/vehicle_server/rider_text.py` loads rider-readable labels, duration units and sentence templates from `src/vehicle_server/locales/<locale>.json` (default `en`, also `tr`), shared by `/chat` templates and notifications: durations as "18 min 36 s" / "18 dk 36 sn", distances as km with one decimal, counts as integers. The template of `get_ride_summary` renders in the caller's locale (e.g. "You rode 11.0 km in about 18 min 36 s. You stopped 3 times and idled 2 min 18 s."). Formatting only converts the tool's own values (no new math), so the numbers stay inside the number guard's rounding rule.
+`src/vehicle_server/rider_text.py` loads rider-readable labels, duration units and sentence templates from `src/vehicle_server/locales/<locale>.json` (default `en`, also `tr`), shared by `/chat` templates and notifications: durations in minutes and seconds, distances in km with one decimal, counts as integers. The template of `get_ride_summary` renders in the caller's locale (e.g. "You rode 11.0 km in about 18 min 36 s. You stopped 3 times and idled 2 min 18 s."). Formatting only converts the tool's own values (no new math), so the numbers stay inside the number guard's rounding rule.
 
 ### Demo flow (synthetic session for a login)
 
@@ -237,9 +255,10 @@ Example `/rides?names=ride_distance,ride_time` response:
 
 ```
 $VEHICLE_DATA_DIR/
-  auth.sqlite                      # D-122 accounts, user tokens (hashed), vehicles, claim codes (mode 0600)
+  auth.sqlite                      # D-122 accounts, user tokens (hashed), vehicles, claim codes, D-124 encrypted user LLM keys (mode 0600)
+  chat.sqlite                      # D-128 conversations, messages, conversation_state, user_memory (mode 0600)
   notifications.sqlite             # D-123 rider notifications + per-principal read state
-  index.sqlite                     # one row per ingested session (has_imu, has_gps, has_vehicle_signals, has_derived)
+  index.sqlite                     # ingested sessions index + D-133 ride_marks table
   sessions/<session_id>/
     raw/                           # the uploaded files, verbatim
     parquet/telemetry.parquet      # decoded telemetry, one row per BLE packet (incl. CAN health, tester stats)
@@ -381,24 +400,37 @@ answers from the keyword matcher and templates. Code: `src/vehicle_server/chat/`
 - **llama-server flags:** start the local server with `-np 1` (one slot: the single stable prefix keeps its KV cache; parallel slots split the context and evict the cache) and let the server send `cache_prompt: true` (the local client does; `llama-server` reuses the common prompt prefix). Example: `llama-server -m model.gguf --port 8081 -c 4096 -np 1`. The same two flags belong in the Raspberry Pi unit `vehicle-llama.service` of vehicle-linux-node.
 - **Anthropic:** the system prefix carries `cache_control` when it meets the model's minimum cacheable length; the answering model id is read from the reply.
 
-### Chat evaluation (T41)
+### Chat evaluation (T41, T72)
 
-`vehicle-server chat-eval --base-url http://127.0.0.1:8000 --token-file <user token file> --locale en|tr --out results.json [--summary-md summary.md]`
-posts the built-in `dev` question set (72 questions/locale: last ride, distance/time/stops/idle,
-coolant, battery, speed, rpm, throttle, warm-up, comparison, history, faults, symptoms, follow-ups,
-out of scope) to a running `/chat` and scores it: tool accuracy (name and argument patterns), fact
-coverage (the required values appear in the answer, unit conversions allowed), forbidden-pattern
-hits (internal identifiers, file paths, excess decimals, advice words, a file path as the model
-name), number-guard outcome, and latency p50/p95. Pass `--spec <path> [--locales-dir <dir>]` to
-score an external question suite at run time (for example `vehicle-ml`'s held-out set, without
-importing `vehicle_ml` or copying files into this repo; unknown fields warn and are ignored), and
-add `--include-dev` to run both `dev` and `heldout` and report each suite separately. The built-in
-expectations are in `src/vehicle_server/chat/eval/spec.json` (argument values are compared after removing one leading `did.` prefix, so an external spec may anchor `^COOLANT_TEMP$`; a missing or invalid `--spec` path exits 1), the questions per locale in
-`chat/eval/locales/`. Use a server whose `VEHICLE_CHAT_SELF_URL` points at itself and a raised
-`VEHICLE_CHAT_RATE_PER_MIN` (a full run takes minutes; the follow-up items run as stored
-multi-turn conversations and need a user token).
-Baselines and later runs: `vehicle-defs/docs/test-results/chat-eval/`. The results JSON holds
-the raw answers: commit it only for the English run.
+Run the built-in `dev` question set against a running `/chat` server:
+
+```bash
+uv run vehicle-server chat-eval \
+  --base-url http://127.0.0.1:8000 \
+  --token-file <user-token-file> \
+  --locale en \
+  --out results.json \
+  --summary-md summary.md \
+  --title "Dev chat eval"
+```
+
+Run an external held-out suite at runtime with `--spec` (without importing `vehicle_ml` or copying files into this repo), optionally alongside `dev` via `--include-dev`:
+
+```bash
+uv run vehicle-server chat-eval \
+  --base-url http://127.0.0.1:8000 \
+  --token-file <user-token-file> \
+  --locale en \
+  --spec ../vehicle-ml/src/vehicle_ml/ride_llm/eval/heldout/spec.json \
+  --locales-dir ../vehicle-ml/src/vehicle_ml/ride_llm/eval/heldout/locales \
+  --suite-name heldout \
+  --include-dev \
+  --out results.json \
+  --summary-md summary.md
+```
+
+Use `--only <id1,id2,...>` to run a subset of question IDs. The built-in `dev` set (`src/vehicle_server/chat/eval/spec.json`, locale texts in `chat/eval/locales/{en,tr}.json`) covers last ride, distance/time/stops/idle, coolant, battery, speed, rpm, throttle, warm-up, comparison, history, faults, symptoms, follow-ups, explain, and out-of-scope questions. Scores reported: tool accuracy (name and argument patterns, with one leading `did.` prefix stripped before matching), fact coverage (unit conversions allowed), forbidden-pattern hits, number-guard outcome, latency p50/p95, and `llama-server` prompt-cache/TTFT timings (`prompt_n`, `cache_n`, cached share, `prompt_ms` p50/p95, `predicted_ms` p50/p95). A missing or invalid `--spec` path exits non-zero. Use a server whose `VEHICLE_CHAT_SELF_URL` points at itself and a raised `VEHICLE_CHAT_RATE_PER_MIN` (follow-up items use the conversation store and require a user token).
+Baselines and later runs: `vehicle-defs/docs/test-results/chat-eval/`. The results JSON holds the raw answers: commit it only for the English run.
 
 ### Chat in Docker
 
@@ -507,7 +539,7 @@ vehicle-mcp exposes no position tool).
 | `VEHICLE_CORS_ORIGINS` | *(empty)* | Comma-separated browser origins allowed to call the API (e.g. `http://localhost:5173` for vehicle-analyzer). Empty: no CORS middleware. Methods GET/POST, headers Authorization + Content-Type, no credentials. |
 | `VEHICLE_LIVE_MOCK_SCENARIO` | `normal` | Mock live source shaping for alert demos (D-129): `normal`, `overheat`, `weak-charging`, `dropout`. |
 | `VEHICLE_LIVE_MOCK_DEVICE_ID` | unset | Device id stamped on the mock's batches (unset: visible to the operator only). |
-| `VEHICLE_LIVE_SOURCE` | `none` | Producer of `/ws/live`: `none` (heartbeats only) or `mock` (synthetic frames built from defs by `mock_stream.py`; the heartbeat says `"source": "mock"`). The real source (rt-core via the Raspi, D-077) is not built yet. |
+| `VEHICLE_LIVE_SOURCE` | `none` | Producer of `/ws/live` and in-ride alerts: `none` (heartbeats only) or `mock` (50 Hz synthetic frames built from defs by `mock_stream.py`; heartbeat reports `"source": "mock"`). When `VEHICLE_MQTT_URL` is set, the MQTT subscriber (`mqtt_live.py`, D-109) publishes live VSS batches with `"source": "mqtt"`. |
 | `VEHICLE_CHAT_ENABLED` | *(off)* | `1` turns on `POST /chat` (D-121). Needs `uv sync --extra chat` (`mcp`, `httpx`); otherwise the endpoint answers `503 chat disabled`. |
 | `VEHICLE_LLM_URL` | `http://127.0.0.1:8081/v1` | OpenAI-compatible base URL of the local LLM (llama.cpp `llama-server`). https, or plain http on loopback only; startup error otherwise. |
 | `VEHICLE_LLM_ALLOW_INSECURE_HTTP` | *(off)* | `1` allows plain http to a non-loopback LLM host (trusted network only). |
