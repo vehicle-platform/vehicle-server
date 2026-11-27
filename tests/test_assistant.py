@@ -458,6 +458,24 @@ def test_local_models_is_the_llama_server_model(tmp_path: Path) -> None:
     asyncio.run(provider.aclose())
 
 
+def test_local_preset_uses_the_default_client_settings(tmp_path: Path) -> None:
+    """Choosing "local" explicitly keeps prompt caching and the URL check of the default path."""
+    import asyncio
+    import dataclasses
+
+    from vehicle_server.chat.providers.base import ProviderError
+    from vehicle_server.chat.providers.factory import build_provider
+
+    w = World(tmp_path)
+    provider = build_provider(presets.get_preset("local"), None, None, None, w.settings)  # type: ignore[arg-type]
+    assert provider._llm._cache_prompt is True  # type: ignore[attr-defined]
+    asyncio.run(provider.aclose())
+
+    insecure = dataclasses.replace(w.settings, llm_url="http://192.0.2.10:8081")
+    with pytest.raises(ProviderError):
+        build_provider(presets.get_preset("local"), None, None, None, insecure)  # type: ignore[arg-type]
+
+
 def test_models_probe_rate_limit(tmp_path: Path) -> None:
     w = World(tmp_path, chat_rate_per_min=1)
     token, client = w.user(), w.client()
