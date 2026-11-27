@@ -531,6 +531,59 @@ def test_budget_orders_static_memory_before_dynamic_state_and_turns() -> None:
     assert built.context.index("Conversation state") < built.context.index("Recent turns")
 
 
+def test_routing_prefix_is_byte_identical_across_dynamic_content() -> None:
+    from vehicle_server.chat import budget
+    from vehicle_server.chat.planner import build_messages, system_text
+
+    tools = [ToolSpec("get_fault", "Look up a catalog entry.", {"properties": {}})]
+
+    def context(state: str, turns: list[tuple[str, str]]) -> str:
+        return budget.assemble(
+            budget.LOCAL,
+            prefix_tokens=100,
+            state_line=state,
+            memory_lines=["rider prefers km/h"],
+            turns=turns,
+            question_result="Question: hi",
+        ).context
+
+    ctx_a = context("active ride A", [("q1", "a1")])
+    ctx_b = context("active ride B", [("q2", "a2"), ("q3", "a3")])
+    msg_a = build_messages(tools, "first question", "sid-a", context=ctx_a)
+    msg_b = build_messages(tools, "other question", None, context=ctx_b)
+    # The system message (prompt + tool menu) is the same bytes for every request.
+    assert msg_a[0] == msg_b[0] == {"role": "system", "content": system_text(tools)}
+    # The saved-facts block comes first in the user part, so it is a shared prefix too.
+    shared = "Rider facts (saved by the rider):\n- rider prefers km/h\nConversation state: "
+    assert msg_a[1]["content"].startswith(shared)
+    assert msg_b[1]["content"].startswith(shared)
+    assert msg_a[1]["content"] != msg_b[1]["content"]
+
+
+def test_budget_trim_never_touches_the_prefix_and_drops_dynamic_tiers_first() -> None:
+    from vehicle_server.chat import budget
+
+    turns = [(f"question {i} " * 20, f"answer {i} " * 20) for i in range(6)]
+    tight = budget.assemble(
+        budget.Budgets(window=260, output=50), 100, "state", ["fact"], turns, "Q " * 100
+    )
+    # The static prefix is not a tier: it is counted but never dropped; turns go first.
+    assert tight.dropped[0] == "turns"
+    assert "state" not in tight.dropped[:1] and "memory" not in tight.dropped[:1]
+
+
+def test_timings_with_missing_partial_or_non_finite_fields_are_ignored() -> None:
+    from vehicle_server.chat.llm import _extract_timings
+
+    ok = {"prompt_n": 1, "cache_n": 2, "prompt_ms": 3.0, "predicted_ms": 4.0}
+    assert _extract_timings({"timings": ok}) is not None
+    assert _extract_timings({}) is None
+    assert _extract_timings({"timings": "x"}) is None
+    assert _extract_timings({"timings": {"prompt_n": 1}}) is None
+    assert _extract_timings({"timings": {**ok, "prompt_ms": float("inf")}}) is None
+    assert _extract_timings({"timings": {**ok, "cache_n": 1.5}}) is None
+
+
 class FakeAnthropic:
     def __init__(self) -> None:
         self.kwargs: dict[str, Any] = {}

@@ -12,8 +12,11 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from pydantic import ValidationError
+
 from vehicle_server import i18n
 from vehicle_server.chat.eval.spec import Expectation, Item
+from vehicle_server.chat.models import LlmTimings
 from vehicle_server.chat.numbers import numbers_grounded
 
 # Patterns that are wrong in every locale: internal identifiers, file paths, excess precision.
@@ -177,38 +180,13 @@ def forbidden_hits(item: Item, answer: str, model: str | None) -> list[str]:
 
 
 def _parse_timings(raw: Any) -> dict[str, int | float] | None:
-    """Validate optional per-response llama-server timings; absent/malformed -> None."""
+    """Validate optional per-response timings with the model the server emits; else None."""
     if not isinstance(raw, dict):
         return None
-    prompt_n = raw.get("prompt_n")
-    cache_n = raw.get("cache_n")
-    prompt_ms = raw.get("prompt_ms")
-    predicted_ms = raw.get("predicted_ms")
-    if (
-        not isinstance(prompt_n, int)
-        or isinstance(prompt_n, bool)
-        or prompt_n < 0
-        or not isinstance(cache_n, int)
-        or isinstance(cache_n, bool)
-        or cache_n < 0
-    ):
+    try:
+        return LlmTimings.model_validate(raw).model_dump()
+    except ValidationError:
         return None
-    if (
-        not isinstance(prompt_ms, (int, float))
-        or isinstance(prompt_ms, bool)
-        or not isinstance(predicted_ms, (int, float))
-        or isinstance(predicted_ms, bool)
-    ):
-        return None
-    p_ms, pred_ms = float(prompt_ms), float(predicted_ms)
-    if not (math.isfinite(p_ms) and p_ms >= 0.0 and math.isfinite(pred_ms) and pred_ms >= 0.0):
-        return None
-    return {
-        "prompt_n": prompt_n,
-        "cache_n": cache_n,
-        "prompt_ms": p_ms,
-        "predicted_ms": pred_ms,
-    }
 
 
 def score_response(

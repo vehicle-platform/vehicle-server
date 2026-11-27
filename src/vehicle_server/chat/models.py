@@ -55,10 +55,20 @@ class ModelUsed(BaseModel):
 class LlmTimings(BaseModel):
     """Per-request llama.cpp timing counters summed across LLM calls in one turn (T72)."""
 
-    prompt_n: int = Field(ge=0, description="Uncached prompt tokens evaluated.")
-    cache_n: int = Field(ge=0, description="Prompt tokens reused from the KV cache.")
-    prompt_ms: float = Field(ge=0.0, description="Prompt evaluation time in milliseconds (TTFT).")
-    predicted_ms: float = Field(ge=0.0, description="Token generation time in milliseconds.")
+    prompt_n: int = Field(strict=True, ge=0, description="Uncached prompt tokens evaluated.")
+    cache_n: int = Field(strict=True, ge=0, description="Prompt tokens reused from the KV cache.")
+    prompt_ms: float = Field(
+        strict=True,
+        allow_inf_nan=False,
+        ge=0.0,
+        description="Prompt evaluation time in milliseconds (TTFT).",
+    )
+    predicted_ms: float = Field(
+        strict=True,
+        allow_inf_nan=False,
+        ge=0.0,
+        description="Token generation time in milliseconds.",
+    )
 
 
 class ChatResponse(BaseModel):

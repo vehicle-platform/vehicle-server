@@ -3,11 +3,11 @@ with a base URL and a bearer key, any OpenAI-compatible distributor (D-124)."""
 
 from __future__ import annotations
 
-import math
 from contextvars import ContextVar
 from typing import Any, Protocol
 
 import httpx
+from pydantic import ValidationError
 
 from vehicle_server.chat.models import LlmTimings
 from vehicle_server.chat.providers.base import ModelInfo, ProviderError
@@ -37,37 +37,16 @@ def _reported_model(data: Any) -> str | None:
     return None
 
 
-def _nonneg_int(value: Any) -> int | None:
-    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
-        return value
-    return None
-
-
-def _nonneg_float(value: Any) -> float | None:
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        fval = float(value)
-        if math.isfinite(fval) and fval >= 0.0:
-            return fval
-    return None
-
-
 def _extract_timings(data: Any) -> LlmTimings | None:
-    """Parse llama-server's `timings` block; absent or malformed fields return None."""
+    """Parse llama-server's `timings` block; absent, partial or malformed -> None."""
     raw = data.get("timings") if isinstance(data, dict) else None
     if not isinstance(raw, dict):
         return None
-    prompt_n = _nonneg_int(raw.get("prompt_n"))
-    cache_n = _nonneg_int(raw.get("cache_n"))
-    prompt_ms = _nonneg_float(raw.get("prompt_ms"))
-    predicted_ms = _nonneg_float(raw.get("predicted_ms"))
-    if prompt_n is None or cache_n is None or prompt_ms is None or predicted_ms is None:
+    fields = ("prompt_n", "cache_n", "prompt_ms", "predicted_ms")
+    try:
+        return LlmTimings.model_validate({k: raw.get(k) for k in fields})
+    except ValidationError:
         return None
-    return LlmTimings(
-        prompt_n=prompt_n,
-        cache_n=cache_n,
-        prompt_ms=prompt_ms,
-        predicted_ms=predicted_ms,
-    )
 
 
 class Llm(Protocol):
