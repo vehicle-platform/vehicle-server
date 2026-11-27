@@ -404,6 +404,12 @@ def _flag_true(node: Any, key: str) -> bool:
     return False
 
 
+def advises_stop(result: Any) -> bool:
+    """True when a tool result carries `advise_stop` anywhere: the one case where the stop
+    instruction (`answers.stop` in the chat locale) is sanctioned."""
+    return _flag_true(result, "advise_stop")
+
+
 def output_ok(text: str, result: Any, locale: i18n.Locale) -> bool:
     """False for an LLM answer with an internal identifier, a path, excess decimals, a number
     outside the result, or advice the result does not carry (`advise_stop` for stopping)."""
@@ -411,7 +417,7 @@ def output_ok(text: str, result: Any, locale: i18n.Locale) -> bool:
         return False
     texts = _texts(locale)
     flat = json.dumps(result, ensure_ascii=False, default=str).lower()
-    advised_stop = _flag_true(result, "advise_stop")
+    advised_stop = advises_stop(result)
     for pattern in texts["advice_stop"]:
         if re.search(pattern, text, re.IGNORECASE) and not advised_stop:
             return False
