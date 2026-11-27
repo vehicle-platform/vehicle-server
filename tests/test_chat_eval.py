@@ -580,3 +580,169 @@ def test_forget_logs_and_swallows_a_failed_delete(caplog: pytest.LogCaptureFixtu
     with httpx.Client(base_url="http://test", transport=httpx.MockTransport(handler)) as client:
         runner._forget(client, "conv-1", {})
     assert "could not delete eval conversation conv-1" in caplog.text
+
+
+class _CountingLlm:
+    def __init__(self) -> None:
+        self.calls: int = 0
+
+    async def complete(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        max_tokens: int = 256,
+        response_format: dict[str, Any] | None = None,
+    ) -> str:
+        self.calls += 1
+        return "The reading was 85."
+
+    async def aclose(self) -> None:
+        return None
+
+
+class _FakeMtRunner:
+    async def list_tools(self) -> list[Any]:
+        from vehicle_server.chat.runner import ToolSpec
+
+        return [
+            ToolSpec("list_sessions", "list", {"type": "object", "properties": {"limit": {}}}),
+            ToolSpec(
+                "compute_signal_stats",
+                "stats",
+                {
+                    "type": "object",
+                    "required": ["session_id", "signal"],
+                    "properties": {"session_id": {}, "signal": {}},
+                },
+            ),
+            ToolSpec(
+                "compare_sessions",
+                "compare",
+                {
+                    "type": "object",
+                    "required": ["session_a", "session_b", "signal"],
+                    "properties": {"session_a": {}, "session_b": {}, "signal": {}},
+                },
+            ),
+            ToolSpec(
+                "check_symptom",
+                "symptom",
+                {
+                    "type": "object",
+                    "required": ["complaint"],
+                    "properties": {"complaint": {}, "locale": {}, "session_id": {}},
+                },
+            ),
+            ToolSpec(
+                "get_data_card",
+                "card",
+                {
+                    "type": "object",
+                    "required": ["topic"],
+                    "properties": {"topic": {}, "session_id": {}},
+                },
+            ),
+        ]
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        if name == "list_sessions":
+            return {
+                "sessions": [
+                    {
+                        "session_id": "20261126-090000-aaaa",
+                        "created_utc": "2026-11-26T09:00:00Z",
+                    },
+                    {
+                        "session_id": "20261125-090000-bbbb",
+                        "created_utc": "2026-11-25T09:00:00Z",
+                    },
+                ]
+            }
+        if name == "compute_signal_stats":
+            sig = str(arguments.get("signal", "did.COOLANT_TEMP")).split(".")[-1].lower()
+            return {
+                "session_id": arguments["session_id"],
+                "ride_date": "2026-11-26",
+                "values": [
+                    {"name": f"{sig}_min", "value": 70.0, "unit": "degC"},
+                    {"name": f"{sig}_mean", "value": 80.0, "unit": "degC"},
+                    {"name": f"{sig}_max", "value": 85.0, "unit": "degC"},
+                ],
+            }
+        if name == "compare_sessions":
+            return {
+                "session_a": arguments["session_a"],
+                "session_b": arguments["session_b"],
+                "signal": arguments["signal"],
+                "a": {"mean": 85.0, "max": 85.0, "unit": "degC"},
+                "b": {"mean": 80.0, "max": 80.0, "unit": "degC"},
+            }
+        if name == "check_symptom":
+            return {
+                "kind": "symptom_check",
+                "diagnosis": False,
+                "matched": [
+                    {
+                        "id": "ENG-001",
+                        "kind": "catalog",
+                        "root_cause": "Valve clearance",
+                        "rider_text": "Possible catalog cause.",
+                        "advise_stop": False,
+                        "values": [{"name": "sample", "value": 85.0}],
+                    }
+                ],
+            }
+        return {"session_id": "20261126-090000-aaaa"}
+
+    async def aclose(self) -> None:
+        return None
+
+
+@pytest.mark.parametrize("locale", spec.LOCALES)
+def test_mt11_to_mt15_exercise_llm_phrasing_on_at_least_two_turns(locale: str) -> None:
+    """G7-3a: mt-11..mt-15 each have >= 2 turns in turns 2-4 that go through LLM phrasing."""
+    import asyncio
+
+    from vehicle_server import i18n
+    from vehicle_server.chat.carry import Carry
+    from vehicle_server.chat.models import ChatRequest
+    from vehicle_server.chat.service import ChatService
+    from vehicle_server.chat.state import ConvState
+
+    loc = i18n.resolve_locale(locale)
+    questions = spec.load(loc)
+    target_ids = {"mt-11", "mt-12", "mt-13", "mt-14", "mt-15"}
+    by_conv: dict[str, list[spec.Item]] = {}
+    for item in questions.items:
+        if item.conversation in target_ids:
+            by_conv.setdefault(item.conversation, []).append(item)
+
+    assert sorted(by_conv.keys()) == sorted(target_ids)
+
+    async def _run_conv(items: list[spec.Item]) -> list[int]:
+        llm = _CountingLlm()
+        service = ChatService(llm, lambda _tok: _FakeMtRunner())
+        state = ConvState()
+        llm_turns: list[int] = []
+        for item in sorted(items, key=lambda i: i.turn or 0):
+            before = llm.calls
+            resp = await service.answer(
+                ChatRequest(message=item.question, locale=loc),
+                token="tok",
+                carry=Carry(state=state),
+            )
+            assert resp.tool is not None, f"{loc} {item.id}: no tool called"
+            ok, _ = scoring.tool_scores(item, resp.tool.name, resp.tool.arguments)
+            assert ok, f"{loc} {item.id}: unexpected {resp.tool.name} {resp.tool.arguments}"
+            if llm.calls > before and resp.source == "llm":
+                llm_turns.append(item.turn or 0)
+            if resp.new_state is not None:
+                state = resp.new_state
+        return llm_turns
+
+    for conv_id, items in sorted(by_conv.items()):
+        llm_turns = asyncio.run(_run_conv(items))
+        later_llm_turns = [t for t in llm_turns if 2 <= t <= 4]
+        assert len(later_llm_turns) >= 2, (
+            f"{loc} {conv_id}: expected >= 2 LLM-phrased turns in turns 2-4, got {llm_turns}"
+        )
