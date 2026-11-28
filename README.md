@@ -572,6 +572,8 @@ use).
 | `VEHICLE_LLM_URL` | `http://127.0.0.1:8081/v1` | OpenAI-compatible base URL of the local LLM (llama.cpp `llama-server`). https, or plain http on loopback only; startup error otherwise. |
 | `VEHICLE_LLM_ALLOW_INSECURE_HTTP` | *(off)* | `1` allows plain http to a non-loopback LLM host (trusted network only). |
 | `VEHICLE_LLM_MODEL` | `local` | Model name sent in the request (llama-server ignores it). |
+| `VEHICLE_LLM_ROUTER_URL` | *(unset)* | Optional separate OpenAI-compatible base URL for LLM tool choice (T52); unset (default) uses `VEHICLE_LLM_URL` for both routing and phrasing. Same loopback/HTTPS rule as `VEHICLE_LLM_URL`. |
+| `VEHICLE_LLM_ROUTER_MODEL` | *(same as `VEHICLE_LLM_MODEL`)* | Optional model name sent to `VEHICLE_LLM_ROUTER_URL`. |
 | `VEHICLE_LLM_TIMEOUT_S` | `20` | Per-request LLM timeout; on timeout the keyword matcher and templates answer. |
 | `VEHICLE_MCP_COMMAND` | `vehicle-mcp` | Command (shlex-split) spawned per chat request; it gets `VEHICLE_SERVER_URL` and the caller's token in its environment. |
 | `VEHICLE_SECRET_KEY_FILE` | *(unset)* | D-124: master key file (0600, `vehicle-server secret init`) for the users' provider keys; unset or unreadable = cloud providers disabled. |

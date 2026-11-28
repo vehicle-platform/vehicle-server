@@ -34,12 +34,29 @@ def build_provider(
         # and llama.cpp prompt caching, so choosing "local" explicitly changes nothing.
         try:
             local_url = check_llm_url(settings.llm_url, settings.llm_allow_insecure_http)
+            router_url = (
+                check_llm_url(settings.llm_router_url, settings.llm_allow_insecure_http)
+                if settings.llm_router_url is not None
+                else None
+            )
         except ValueError:
             raise ProviderError("invalid local LLM URL", "bad_response") from None
         llm = OpenAiCompatLlm(
             local_url, settings.llm_model, settings.llm_timeout_s, cache_prompt=True
         )
-        return OpenAICompatibleProvider(llm, settings.llm_model, static_models=True)
+        router_llm = (
+            OpenAiCompatLlm(
+                router_url,
+                settings.llm_router_model or settings.llm_model,
+                settings.llm_timeout_s,
+                cache_prompt=True,
+            )
+            if router_url is not None
+            else None
+        )
+        return OpenAICompatibleProvider(
+            llm, settings.llm_model, static_models=True, router_llm=router_llm
+        )
     try:
         url = check_custom_url(base_url or "") if preset.id == "custom" else preset.base_url
     except InvalidBaseUrl:
