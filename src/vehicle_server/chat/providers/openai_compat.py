@@ -6,6 +6,7 @@ from vehicle_server.chat.llm import Llm
 from vehicle_server.chat.planner import (
     InvalidChoice,
     Plan,
+    build_grammar_schema,
     build_messages,
     build_schema,
     parse_choice,
@@ -17,11 +18,26 @@ CHOICE_MAX_TOKENS = 200
 
 
 class OpenAICompatibleProvider:
-    def __init__(self, llm: Llm, model: str | None = None, static_models: bool = False) -> None:
-        """`static_models`: list only `model` (the local llama-server) without any request."""
+    def __init__(
+        self,
+        llm: Llm,
+        model: str | None = None,
+        static_models: bool = False,
+        tool_grammar: bool | None = None,
+    ) -> None:
+        """`static_models`: list only `model` (the local llama-server) without any request.
+
+        `tool_grammar` (T59): send the closed per-tool schema, which llama-server compiles to a
+        GBNF grammar over the tool name and its arguments. None = only for a llama-server
+        client (`is_llama_server`); OpenAI-style strict modes reject optional properties, so
+        distributors keep the name-only schema.
+        """
         self._llm = llm
         self._model = model
         self._static = static_models
+        self._grammar = (
+            bool(getattr(llm, "is_llama_server", False)) if tool_grammar is None else tool_grammar
+        )
 
     async def choose_tool(
         self, tools: list[ToolSpec], question: str, session_id: str | None, context: str = ""
@@ -29,7 +45,7 @@ class OpenAICompatibleProvider:
         by_name = {spec.name: spec for spec in tools}
         raw = await self._llm.complete(
             build_messages(tools, question, session_id, context=context),
-            schema=build_schema(sorted(by_name)),
+            schema=build_grammar_schema(tools) if self._grammar else build_schema(sorted(by_name)),
             max_tokens=CHOICE_MAX_TOKENS,
         )
         try:

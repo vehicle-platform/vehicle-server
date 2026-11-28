@@ -83,6 +83,103 @@ def build_schema(tool_names: list[str]) -> dict[str, Any]:
     }
 
 
+# T59 (Ride LLM stage 1): llama-server turns a JSON schema into a GBNF grammar, so a closed
+# per-tool schema constrains the arguments as well as the tool name. Free strings and arrays are
+# bounded so a looping small model cannot run to max_tokens inside one value.
+GRAMMAR_MAX_STRING = 80
+GRAMMAR_MAX_ITEMS = 8
+_SCALARS = (str, int, float, bool)
+
+
+def _cap(value: Any, ceiling: int) -> int:
+    """A positive integer bound from the tool schema, capped at `ceiling` (absent = ceiling)."""
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return min(value, ceiling)
+    return ceiling
+
+
+def _grammar_prop(prop: dict[str, Any]) -> dict[str, Any] | None:
+    """The grammar form of one argument schema; None when it cannot be expressed simply."""
+    enum = prop.get("enum")
+    if isinstance(enum, list) and enum and all(isinstance(v, _SCALARS) for v in enum):
+        return {"enum": list(enum)}
+    kind = prop.get("type")
+    if kind == "string":
+        return {"type": "string", "maxLength": _cap(prop.get("maxLength"), GRAMMAR_MAX_STRING)}
+    if kind in ("integer", "number"):
+        out: dict[str, Any] = {"type": kind}
+        for key in ("minimum", "maximum"):
+            value = prop.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                out[key] = value
+        return out
+    if kind == "boolean":
+        return {"type": "boolean"}
+    if kind == "array":
+        items = prop.get("items")
+        inner = _grammar_prop(items) if isinstance(items, dict) else None
+        if inner is None or inner.get("type") == "array":
+            return None
+        maxitems = _cap(prop.get("maxItems"), GRAMMAR_MAX_ITEMS)
+        return {"type": "array", "items": inner, "maxItems": maxitems}
+    return None
+
+
+def _grammar_arguments(spec: ToolSpec) -> dict[str, Any]:
+    """A closed object of the tool's expressible arguments.
+
+    An optional argument the grammar cannot express is left out (the model cannot send it); a
+    required one leaves the whole object open, so the tool stays choosable and
+    `sanitize_arguments` validates as before.
+    """
+    raw_props = spec.input_schema.get("properties", {})
+    props = raw_props if isinstance(raw_props, dict) else {}
+    raw_required = spec.input_schema.get("required", [])
+    required = (
+        [r for r in raw_required if isinstance(r, str)] if isinstance(raw_required, list) else []
+    )
+    out: dict[str, Any] = {}
+    for name, prop in props.items():
+        converted = _grammar_prop(prop) if isinstance(prop, dict) else None
+        if converted is None:
+            if name in required:
+                return {"type": "object"}
+            continue
+        out[name] = converted
+    return {
+        "type": "object",
+        "properties": out,
+        "required": [r for r in required if r in out],
+        "additionalProperties": False,
+    }
+
+
+def build_grammar_schema(tools: Sequence[ToolSpec]) -> dict[str, Any]:
+    """One closed variant per tool (`tool` first, so the name selects the argument branch) and
+    a no-tool variant with empty arguments. Same reply shape as `build_schema`."""
+    variants: list[dict[str, Any]] = [
+        {
+            "type": "object",
+            "properties": {"tool": {"const": spec.name}, "arguments": _grammar_arguments(spec)},
+            "required": ["tool", "arguments"],
+            "additionalProperties": False,
+        }
+        for spec in sorted(tools, key=lambda t: t.name)
+    ]
+    variants.append(
+        {
+            "type": "object",
+            "properties": {
+                "tool": {"type": "null"},
+                "arguments": {"type": "object", "properties": {}, "additionalProperties": False},
+            },
+            "required": ["tool", "arguments"],
+            "additionalProperties": False,
+        }
+    )
+    return {"anyOf": variants}
+
+
 def _field(name: str, prop: dict[str, Any], required: set[str]) -> str:
     star = "*" if name in required else ""
     options = prop.get("enum")
