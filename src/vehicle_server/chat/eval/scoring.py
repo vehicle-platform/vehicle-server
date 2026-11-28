@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from vehicle_server import i18n
 from vehicle_server.chat import answers
 from vehicle_server.chat.eval.spec import Expectation, Item
-from vehicle_server.chat.models import LlmTimings
+from vehicle_server.chat.models import LlmTimings, ToolChoiceStats
 from vehicle_server.chat.numbers import numbers_grounded
 
 # Patterns that are wrong in every locale: internal identifiers, file paths, excess precision.
@@ -53,6 +53,7 @@ class ItemScore:
     forbidden_hits: list[str] = field(default_factory=list)
     error: str | None = None
     timings: dict[str, int | float] | None = None
+    tool_choice: dict[str, Any] | None = None
     conversation: str | None = None
     turn: int | None = None
 
@@ -201,7 +202,17 @@ def _parse_timings(raw: Any) -> dict[str, int | float] | None:
     if not isinstance(raw, dict):
         return None
     try:
-        return LlmTimings.model_validate(raw).model_dump()
+        return LlmTimings.model_validate(raw).model_dump(exclude_none=True)
+    except ValidationError:
+        return None
+
+
+def _parse_tool_choice(raw: Any) -> dict[str, Any] | None:
+    """Validate optional per-response LLM tool-choice telemetry; else None."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return ToolChoiceStats.model_validate(raw).model_dump()
     except ValidationError:
         return None
 
@@ -247,6 +258,7 @@ def score_response(
         facts_missing=missing,
         forbidden_hits=forbidden_hits(item, answer, model, _sanctioned(result, locale)),
         timings=_parse_timings(body.get("timings")),
+        tool_choice=_parse_tool_choice(body.get("tool_choice")),
         conversation=item.conversation,
         turn=item.turn,
     )
@@ -266,6 +278,7 @@ def _timing_summary(answered: list[ItemScore]) -> dict[str, Any]:
     timed = [s.timings for s in answered if s.timings is not None]
     prompt_n_sum = sum(int(t["prompt_n"]) for t in timed) if timed else None
     cache_n_sum = sum(int(t["cache_n"]) for t in timed) if timed else None
+    pred_vals = [int(t["predicted_n"]) for t in timed if isinstance(t.get("predicted_n"), int)]
     total_prompt = (prompt_n_sum or 0) + (cache_n_sum or 0)
     prompt_ms_vals = [float(t["prompt_ms"]) for t in timed]
     predicted_ms_vals = [float(t["predicted_ms"]) for t in timed]
@@ -273,6 +286,7 @@ def _timing_summary(answered: list[ItemScore]) -> dict[str, Any]:
         "responses": len(timed),
         "prompt_n": prompt_n_sum,
         "cache_n": cache_n_sum,
+        "predicted_n": sum(pred_vals) if pred_vals else None,
         "cached_share": cache_n_sum / total_prompt
         if cache_n_sum is not None and total_prompt
         else None,
@@ -280,6 +294,39 @@ def _timing_summary(answered: list[ItemScore]) -> dict[str, Any]:
         "prompt_ms_p95": percentile(prompt_ms_vals, 0.95),
         "predicted_ms_p50": percentile(predicted_ms_vals, 0.5),
         "predicted_ms_p95": percentile(predicted_ms_vals, 0.95),
+    }
+
+
+def _tool_choice_summary(answered: list[ItemScore]) -> dict[str, Any]:
+    """Aggregate LLM tool-choice telemetry (T59): arg validity, fallback, latency, tokens."""
+    choices = [s.tool_choice for s in answered if s.tool_choice is not None]
+    n = len(choices)
+    checked = [c for c in choices if c.get("args_unchanged") is not None]
+    valid_args = sum(1 for c in checked if c.get("args_unchanged") is True)
+    invalid = sum(1 for c in choices if c.get("outcome") == "invalid")
+    errors = sum(1 for c in choices if c.get("outcome") == "error")
+    fallbacks = sum(1 for c in choices if c.get("fallback") is True)
+    latencies = [
+        float(c["latency_ms"]) for c in choices if isinstance(c.get("latency_ms"), (int, float))
+    ]
+    prompt_vals = [int(c["prompt_n"]) for c in choices if isinstance(c.get("prompt_n"), int)]
+    cache_vals = [int(c["cache_n"]) for c in choices if isinstance(c.get("cache_n"), int)]
+    pred_vals = [int(c["predicted_n"]) for c in choices if isinstance(c.get("predicted_n"), int)]
+    return {
+        "calls": n,
+        "args_checked": len(checked),
+        "valid_args": valid_args,
+        "arg_validity_rate": valid_args / len(checked) if checked else None,
+        "invalid_choices": invalid,
+        "invalid_rate": invalid / n if n else None,
+        "errors": errors,
+        "fallbacks": fallbacks,
+        "fallback_rate": fallbacks / n if n else None,
+        "latency_ms_p50": percentile(latencies, 0.5),
+        "latency_ms_p95": percentile(latencies, 0.95),
+        "prompt_n": sum(prompt_vals) if prompt_vals else None,
+        "cache_n": sum(cache_vals) if cache_vals else None,
+        "predicted_n": sum(pred_vals) if pred_vals else None,
     }
 
 
@@ -330,6 +377,7 @@ def aggregate(scores: list[ItemScore]) -> dict[str, Any]:
         "latency_p50_ms": percentile(latencies, 0.5),
         "latency_p95_ms": percentile(latencies, 0.95),
         "timings": _timing_summary(answered),
+        "tool_choice": _tool_choice_summary(answered),
         "by_topic": by_topic,
         **(
             {

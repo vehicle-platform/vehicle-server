@@ -8,7 +8,7 @@ from vehicle_server.chat.providers.presets import (
     Preset,
     check_custom_url,
 )
-from vehicle_server.config import Settings, check_llm_url
+from vehicle_server.config import Settings, check_llm_url, tool_grammar_flag
 
 
 def build_provider(
@@ -39,7 +39,12 @@ def build_provider(
         llm = OpenAiCompatLlm(
             local_url, settings.llm_model, settings.llm_timeout_s, cache_prompt=True
         )
-        return OpenAICompatibleProvider(llm, settings.llm_model, static_models=True)
+        return OpenAICompatibleProvider(
+            llm,
+            settings.llm_model,
+            static_models=True,
+            tool_grammar=tool_grammar_flag(settings.llm_tool_grammar),
+        )
     try:
         url = check_custom_url(base_url or "") if preset.id == "custom" else preset.base_url
     except InvalidBaseUrl:
