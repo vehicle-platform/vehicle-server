@@ -24,6 +24,7 @@ class LlmSettings:
     consent_cloud: bool = False
     allow_position: bool = False
     updated_utc: str | None = None
+    consent_web_research: bool = False  # D-131 item 4: cited web search, Anthropic only
 
 
 class LlmSettingsStore:
@@ -54,6 +55,10 @@ class LlmSettingsStore:
             consent_cloud=bool(row["consent_cloud"]),
             allow_position=bool(row["allow_position"]),
             updated_utc=row["updated_utc"],
+            # a database from before D-131 item 4 that no write has migrated yet: off
+            consent_web_research=bool(row["consent_web_research"])
+            if "consent_web_research" in row.keys()
+            else False,
         )
 
     def put(
@@ -81,12 +86,14 @@ class LlmSettingsStore:
             now = self._accounts.now_iso()
             conn.execute(
                 "INSERT INTO user_llm_settings (user_id, provider, model, base_url, api_key_enc, "
-                "key_hint, consent_cloud, allow_position, updated_utc) VALUES (?,?,?,?,?,?,?,?,?) "
+                "key_hint, consent_cloud, allow_position, updated_utc, consent_web_research) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?) "
                 "ON CONFLICT(user_id) DO UPDATE SET provider=excluded.provider, "
                 "model=excluded.model, base_url=excluded.base_url, "
                 "api_key_enc=excluded.api_key_enc, key_hint=excluded.key_hint, "
                 "consent_cloud=excluded.consent_cloud, allow_position=excluded.allow_position, "
-                "updated_utc=excluded.updated_utc",
+                "updated_utc=excluded.updated_utc, "
+                "consent_web_research=excluded.consent_web_research",
                 (
                     found["id"],
                     settings.provider,
@@ -97,6 +104,7 @@ class LlmSettingsStore:
                     int(settings.consent_cloud),
                     int(settings.allow_position),
                     now,
+                    int(settings.consent_web_research),
                 ),
             )
         return replace(settings, api_key_enc=enc, key_hint=hint, updated_utc=now)

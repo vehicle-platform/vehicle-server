@@ -1,5 +1,9 @@
 """Number guard (invariant 7): every number in the LLM's answer must come from the tool result.
 
+Explain mode with web research (D-131 item 4) widens the known numbers by the returned text of
+the cited sources only (the `cited_text` of each citation the answer keeps): never a page the
+answer does not cite, a search result title or a URL.
+
 Numbers are read leniently (Turkish "1.234,5" and "3,5", English "1,234.5" and "3.5"; a
 minus counts as a sign only when no digit precedes it, so "2026-11-20" is three unsigned
 numbers). An answer number may round a result number to fewer decimals, never invent or
@@ -26,7 +30,7 @@ spelled-out numbers from that locale's number-word table (`numbers` section of
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import cache
 from typing import Any
@@ -257,12 +261,19 @@ def _matches(reading: Reading, numbers: list[float]) -> bool:
     return any(abs(value - known) <= tolerance for known in numbers)
 
 
-def numbers_grounded(answer: str, result: Any, locale: i18n.Locale | None = None) -> bool:
+def numbers_grounded(
+    answer: str,
+    result: Any,
+    locale: i18n.Locale | None = None,
+    cited: Sequence[str] = (),
+) -> bool:
     """True when every number in `answer` occurs in `result` (rounding allowed for digits).
 
     With `locale`, number words of that language are checked too (exactly, see module doc).
+    `cited`: the returned text of the sources the answer cites (D-131 item 4); their digit
+    numbers count as known too.
     """
-    known = result_numbers(result)
+    known = result_numbers(result) + result_numbers(list(cited))
     return all(
         any(_matches(reading, known) for reading in alternatives)
         for alternatives in extract_numbers(answer, locale)

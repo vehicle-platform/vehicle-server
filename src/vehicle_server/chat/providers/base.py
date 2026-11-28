@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from vehicle_server.chat.planner import Plan
@@ -44,3 +44,15 @@ class Provider(Protocol):
     async def list_models(self) -> list[ModelInfo]: ...
 
     async def aclose(self) -> None: ...
+
+
+@runtime_checkable
+class WebResearcher(Protocol):
+    """A provider with its own server-side web search (D-131 item 4; Anthropic only today)."""
+
+    async def research(
+        self, messages: list[dict[str, str]], max_tokens: int, max_uses: int
+    ) -> list[Any]:
+        """The reply's content blocks of one request that may search at most `max_uses` times;
+        ProviderError on any failure (refusal, paused turn, upstream error)."""
+        ...
