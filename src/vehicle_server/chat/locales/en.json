@@ -221,6 +221,12 @@
       "fuel": "Fuel trim",
       "gears": "Gears"
     },
+    "generic_signal": "Signal",
+    "generic_fault": "Catalog entry",
+    "generic_reference": "Reference",
+    "knowledge_unavailable": "The reference library is not available right now.",
+    "knowledge_none": "No matching reference was found.",
+    "knowledge_found": "From the reference library (not a diagnosis): {items}.",
     "stat_min": "lowest {v}",
     "stat_mean": "average {v}",
     "stat_max": "highest {v}",

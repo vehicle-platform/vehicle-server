@@ -423,7 +423,7 @@ def test_data_only_entries_never_invent_a_cause() -> None:
     plan = Plan("check_symptom", {}, "symptom")
     assert answers.uses_llm(plan, result) is False
     text = answers.render(plan, result, "en")
-    assert text and "coolant temp 91 °C" in text and "not a diagnosis" in text
+    assert text and "Coolant temperature 91 °C" in text and "not a diagnosis" in text
 
 
 def test_turkish_symptom_keywords_route() -> None:
