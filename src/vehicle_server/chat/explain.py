@@ -283,6 +283,8 @@ def _causes_sentence(result: dict[str, Any], locale: i18n.Locale) -> str | None:
         if item.get("kind") == "data_only":  # unconfirmed entries stay data, never wording (D-127)
             continue
         cause = _plain_text(item.get("root_cause"))
+        if cause:
+            cause = answers.clean_rider_text(cause, locale)
         if cause and cause not in causes:
             causes.append(cause)
     if not causes:

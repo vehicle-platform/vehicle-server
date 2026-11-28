@@ -114,29 +114,56 @@ def _faults(result: dict[str, Any], locale: i18n.Locale) -> list[str]:
     stop = False
     for entry in result.get("entries", []):
         if isinstance(entry, dict):
-            lines.append(f"{entry.get('id')}: {_scalar(entry.get('root_cause'), locale)}")
+            raw_cause = entry.get("root_cause")
+            cause = (
+                _scalar(raw_cause, locale)
+                if isinstance(raw_cause, str) and raw_cause.strip()
+                else str(i18n.load_chat(locale)["answers"]["generic_fault"])
+            )
+            fid = str(entry.get("id") or "").strip()
+            lines.append(f"{fid}: {cause}" if fid else cause)
             stop = stop or entry.get("advise_stop") is True
     if stop:
         lines.append(labels["stop"])
     return lines
 
 
+def _render_via_answers(tool: str, result: dict[str, Any], locale: i18n.Locale) -> list[str]:
+    from vehicle_server.chat import answers
+    from vehicle_server.chat.planner import Plan
+
+    rendered = answers.render(Plan(tool, {}), result, locale)
+    return rendered.splitlines() if rendered else []
+
+
+def _explain_context(result: dict[str, Any], locale: i18n.Locale) -> list[str]:
+    return _render_via_answers("explain_context", result, locale)
+
+
+def _search_knowledge(result: dict[str, Any], locale: i18n.Locale) -> list[str]:
+    return _render_via_answers("search_knowledge", result, locale)
+
+
 def _generic(result: Any, locale: i18n.Locale) -> list[str]:
+    from vehicle_server.chat import answers
+
     labels = _labels(locale)
     if isinstance(result, str):
-        return result.splitlines()
+        return [answers.clean_rider_text(line, locale) for line in result.splitlines()]
     if isinstance(result, list):
         return [f"{len(result)} {labels['items']}"]
     lines = []
     for key, value in (result or {}).items():
         if key == "note":
             continue
+        shown_key = answers.clean_rider_text(str(key), locale)
         if isinstance(value, list):
-            lines.append(f"{key}: {len(value)} {labels['items']}")
+            lines.append(f"{shown_key}: {len(value)} {labels['items']}")
         elif isinstance(value, dict) and "untrusted_text" not in value:
-            lines.append(f"{key}: ...")
+            lines.append(f"{shown_key}: ...")
         else:
-            lines.append(f"{key}: {_scalar(value, locale)}")
+            shown_val = answers.clean_rider_text(_scalar(value, locale), locale)
+            lines.append(f"{shown_key}: {shown_val}")
     return lines
 
 
@@ -161,6 +188,8 @@ _RENDERERS = {
     "list_sessions": _sessions,
     "get_ride_summary": _ride_summary,
     "list_fault_catalog": _faults,
+    "explain_context": _explain_context,
+    "search_knowledge": _search_knowledge,
 }
 
 
