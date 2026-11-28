@@ -131,7 +131,8 @@ def delete_mark(db_path: Path, owner: str, mark_id: str) -> bool:
         return cur.rowcount > 0
 
 
-def _parse_iso_utc_ms(raw: str | None) -> int | None:
+def parse_iso_utc_ms(raw: str | None) -> int | None:
+    """UTC epoch ms of an ISO 8601 timestamp (naive = UTC), or None when missing or invalid."""
     if not raw or not isinstance(raw, str):
         return None
     try:
@@ -172,14 +173,12 @@ def _duration_ms_from_report(session_dir: Path) -> int:
 
 def ride_window_ms(session_dir: Path, created_utc: str | None) -> tuple[int, int] | None:
     """Compute inclusive `[start_ms, end_ms]` UTC window for a stored session, or None."""
-    start_ms = _parse_iso_utc_ms(created_utc)
+    start_ms = parse_iso_utc_ms(created_utc)
     if start_ms is None:
         meta_path = session_dir / "meta.json"
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            start_ms = _parse_iso_utc_ms(
-                meta.get("created_utc") if isinstance(meta, dict) else None
-            )
+            start_ms = parse_iso_utc_ms(meta.get("created_utc") if isinstance(meta, dict) else None)
         except (OSError, json.JSONDecodeError):
             start_ms = None
     if start_ms is None:

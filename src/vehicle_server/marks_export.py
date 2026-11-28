@@ -1,11 +1,23 @@
-"""Offline JSONL export of ride event marks for training (G6-3, D-133 item 4, T65, proposed).
+"""Offline JSONL export of ride event marks for training (G6-3, G8-1, D-133 items 4-5, proposed).
 
 Exports one JSON line per mark whose `t_utc` falls inside a stored session's inclusive
 `[start_ms, end_ms]` window, reusing `marks.ride_window_ms` (the exact window rule of
 `GET /rides/{ride_id}/marks`) and `ride_summary.parse_utc_bound` for `--from`/`--to` filters.
 
+Per D-133 item 5, each mark is also mapped onto the session's raw `device_time_ms` axis using
+the session's Parquet files (`parquet.py` writes both `rx_utc` and `device_time_ms`):
+
+    device_time_ms = t_utc - median(rx_utc_ms - device_time_ms)
+
+Kind selection mirrors `vehicle-ml/src/vehicle_ml/dataset.py` line 164 (most rows among the
+default ML kinds `("telemetry", "imu")`, ties broken by `KINDS` order), falling back in the
+fixed order `("telemetry", "imu", "gps", "signals")`. Sessions with fewer than
+`MIN_TIME_AXIS_ROWS` valid rows, missing Parquet files, or a backwards `device_time_ms` jump
+(uint32 wrap or MCU reset) receive no `device_time_ms`/`time_kind` and emit one warning.
+
 Output schema per line (proposed):
-    {"session_id", "mark_id", "offset_s", "kind", "has_note", "note"?}
+    {"session_id", "mark_id", "offset_s", "kind", "has_note",
+     "device_time_ms"?, "time_kind"?, "note"?}
 
 `note` is omitted unless `--include-notes` is explicitly requested (notes may hold personal text).
 No GPS position and no `owner` token ever appear in the output (D-076).
@@ -14,15 +26,32 @@ No GPS position and no `owner` token ever appear in the output (D-076).
 from __future__ import annotations
 
 import json
+import math
 import os
 import sqlite3
+import statistics
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa  # type: ignore[import-untyped]
+import pyarrow.parquet as pq  # type: ignore[import-untyped]
+
 from vehicle_server import index, marks, ride_summary
 from vehicle_server.config import Settings
+
+# Minimum paired (rx_utc, device_time_ms) rows required to compute a median clock offset
+# robust to a single BLE receive-delay outlier (D-133 item 5).
+MIN_TIME_AXIS_ROWS = 3
+
+# Default base kinds of `vehicle-ml/src/vehicle_ml/dataset.py` (line 217, base selection at
+# line 164: max rows, ties broken by KINDS index).
+TIME_AXIS_BASE_KINDS: tuple[str, ...] = ("telemetry", "imu")
+
+# Fixed fallback order matching `vehicle-ml/src/vehicle_ml/data/store.py` KINDS (line 18)
+# restricted to kinds whose Parquet carries both `rx_utc` and `device_time_ms` (`parquet.py`).
+TIME_AXIS_FALLBACK_ORDER: tuple[str, ...] = ("telemetry", "imu", "gps", "signals")
 
 
 class MarksExportError(Exception):
@@ -35,6 +64,8 @@ class ExportSummary:
     outside_window: int
     sessions_scanned: int
     multi_window: int = 0  # marks inside more than one (overlapping) session window
+    unmapped_marks: int = 0  # exported marks without device_time_ms/time_kind
+    unmapped_sessions: int = 0  # sessions with exported marks whose time axis could not be mapped
     warnings: tuple[str, ...] = ()
 
 
@@ -44,6 +75,117 @@ class _StoredMark:
     t_utc: int
     kind: str
     note: str | None
+
+
+@dataclass(frozen=True)
+class _SessionTimeAxis:
+    time_kind: str
+    offset_ms: int  # median(rx_utc_ms - device_time_ms) rounded to integer ms
+
+
+def _as_int_ms(raw: Any) -> int | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, float) and math.isfinite(raw):
+        return int(round(raw))
+    return None
+
+
+def _candidate_kinds_for_session(parquet_dir: Path) -> list[tuple[str, Path]]:
+    """Order existing Parquet kinds: `vehicle-ml` base kind first, then fixed fallback order."""
+    existing: dict[str, Path] = {}
+    for kind in TIME_AXIS_FALLBACK_ORDER:
+        path = parquet_dir / f"{kind}.parquet"
+        if path.is_file():
+            existing[kind] = path
+    if not existing:
+        return []
+
+    base_counts: dict[str, int] = {}
+    for kind in TIME_AXIS_BASE_KINDS:
+        base_path = existing.get(kind)
+        if base_path is None:
+            continue
+        try:
+            base_counts[kind] = pq.read_metadata(base_path).num_rows
+        except (OSError, pa.ArrowException):
+            base_counts[kind] = -1
+
+    ordered: list[str] = []
+    valid_bases = {k: n for k, n in base_counts.items() if n >= 0}
+    if valid_bases:
+        # Mirror `vehicle-ml/src/vehicle_ml/dataset.py` line 164:
+        # most rows wins; ties go to the earlier kind in KINDS (`TIME_AXIS_FALLBACK_ORDER`).
+        base_kind = max(
+            valid_bases,
+            key=lambda kind: (valid_bases[kind], -TIME_AXIS_FALLBACK_ORDER.index(kind)),
+        )
+        ordered.append(base_kind)
+
+    for kind in TIME_AXIS_FALLBACK_ORDER:
+        if kind in existing and kind not in ordered:
+            ordered.append(kind)
+    return [(kind, existing[kind]) for kind in ordered]
+
+
+def _resolve_session_time_axis(session_dir: Path) -> tuple[_SessionTimeAxis | None, str | None]:
+    """Compute `(time_kind, offset_ms)` for a session, or `(None, reason)` if unmappable."""
+    parquet_dir = session_dir / "parquet"
+    candidates = _candidate_kinds_for_session(parquet_dir)
+    if not candidates:
+        return None, "no Parquet file with rx_utc and device_time_ms"
+
+    first_reason: str | None = None
+    for kind, path in candidates:
+        try:
+            schema = pq.read_schema(path)
+        except (OSError, pa.ArrowException) as exc:
+            if first_reason is None:
+                first_reason = f"failed to read {kind}.parquet ({exc})"
+            continue
+        if "rx_utc" not in schema.names or "device_time_ms" not in schema.names:
+            if first_reason is None:
+                first_reason = f"{kind}.parquet is missing rx_utc or device_time_ms"
+            continue
+        try:
+            table = pq.read_table(path, columns=["rx_utc", "device_time_ms"])
+        except (OSError, pa.ArrowException) as exc:
+            if first_reason is None:
+                first_reason = f"failed to read {kind}.parquet ({exc})"
+            continue
+
+        rx_values = table.column("rx_utc").to_pylist()
+        dev_values = table.column("device_time_ms").to_pylist()
+
+        prev_dev: int | None = None
+        deltas: list[int] = []
+        for rx_raw, dev_raw in zip(rx_values, dev_values, strict=True):
+            dev_ms = _as_int_ms(dev_raw)
+            if dev_ms is not None:
+                if prev_dev is not None and dev_ms < prev_dev:
+                    # MCU reset or uint32 wrap on the device clock: refuse to guess or fall back.
+                    return (
+                        None,
+                        f"{kind}.parquet device_time_ms goes backwards ({prev_dev} -> {dev_ms})",
+                    )
+                prev_dev = dev_ms
+            rx_ms = marks.parse_iso_utc_ms(rx_raw if isinstance(rx_raw, str) else None)
+            if rx_ms is not None and dev_ms is not None:
+                deltas.append(rx_ms - dev_ms)
+
+        if len(deltas) >= MIN_TIME_AXIS_ROWS:
+            offset_ms = int(round(statistics.median(deltas)))
+            return _SessionTimeAxis(time_kind=kind, offset_ms=offset_ms), None
+
+        if first_reason is None:
+            first_reason = (
+                f"{kind}.parquet has only {len(deltas)} valid rx_utc/device_time_ms row(s) "
+                f"(minimum {MIN_TIME_AXIS_ROWS})"
+            )
+
+    return None, first_reason or "no usable Parquet time axis"
 
 
 def _parse_bound_ms(raw: str | None, *, end: bool) -> int | None:
@@ -150,6 +292,7 @@ def _build_record(
     mark: _StoredMark,
     *,
     include_notes: bool,
+    time_axis: _SessionTimeAxis | None = None,
 ) -> dict[str, Any]:
     has_note = bool(mark.note and mark.note.strip())
     record: dict[str, Any] = {
@@ -159,6 +302,9 @@ def _build_record(
         "kind": mark.kind,
         "has_note": has_note,
     }
+    if time_axis is not None:
+        record["device_time_ms"] = mark.t_utc - time_axis.offset_ms
+        record["time_kind"] = time_axis.time_kind
     if include_notes and has_note and mark.note is not None:
         record["note"] = mark.note
     return record
@@ -232,6 +378,9 @@ def export_marks(
     lines: list[str] = []
     outside_window = 0
     multi_window = 0
+    unmapped_marks = 0
+    unmapped_sessions = 0
+    time_axes: dict[str, _SessionTimeAxis | None] = {}
     for mark in stored_marks:
         hits = [(start, sid) for start, end, sid in windows if start <= mark.t_utc <= end]
         if not hits:
@@ -239,7 +388,22 @@ def export_marks(
         elif len(hits) > 1:
             multi_window += 1  # one line per window, as each ride's GET /marks lists it
         for start_ms, session_id in hits:
-            rec = _build_record(session_id, start_ms, mark, include_notes=include_notes)
+            if session_id not in time_axes:
+                axis, reason = _resolve_session_time_axis(settings.sessions_dir / session_id)
+                time_axes[session_id] = axis
+                if axis is None:
+                    unmapped_sessions += 1
+                    warnings.append(f"session {session_id}: no device_time_ms mapping ({reason})")
+            axis = time_axes[session_id]
+            if axis is None:
+                unmapped_marks += 1
+            rec = _build_record(
+                session_id,
+                start_ms,
+                mark,
+                include_notes=include_notes,
+                time_axis=axis,
+            )
             lines.append(json.dumps(rec, ensure_ascii=False))
     if multi_window:
         warnings.append(f"{multi_window} mark(s) fall inside more than one session window")
@@ -253,5 +417,7 @@ def export_marks(
         outside_window=outside_window,
         sessions_scanned=len(sessions),
         multi_window=multi_window,
+        unmapped_marks=unmapped_marks,
+        unmapped_sessions=unmapped_sessions,
         warnings=tuple(warnings),
     )
