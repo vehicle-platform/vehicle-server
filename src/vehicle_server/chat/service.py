@@ -11,7 +11,16 @@ from functools import cache
 from typing import Any
 
 from vehicle_server import i18n
-from vehicle_server.chat import answers, budget, chips, followup, guard, memorycmd, templates
+from vehicle_server.chat import (
+    answers,
+    budget,
+    chips,
+    explain,
+    followup,
+    guard,
+    memorycmd,
+    templates,
+)
 from vehicle_server.chat import state as convstate
 from vehicle_server.chat.carry import Carry
 from vehicle_server.chat.keywords import has_word, normalize
@@ -142,6 +151,7 @@ class ChatService:
         local_budgets: budget.Budgets = budget.LOCAL,
         cloud_budgets: budget.Budgets = budget.CLOUD,
         history_messages: bool = False,
+        explain_prose_min_b: float = explain.DEFAULT_PROSE_MIN_B,
     ) -> None:
         """`default` is the server's own model (local llama-server): the fallback of every user.
 
@@ -156,6 +166,7 @@ class ChatService:
         self._local_budgets = local_budgets
         self._cloud_budgets = cloud_budgets
         self._history_messages = history_messages
+        self._explain_min_b = explain_prose_min_b
 
     async def aclose(self) -> None:
         await self._default.aclose()
@@ -436,7 +447,17 @@ class ChatService:
     ) -> ChatResponse:
         locale = request.locale
         call = ToolCall(name=plan.tool, arguments=plan.arguments)
-        if not answers.uses_llm(plan, result):
+        explaining = plan.tool == "explain_context" and isinstance(result, dict)
+        if explaining:
+            # D-131 item 3: free prose only from a provider the capability rule allows
+            chain = [
+                (p, r)
+                for p, r in chain
+                if explain.prose_allowed(r, self._explain_min_b) and result.get("available") is True
+            ]
+        if explaining and not chain:
+            return self._explain_template(plan, result, call, locale)
+        if not explaining and not answers.uses_llm(plan, result):
             text = answers.render(plan, result, locale)
             if text is not None:  # template-first: no LLM call for a small set of values
                 return ChatResponse(
@@ -449,10 +470,15 @@ class ChatService:
                 )
         answer: str | None = None
         used: ModelUsed | None = None
+        shown: Any = result
+        if explaining:  # trimmed to the explain budget, no rider-written text (D-131 item 3)
+            shown = explain.compact(result, lambda doc: explain.estimate(doc, format_result))
         question_result = (
             f"Question: {request.message}\nTool: {plan.tool}\n"
-            f"Result (name (unit): value):\n{format_result(result)}"
+            f"Result (name (unit): value):\n{format_result(shown)}"
         )
+        if explaining:
+            question_result += f"\n{answers.fixed('explain_task', locale)}"
         system_prompt = _system_prompt(locale)
         prefix_tokens = budget.estimate_tokens(system_prompt)
         for provider, ref in chain:
@@ -465,12 +491,18 @@ class ChatService:
             except ProviderError as exc:
                 log.info("phrasing by a provider failed (%s); trying the next", exc)
                 continue
-            if len(text) <= MAX_ANSWER_CHARS and answers.output_ok(text, result, locale):
+            if (
+                len(text) <= MAX_ANSWER_CHARS
+                and answers.output_ok(text, result, locale)
+                and not (explaining and explain.reassures(text, locale))
+            ):
                 answer = text
                 reported = clean_model_name(REPORTED_MODEL.get())
                 used = ref.model_copy(update={"model": reported or clean_model_name(ref.model)})
                 break
             log.info("LLM answer rejected by the output filter or length check")
+        if answer and explaining:
+            answer = explain.with_stop(answer, result, locale)
         fallback = answers.render(plan, result, locale) or templates.render(
             plan.tool, result, locale
         )
@@ -478,6 +510,20 @@ class ChatService:
             answer=answer or fallback,
             source="llm" if answer else "template",
             model=used,
+            tool=call,
+            result=_jsonable(result),
+            elapsed_ms=0,
+        )
+
+    @staticmethod
+    def _explain_template(
+        plan: Plan, result: Any, call: ToolCall, locale: i18n.Locale
+    ) -> ChatResponse:
+        """The fixed explanation (small or unsized local model, or nothing to explain)."""
+        return ChatResponse(
+            answer=answers.render(plan, result, locale) or "",
+            source="template",
+            model=None,
             tool=call,
             result=_jsonable(result),
             elapsed_ms=0,

@@ -41,6 +41,26 @@ def _texts(locale: i18n.Locale) -> dict[str, Any]:
     return answers
 
 
+def texts(locale: i18n.Locale) -> dict[str, Any]:
+    """The locale's whole `answers` table."""
+    return _texts(locale)
+
+
+def format_number(value: float, unit: str | None, locale: i18n.Locale) -> str:
+    """A tool value with its unit, as the other answers write it."""
+    return _num(value, unit, locale)
+
+
+def stat_pieces(
+    values: dict[str, tuple[float, str | None]],
+    prefix: str,
+    parts: tuple[str, ...],
+    locale: i18n.Locale,
+) -> str | None:
+    """`lowest 20 °C, average 82.5 °C, highest 85 °C` for the signal named by `prefix`."""
+    return _pieces(values, prefix, parts, locale)
+
+
 def fixed(key: str, locale: i18n.Locale, **values: Any) -> str:
     """A fixed sentence of the locale's `answers` table."""
     return str(_texts(locale)[key]).format(**values)
@@ -342,6 +362,12 @@ def _marks(result: dict[str, Any], locale: i18n.Locale) -> str:
     return " ".join(sentences)
 
 
+def _explain(result: dict[str, Any], locale: i18n.Locale) -> str:
+    from vehicle_server.chat import explain  # lazy: explain imports this module
+
+    return explain.render(result, locale)
+
+
 def render(plan: Plan, result: Any, locale: i18n.Locale) -> str | None:
     """The template answer, None when the result lacks what the template needs."""
     if plan.tool == "get_ride_marks":
@@ -352,14 +378,16 @@ def render(plan: Plan, result: Any, locale: i18n.Locale) -> str | None:
         return None
     texts = _texts(locale)
     tool = plan.tool
-    if tool == "compute_signal_stats":
-        return _stats(plan, result, locale)
-    if tool == "get_data_card":
-        return _card(plan, result, locale)
-    if tool == "get_ride_summary":
-        return _ride(plan, result, locale)
-    if tool == "compare_sessions":
-        return _compare(plan, result, locale)
+    if tool == "explain_context":
+        return _explain(result, locale)
+    planned = {
+        "compute_signal_stats": _stats,
+        "get_data_card": _card,
+        "get_ride_summary": _ride,
+        "compare_sessions": _compare,
+    }
+    if tool in planned:
+        return planned[tool](plan, result, locale)
     if tool == "check_symptom":
         return _symptom(result, locale)
     if tool == "query_ride_history" and _is_num(result.get("count")):
