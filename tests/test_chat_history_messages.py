@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from tests.chat_fakes import CountingLlm, FakeToolRunner
+from tests.chat_fakes import CountingLlm, FakeSdk, FakeToolRunner
 from vehicle_server.chat import budget, session
 from vehicle_server.chat.carry import Carry
 from vehicle_server.chat.models import ChatRequest, ModelUsed
@@ -345,19 +345,14 @@ def test_history_messages_with_anthropic_provider_role_alternation() -> None:
 
     from vehicle_server.chat.providers.anthropic_provider import AnthropicProvider
 
-    captured: dict[str, Any] = {}
-
-    class FakeMessages:
-        async def create(self, **kwargs: Any) -> Any:
-            captured.update(kwargs)
-            return SimpleNamespace(
-                model="claude-test",
-                stop_reason="end_turn",
-                content=[SimpleNamespace(type="text", text="Coolant reached 88 °C.")],
-            )
-
-    client = SimpleNamespace(messages=FakeMessages(), beta=SimpleNamespace(messages=FakeMessages()))
-    provider = AnthropicProvider(api_key="test-key", model="claude-test", client=client)
+    sdk = FakeSdk(
+        SimpleNamespace(
+            model="claude-test",
+            stop_reason="end_turn",
+            content=[SimpleNamespace(type="text", text="Coolant reached 88 °C.")],
+        )
+    )
+    provider = AnthropicProvider(api_key="test-key", model="claude-test", client=sdk)
     runner = FakeToolRunner(TOOLS, _make_handler())
     svc = ChatService(
         provider,
@@ -373,6 +368,7 @@ def test_history_messages_with_anthropic_provider_role_alternation() -> None:
     req = ChatRequest(message="I hear a ticking noise from the engine.", locale="en")
     resp = asyncio.run(svc.answer(req, "tok", carry=carry))
     assert resp.source == "llm"
+    captured = sdk.calls[-1][1]
     assert [m["role"] for m in captured["messages"]] == ["user", "assistant", "user"]
     assert "aftermarket exhaust" not in str(captured.get("system", ""))
     assert "aftermarket exhaust" in captured["messages"][-1]["content"]

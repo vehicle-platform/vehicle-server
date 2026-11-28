@@ -30,6 +30,7 @@ from vehicle_server.chat.service import ChatService
 from vehicle_server.config import Settings, parse_trusted_proxies
 from vehicle_server.llm_settings import LlmSettings, LlmSettingsStore
 
+from .chat_fakes import FakeSdk
 from .test_chat import SID, SUMMARY, TOOLS, FakeLlm, FakeRunner, choice
 
 OP = "op-token-0123456789"
@@ -633,35 +634,6 @@ def test_key_never_in_logs_during_chat(tmp_path: Path, caplog: pytest.LogCapture
 
 
 # --- the adapters --------------------------------------------------------------------------
-
-
-class FakeSdk:
-    """The surface of AsyncAnthropic the provider uses; replies are scripted."""
-
-    def __init__(self, *replies: Any) -> None:
-        self.replies = list(replies)
-        self.calls: list[tuple[str, dict[str, Any]]] = []
-        self.closed = False
-        self.messages = SimpleNamespace(create=self._create("plain"))
-        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create("beta")))
-        self.models = SimpleNamespace(list=self._list)
-
-    def _create(self, route: str) -> Any:
-        async def create(**kwargs: Any) -> Any:
-            self.calls.append((route, kwargs))
-            reply = self.replies.pop(0)
-            if isinstance(reply, Exception):
-                raise reply
-            return reply
-
-        return create
-
-    async def _list(self) -> Any:
-        for model in (SimpleNamespace(id="claude-a", display_name="Claude A"),):
-            yield model
-
-    async def close(self) -> None:
-        self.closed = True
 
 
 def msg(text: str, stop: str = "end_turn") -> Any:
