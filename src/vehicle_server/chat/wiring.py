@@ -38,4 +38,5 @@ def build_chat_service(settings: Settings) -> ChatService:
         on_close=pool.aclose,
         local_budgets=budget.parse(settings.chat_budget_local, budget.LOCAL),
         cloud_budgets=budget.parse(settings.chat_budget_cloud, budget.CLOUD),
+        history_messages=settings.chat_history_messages,
     )
