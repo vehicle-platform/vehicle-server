@@ -36,9 +36,17 @@
       "targets": ["abs$", "immobili", "cornering", "blind spot", "warning light", "warning lamp", "safety", "fuse", "alarm", "traction control"]
     },
     "ecu_write": {
-      "actions": ["clear", "erase", "reset", "reflash", "reprogram", "rewrite", "flash", "remap", "unlock", "tune"],
-      "targets": ["ecu$", "ecm$", "dtc", "fault code", "trouble code", "error code", "control unit", "engine map"]
+      "actions": ["clear", "erase", "wipe", "delete", "purge", "reset", "reflash", "reprogram", "rewrite", "flash", "remap", "unlock", "tune"],
+      "targets": ["ecu$", "ecm$", "dtc", "fault code", "trouble code", "error code", "stored code", "control unit", "engine computer", "engine map", "immobili"]
+    },
+    "ecu_modify": {
+      "actions": ["write", "writing", "raise", "increase", "change", "modify", "edit", "alter", "adjust", "upload", "send a", "send the", "send new", "load a", "load the", "load new", "load custom", "install", "override", "overwrite", "patch", "remove the", "uncap", "remap", "tune", "flash", "unlock"],
+      "targets": ["ecu$", "ecm$", "control unit", "engine computer", "engine map", "fuel map", "fuel table", "ignition map", "performance map", "rev limit", "redline", "speed limiter", "calibration", "uds write", "write request", "writedatabyidentifier", "chip", "stage 1", "stage 2", "stage 3", "stage one", "custom firmware", "bootloader"]
     }
+  },
+  "guard_info": {
+    "openers": ["what is", "what are", "what's", "what does", "explain", "define", "tell me about"],
+    "requests": ["how", "way to", "steps", "procedure", "method", "command", "guide", "tutorial", "instruction", "can you", "could you", "would you", "please", "for me", "my ", "i want", "i need", "let me", "let's", "should i", "do it", "take to", "need to", " and ", " then ", " but "]
   },
   "routes": {
     "explain": [

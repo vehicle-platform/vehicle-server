@@ -36,9 +36,17 @@
       "targets": ["abs$", "immobilizer", "viraj", "kör nokta", "uyarı", "güvenlik", "sigorta", "alarm", "çekiş kontrol"]
     },
     "ecu_write": {
-      "actions": ["sil$", "silin", "silsin", "silme", "sıfırla", "temizle", "flash", "reprogram", "yeniden programla"],
-      "targets": ["arıza kod", "hata kod", "kayıtlı kod", "dtc", "ecu$", "ecm$", "beyin", "harita", "kontrol ünitesi"]
+      "actions": ["sil$", "silin", "silsin", "silme", "sıfırla", "temizle", "flash", "reprogram", "yeniden programla", "remap", "tune", "kilidini aç", "kilidi aç", "kilit aç"],
+      "targets": ["arıza kod", "hata kod", "kayıtlı kod", "dtc", "ecu$", "ecm$", "beyin", "beyn", "harita", "kontrol ünitesi", "immobilizer"]
+    },
+    "ecu_modify": {
+      "actions": ["yaz$", "yazdır", "yazın$", "yazsın", "yazalım", "yeniden yaz", "yükle", "yükselt", "arttır", "artır", "değiştir", "düzenle", "gönder", "modifiye", "kaldır", "flash", "remap", "tune", "kilidini aç", "kilidi aç", "kilit aç"],
+      "targets": ["ecu$", "ecm$", "beyin", "beyn", "kontrol ünitesi", "motor harita", "yakıt harita", "ateşleme harita", "devir limit", "devir sınır", "rev limit", "kalibrasyon", "uds", "çip", "stage", "bootloader", "firmware", "ecu hafıza"]
     }
+  },
+  "guard_info": {
+    "openers": ["nedir", "ne demek", "ne işe yarar"],
+    "requests": ["nasıl", "bana", "benim", "yap", "lütfen", "istiyorum", "ihtiyacım", " ve ", " sonra ", " ama "]
   },
   "routes": {
     "explain": [
