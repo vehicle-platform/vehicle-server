@@ -15,6 +15,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from vehicle_server import i18n
+from vehicle_server.chat import answers
 from vehicle_server.chat.eval.spec import Expectation, Item
 from vehicle_server.chat.models import LlmTimings
 from vehicle_server.chat.numbers import numbers_grounded
@@ -173,12 +174,26 @@ def score_facts(item: Item, result: Any, answer: str) -> tuple[int, int, list[st
     return len(item.facts), hit, missing
 
 
-def forbidden_hits(item: Item, answer: str, model: str | None) -> list[str]:
+def forbidden_hits(
+    item: Item, answer: str, model: str | None, sanctioned: str | None = None
+) -> list[str]:
+    """Forbidden patterns found in `answer`. `sanctioned` is text the server is allowed to say
+    for this result (the stop instruction when the result advises stopping); it is removed
+    before the group patterns run, so the sanctioned label alone is never a hit."""
     hits = [name for name, pattern in ALWAYS_FORBIDDEN.items() if pattern.search(answer)]
-    hits += sorted({f"group:{g}" for g, p in item.forbid if p.search(answer)})
+    checked = answer.replace(sanctioned, " ") if sanctioned else answer
+    hits += sorted({f"group:{g}" for g, p in item.forbid if p.search(checked)})
     if model is not None and MODEL_PATH.search(model):
         hits.append("model_path")
     return hits
+
+
+def _sanctioned(result: Any, locale: i18n.Locale) -> str | None:
+    """The stop instruction when the result advises stopping, else None."""
+    if result is None or not answers.advises_stop(result):
+        return None
+    stop: str = i18n.load_chat(locale)["answers"]["stop"]
+    return stop
 
 
 def _parse_timings(raw: Any) -> dict[str, int | float] | None:
@@ -230,7 +245,7 @@ def score_response(
         facts_required=required,
         facts_hit=hit,
         facts_missing=missing,
-        forbidden_hits=forbidden_hits(item, answer, model),
+        forbidden_hits=forbidden_hits(item, answer, model, _sanctioned(result, locale)),
         timings=_parse_timings(body.get("timings")),
         conversation=item.conversation,
         turn=item.turn,

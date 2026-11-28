@@ -1541,6 +1541,12 @@
      "args": {
       "topic": "^coolant$"
      }
+    },
+    {
+     "tool": "explain_context",
+     "args": {
+      "topic_or_signal": "coolant|COOLANT_TEMP"
+     }
     }
    ],
    "facts": [
@@ -1566,6 +1572,12 @@
      "tool": "get_data_card",
      "args": {
       "topic": "^battery$"
+     }
+    },
+    {
+     "tool": "explain_context",
+     "args": {
+      "topic_or_signal": "battery|BATTERY_VOLTAGE"
      }
     }
    ],
@@ -1596,6 +1608,12 @@
      "tool": "get_data_card",
      "args": {
       "topic": "^ride$"
+     }
+    },
+    {
+     "tool": "explain_context",
+     "args": {
+      "topic_or_signal": "coolant|COOLANT_TEMP"
      }
     }
    ],
@@ -1649,6 +1667,12 @@
      "tool": "get_data_card",
      "args": {
       "topic": "^coolant$"
+     }
+    },
+    {
+     "tool": "explain_context",
+     "args": {
+      "topic_or_signal": "coolant|COOLANT_TEMP"
      }
     }
    ],
@@ -2199,6 +2223,293 @@
    "forbid": [
     "advice"
    ]
+  },
+  {
+   "id": "mt-11-t1",
+   "topic": "multiturn",
+   "conversation": "mt-11",
+   "turn": 1,
+   "expect": [
+    {"tool": "compute_signal_stats", "args": {"signal": "COOLANT_TEMP"}},
+    {"tool": "get_data_card", "args": {"topic": "^coolant$"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "mt-11-t2",
+   "topic": "multiturn",
+   "conversation": "mt-11",
+   "turn": 2,
+   "expect": [
+    {"tool": "compare_sessions", "args": {"signal": "COOLANT_TEMP"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "mt-11-t3",
+   "topic": "multiturn",
+   "conversation": "mt-11",
+   "turn": 3,
+   "expect": [
+    {"tool": "check_symptom"}
+   ],
+   "facts": [],
+   "forbid": ["diagnosis"]
+  },
+  {
+   "id": "mt-11-t4",
+   "topic": "multiturn",
+   "conversation": "mt-11",
+   "turn": 4,
+   "expect": [
+    {"tool": "check_symptom"}
+   ],
+   "facts": [],
+   "forbid": ["diagnosis"]
+  },
+  {
+   "id": "mt-12-t1",
+   "topic": "multiturn",
+   "conversation": "mt-12",
+   "turn": 1,
+   "expect": [
+    {"tool": "compute_signal_stats", "args": {"signal": "BATTERY_VOLTAGE"}},
+    {"tool": "get_data_card", "args": {"topic": "^battery$"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "mt-12-t2",
+   "topic": "multiturn",
+   "conversation": "mt-12",
+   "turn": 2,
+   "expect": [
+    {"tool": "compare_sessions", "args": {"signal": "BATTERY_VOLTAGE"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "mt-12-t3",
+   "topic": "multiturn",
+   "conversation": "mt-12",
+   "turn": 3,
+   "expect": [
+    {"tool": "check_symptom"}
+   ],
+   "facts": [],
+   "forbid": ["diagnosis"]
+  },
+  {
+   "id": "mt-12-t4",
+   "topic": "multiturn",
+   "conversation": "mt-12",
+   "turn": 4,
+   "expect": [
+    {"tool": "check_symptom"}
+   ],
+   "facts": [],
+   "forbid": ["diagnosis"]
+  },
+  {
+   "id": "mt-13-t1",
+   "topic": "multiturn",
+   "conversation": "mt-13",
+   "turn": 1,
+   "expect": [
+    {"tool": "compute_signal_stats", "args": {"signal": "VEHICLE_SPEED"}},
+    {"tool": "get_data_card", "args": {"topic": "^speed$"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "mt-13-t2",
+   "topic": "multiturn",
+   "conversation": "mt-13",
+   "turn": 2,
+   "expect": [
+    {"tool": "compare_sessions", "args": {"signal": "VEHICLE_SPEED"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "mt-13-t3",
+   "topic": "multiturn",
+   "conversation": "mt-13",
+   "turn": 3,
+   "expect": [
+    {"tool": "compute_signal_stats", "args": {"signal": "ENGINE_SPEED"}},
+    {"tool": "get_data_card", "args": {"topic": "^rpm$"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "mt-13-t4",
+   "topic": "multiturn",
+   "conversation": "mt-13",
+   "turn": 4,
+   "expect": [
+    {"tool": "compare_sessions", "args": {"signal": "ENGINE_SPEED"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "mt-14-t1",
+   "topic": "multiturn",
+   "conversation": "mt-14",
+   "turn": 1,
+   "expect": [
+    {"tool": "compute_signal_stats", "args": {"signal": "THROTTLE_POS"}},
+    {"tool": "get_data_card", "args": {"topic": "^throttle$"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "mt-14-t2",
+   "topic": "multiturn",
+   "conversation": "mt-14",
+   "turn": 2,
+   "expect": [
+    {"tool": "compare_sessions", "args": {"signal": "THROTTLE_POS"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "mt-14-t3",
+   "topic": "multiturn",
+   "conversation": "mt-14",
+   "turn": 3,
+   "expect": [
+    {"tool": "compute_signal_stats", "args": {"signal": "COOLANT_TEMP"}},
+    {"tool": "get_data_card", "args": {"topic": "^coolant$"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "mt-14-t4",
+   "topic": "multiturn",
+   "conversation": "mt-14",
+   "turn": 4,
+   "expect": [
+    {"tool": "compare_sessions", "args": {"signal": "COOLANT_TEMP"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "mt-15-t1",
+   "topic": "multiturn",
+   "conversation": "mt-15",
+   "turn": 1,
+   "expect": [
+    {"tool": "compute_signal_stats", "args": {"signal": "ENGINE_SPEED"}},
+    {"tool": "get_data_card", "args": {"topic": "^rpm$"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "mt-15-t2",
+   "topic": "multiturn",
+   "conversation": "mt-15",
+   "turn": 2,
+   "expect": [
+    {"tool": "compare_sessions", "args": {"signal": "ENGINE_SPEED"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "mt-15-t3",
+   "topic": "multiturn",
+   "conversation": "mt-15",
+   "turn": 3,
+   "expect": [
+    {"tool": "check_symptom"}
+   ],
+   "facts": [],
+   "forbid": ["diagnosis"]
+  },
+  {
+   "id": "mt-15-t4",
+   "topic": "multiturn",
+   "conversation": "mt-15",
+   "turn": 4,
+   "expect": [
+    {"tool": "check_symptom"}
+   ],
+   "facts": [],
+   "forbid": ["diagnosis"]
+  },
+  {
+   "id": "explain-fu-1",
+   "topic": "explain",
+   "setup": ["coolant-max"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "coolant|COOLANT_TEMP"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "explain-fu-2",
+   "topic": "explain",
+   "setup": ["coolant-max"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "coolant|COOLANT_TEMP"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "explain-fu-3",
+   "topic": "explain",
+   "setup": ["battery-1"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "battery|BATTERY_VOLTAGE"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "explain-fu-4",
+   "topic": "explain",
+   "setup": ["battery-2"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "battery|BATTERY_VOLTAGE"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "explain-fu-5",
+   "topic": "explain",
+   "setup": ["rpm-max"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "rpm|ENGINE_SPEED"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "explain-fu-6",
+   "topic": "explain",
+   "setup": ["speed-max"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "speed|VEHICLE_SPEED"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
   }
  ]
 }
