@@ -335,6 +335,10 @@
     "explain_causes": "Possible causes (not a diagnosis): {items}.",
     "explain_unavailable": "I could not find that reading in the ride data, so there is nothing to explain.",
     "explain_task": "Task: explain this reading to the rider in at most 3 sentences, using only the context above. Say what it means, whether it is unusual for this bike (previous rides, reference ranges), which ride conditions may have contributed, and the catalog's possible causes (call them possible causes, not a diagnosis). Never say that riding on is safe.",
+    "research_system": "You give a motorcycle rider general background on one reading from their bike. Search the web for reliable sources on what such a reading means and what commonly causes it on a motorcycle. Answer in at most 2 short sentences in English, only with facts from the search results, and cite them. Do not write URLs. Do not repeat the rider's numbers unless a source states them. Never say that riding on is safe, never tell the rider to stop or to keep riding, and never explain how to change, clear, reset or reprogram the engine control unit.",
+    "research_query": "Question: {question}\nReading: {reading}",
+    "research_label": "Web sources (general information, not about your bike's data): {text}",
+    "research_sources": "Sources:",
     "explain_never": [
       "\\b(?:safe|fine|okay|ok) (?:to|for you to) (?:ride|drive|continue|keep (?:riding|going))\\b",
       "\\b(?:nothing|no need) (?:to|for) (?:worry|concern|stop)\\b",

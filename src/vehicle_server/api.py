@@ -570,8 +570,11 @@ def create_app(
         except chat_session.UnknownConversationError:
             raise HTTPException(status_code=404, detail="unknown conversation") from None
         primary, withheld, ref = assistant_api.chat_provider(request.app, settings, caller)
+        researcher = assistant_api.chat_researcher(request.app, caller, primary)
         try:
-            response = await chat_service.answer(body, token, primary, withheld, ref, carry)
+            response = await chat_service.answer(
+                body, token, primary, withheld, ref, carry, researcher=researcher
+            )
         finally:
             if primary is not None:
                 await primary.aclose()

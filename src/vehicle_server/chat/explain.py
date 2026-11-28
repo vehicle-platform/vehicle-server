@@ -151,8 +151,9 @@ def _label(result: dict[str, Any], locale: i18n.Locale) -> str | None:
     return None
 
 
-def _reading_sentence(result: dict[str, Any], locale: i18n.Locale) -> str | None:
-    texts = answers.texts(locale)
+def reading_text(result: dict[str, Any], locale: i18n.Locale) -> str | None:
+    """`Coolant temperature: lowest 30 °C, average 88.5 °C, highest 118 °C`: the reading's
+    label, values and units only (no history, conditions or identifiers), None when unusable."""
     signal = result.get("signal")
     label = _label(result, locale)
     if not isinstance(signal, str) or label is None:
@@ -162,7 +163,14 @@ def _reading_sentence(result: dict[str, Any], locale: i18n.Locale) -> str | None
     )
     if pieces is None:
         return None
-    text = str(texts["explain_reading"]).format(label=label, pieces=pieces)
+    return str(answers.texts(locale)["explain_reading"]).format(label=label, pieces=pieces)
+
+
+def _reading_sentence(result: dict[str, Any], locale: i18n.Locale) -> str | None:
+    texts = answers.texts(locale)
+    text = reading_text(result, locale)
+    if text is None:
+        return None
     comparison = _history_measure(result)
     if comparison is None:
         return f"{text}; {texts['explain_no_history']}"

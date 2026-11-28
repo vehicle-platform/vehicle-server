@@ -5,6 +5,18 @@ Tool choice uses structured outputs (`output_config.format`, a JSON schema): for
 (the service falls back to the local model). For the models that support it the server-side
 refusal fallback is on (`betas=["server-side-fallback-2026-07-01"]`, `fallbacks="default"`),
 through `client.beta.messages.create`. The SDK's own retries stay at their default.
+
+`research` (D-131 item 4) is the same request plus Anthropic's server-side web search tool.
+Checked on 2026-11-28 against
+https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool and the types of
+the installed `anthropic` SDK 2.14.0 (re-check before use; the newer `web_search_20260209` and
+`web_search_20260318` need code execution and are not used here): tool
+`{"type": "web_search_20250305", "name": "web_search", "max_uses": n}` (the basic version,
+no dynamic filtering); the reply carries `server_tool_use`, `web_search_tool_result`
+(`content` = list of `web_search_result` {url, title, encrypted_content, page_age}, or one
+`web_search_tool_result_error` {error_code}) and `text` blocks whose `citations` are
+`web_search_result_location` {url, title, cited_text, encrypted_index}; `stop_reason` may be
+`pause_turn` for a long search turn. No `user_location` is ever sent.
 """
 
 from __future__ import annotations
@@ -45,6 +57,8 @@ EFFORT_PREFIXES = (
     "claude-mythos",
 )
 CHOICE_MAX_TOKENS = 1024
+WEB_SEARCH_TOOL = "web_search_20250305"  # checked 2026-11-28, re-check before use
+WEB_SEARCH_NAME = "web_search"
 # Approximate minimum prefix (tokens) a model caches; shorter prompts are sent without
 # `cache_control` (it would be a no-op). Conservative values; ~3.5 characters per token.
 CACHE_MIN_TOKENS = (("claude-sonnet", 2048), ("claude-opus", 4096), ("claude-haiku", 4096))
@@ -104,13 +118,13 @@ class AnthropicProvider:
             return system
         return [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
 
-    async def _text(
+    def _kwargs(
         self,
         system: str | None,
         messages: list[dict[str, str]],
         max_tokens: int,
         schema: dict[str, Any] | None = None,
-    ) -> str:
+    ) -> dict[str, Any]:
         kwargs: dict[str, Any] = {
             "model": self._model,
             "max_tokens": max_tokens,
@@ -125,6 +139,10 @@ class AnthropicProvider:
             output_config["format"] = {"type": "json_schema", "schema": schema}
         if output_config:
             kwargs["output_config"] = output_config
+        return kwargs
+
+    async def _create(self, kwargs: dict[str, Any]) -> Any:
+        """One Messages request on the model's endpoint; a refusal is a ProviderError."""
         try:
             if self._model in FALLBACK_MODELS:
                 response = await self._client.beta.messages.create(
@@ -138,6 +156,16 @@ class AnthropicProvider:
         REPORTED_MODEL.set(reported if isinstance(reported, str) and reported else None)
         if response.stop_reason == "refusal":  # check before reading the content
             raise ProviderError("anthropic refused the request", "refusal")
+        return response
+
+    async def _text(
+        self,
+        system: str | None,
+        messages: list[dict[str, str]],
+        max_tokens: int,
+        schema: dict[str, Any] | None = None,
+    ) -> str:
+        response = await self._create(self._kwargs(system, messages, max_tokens, schema))
         text = "".join(b.text for b in response.content if getattr(b, "type", "") == "text")
         if not text.strip():
             raise ProviderError("anthropic answered without text", "bad_response")
@@ -165,6 +193,23 @@ class AnthropicProvider:
         system = "\n".join(m["content"] for m in messages if m["role"] == "system") or None
         rest = [m for m in messages if m["role"] != "system"]
         return await self._text(system, rest, max_tokens)
+
+    async def research(
+        self, messages: list[dict[str, str]], max_tokens: int, max_uses: int
+    ) -> list[Any]:
+        """The content blocks of one phrasing request with the web search tool (D-131 item 4).
+
+        The caller builds `messages` from its allow-list only. A paused turn is not continued
+        (one bounded request per answer): it is a failure like a refusal.
+        """
+        system = "\n".join(m["content"] for m in messages if m["role"] == "system") or None
+        rest = [m for m in messages if m["role"] != "system"]
+        kwargs = self._kwargs(system, rest, max_tokens)
+        kwargs["tools"] = [{"type": WEB_SEARCH_TOOL, "name": WEB_SEARCH_NAME, "max_uses": max_uses}]
+        response = await self._create(kwargs)
+        if response.stop_reason == "pause_turn":
+            raise ProviderError("anthropic paused the search turn", "bad_response")
+        return list(response.content or [])
 
     async def list_models(self) -> list[ModelInfo]:
         try:

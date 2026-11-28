@@ -528,8 +528,8 @@ printf '%s\n' "$KEY" | uv run vehicle-server user set-llm rider --provider anthr
 |---|---|
 | `GET /assistant/providers?locale=en` | `locale` `en\|tr` (default `en`). `{"providers": [{id, label, kind, cloud, base_url, default_model, has_models_endpoint, data_note, available, unavailable_reason}]}` |
 | `GET /assistant/active?locale=en` | `locale` `en\|tr` (default `en`). What `/chat` uses for this user right now, before the first message: `{provider_id, label, model, cloud, selected_provider_id, fallback_reason}`. Differs from the selection only when the chosen cloud provider cannot be used: `provider_id` is then `local` and `fallback_reason` is `consent_required`, `cloud_disabled` or `no_key` (else `null`). User tokens only (`403` otherwise). |
-| `GET /assistant/provider` | `{provider, model, base_url, has_key, key_hint, consent_cloud, allow_position, updated_utc}`; default `local`. |
-| `PUT /assistant/provider` | Body `{provider, model?, base_url? (custom only), api_key? (omit = keep, "" = delete), consent_cloud, allow_position}` -> same shape. `400 consent required` (cloud without `consent_cloud`), `403 insecure transport`, `404` unknown provider, `422`, `503 cloud providers disabled`. |
+| `GET /assistant/provider` | `{provider, model, base_url, has_key, key_hint, consent_cloud, allow_position, consent_web_research, updated_utc}`; default `local`. |
+| `PUT /assistant/provider` | Body `{provider, model?, base_url? (custom only), api_key? (omit = keep, "" = delete), consent_cloud, allow_position, consent_web_research? (default false)}` -> same shape. `400 consent required` (cloud without `consent_cloud`), `403 insecure transport`, `404` unknown provider, `422` (also `consent_web_research: true` with a provider other than `anthropic`), `503 cloud providers disabled`. |
 | `GET /assistant/models` | `{"models": [{id, label}]}` of the current provider; `502 {"detail": "provider error"}` (no upstream text), `429`. |
 | `POST /assistant/provider/test?locale=en` | `locale` `en\|tr` (default `en`). One tiny request: `{"ok", "latency_ms", "detail"}`; `detail` is localized `ok` or `failed: <kind>`, never upstream text. `429`. |
 
@@ -537,6 +537,23 @@ Choosing a cloud provider needs `consent_cloud: true`: the question and the tool
 that provider (D-076). Tools whose result carries a position are withheld from a cloud provider
 unless `allow_position` is true (`chat/policy.py` `POSITION_TOOLS`, empty today because
 vehicle-mcp exposes no position tool).
+
+**Web research (D-131 item 4, off by default).** With the Anthropic provider and
+`consent_web_research: true` (a separate per-user setting; existing users stay off, any other
+provider, the local model and operator or device tokens never use it), an explain-mode answer
+(`explain_context`) may add background from Anthropic's server-side web search tool
+(`web_search_20250305`, at most 2 searches, 30 s timeout) and ends with the sources it used (title
+and URL, at most 3, taken from the search's result blocks, never typed by the model). What leaves
+the server in that extra request is built from an allow-list: the rider's question (session-id and
+coordinate-like tokens removed, 300 characters at most) and the reading line (label, values and
+unit). Never a position, a ride, session or device id, a user name, a memory fact, a rider note
+or the rest of the tool result; no `user_location` is sent. Only text backed by a citation is kept,
+and its numbers must come from the explain result or from a cited source's returned text; the
+never-reassure filter, the catalog stop sentence and the refusal guard (questions about changing,
+clearing, resetting or reprogramming the ECU never reach search) are unchanged. Without a
+citation, or on any search error, refusal or timeout (logged by kind only), the plain explain
+answer is returned. The tool name and block format were checked on 2026-11-28 (re-check before
+use).
 
 ## Environment variables
 
