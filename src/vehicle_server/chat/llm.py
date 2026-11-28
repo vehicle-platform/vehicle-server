@@ -108,6 +108,12 @@ class OpenAiCompatLlm:
         self._headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._mode = 0
 
+    @property
+    def is_llama_server(self) -> bool:
+        """True for the local llama.cpp server: the client was built with its `cache_prompt`
+        flag, which only a llama-server accepts (also enables the T59 tool grammar)."""
+        return self._cache_prompt
+
     async def _post(self, body: dict[str, Any]) -> httpx.Response:
         response = await self._client.post(
             self._base + "/chat/completions", json=body, headers=self._headers
