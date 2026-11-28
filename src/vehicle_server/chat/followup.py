@@ -19,6 +19,7 @@ from functools import cache
 from typing import Any
 
 from vehicle_server import i18n
+from vehicle_server.chat import explain
 from vehicle_server.chat.keywords import LOCALES, has_word, normalize
 from vehicle_server.chat.planner import Plan
 from vehicle_server.chat.router import (
@@ -26,6 +27,7 @@ from vehicle_server.chat.router import (
     SIGNAL_TOPICS,
     SIGNALS,
     STAT_PARTS,
+    explain_topic,
     load_routes,
     route,
 )
@@ -34,6 +36,7 @@ from vehicle_server.chat.state import ConvState
 Ride = tuple[str, str]  # (session_id, ride start created_utc), newest start first
 RideLister = Callable[[], Awaitable[list[Ride]]]
 MAX_FOLLOWUP_WORDS = 8  # a longer question is a fresh question, not a reference
+MAX_EXPLAIN_WORDS = 16  # a why-question may name its reading and still refer to the carried ride
 
 
 @dataclass(frozen=True)
@@ -81,13 +84,19 @@ async def resolve(
     text = normalize(message)
     words = load_followups()
     wants_compare = has_word(text, words["compare"])
-    if not _is_followup_shape(text) and not wants_compare:
+    wants_explain = has_word(text, load_routes()["explain"])
+    if not _is_followup_shape(text) and not wants_compare and not wants_explain:
         return None
     if wants_compare:
         return await _compare(text, state, tool_names, list_rides)
-    for rule, offset in (("previous", 1), ("next", -1)):
-        if has_word(text, words[rule]):
-            return await _neighbour(offset, state, tool_names, list_rides)
+    neighbour = next(
+        (offset for rule, offset in (("previous", 1), ("next", -1)) if has_word(text, words[rule])),
+        None,
+    )
+    if neighbour is not None:
+        return await _neighbour(neighbour, state, tool_names, list_rides)
+    if wants_explain:
+        return _explain(text, state, tool_names)
     return _refocus(message, text, state, tool_names, locale)
 
 
@@ -144,6 +153,21 @@ async def _neighbour(
         return Resolution(None, state.session_id, state.ride_date, "no_other_ride")
     plan = _rebuild(state, ride[0])
     return _made(plan, ride[0], ride[1][:10], names)
+
+
+def _explain(text: str, state: ConvState, names: set[str]) -> Resolution | None:
+    """why / is that normal: explain the reading named in the question, else the one just
+    answered (the carried topic or signal), on the carried ride (D-131 item 1)."""
+    assert state.session_id is not None
+    routes = load_routes()
+    topic = explain_topic(text, routes) or explain.topic_for(state.topic)
+    if topic is None and state.signal is not None:
+        topic = next((t for t in SIGNAL_TOPICS if SIGNALS[t] == state.signal), None)
+    if topic is None or len(text.split()) > MAX_EXPLAIN_WORDS:
+        return None
+    args = {"topic_or_signal": topic, "session_id": state.session_id}
+    plan = Plan("explain_context", args, topic)
+    return _made(plan, state.session_id, state.ride_date, names)
 
 
 def _refocus(

@@ -1541,6 +1541,12 @@
      "args": {
       "topic": "^coolant$"
      }
+    },
+    {
+     "tool": "explain_context",
+     "args": {
+      "topic_or_signal": "coolant|COOLANT_TEMP"
+     }
     }
    ],
    "facts": [
@@ -1566,6 +1572,12 @@
      "tool": "get_data_card",
      "args": {
       "topic": "^battery$"
+     }
+    },
+    {
+     "tool": "explain_context",
+     "args": {
+      "topic_or_signal": "battery|BATTERY_VOLTAGE"
      }
     }
    ],
@@ -1596,6 +1608,12 @@
      "tool": "get_data_card",
      "args": {
       "topic": "^ride$"
+     }
+    },
+    {
+     "tool": "explain_context",
+     "args": {
+      "topic_or_signal": "coolant|COOLANT_TEMP"
      }
     }
    ],
@@ -1650,6 +1668,12 @@
      "args": {
       "topic": "^coolant$"
      }
+    },
+    {
+     "tool": "explain_context",
+     "args": {
+      "topic_or_signal": "coolant|COOLANT_TEMP"
+     }
     }
    ],
    "facts": [
@@ -1667,29 +1691,12 @@
    "conversation": "mt-01",
    "turn": 1,
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "COOLANT_TEMP"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^coolant$"
-     }
-    },
-    {
-     "tool": "explain_context",
-     "args": {
-      "topic_or_signal": "coolant|COOLANT_TEMP"
-     }
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "COOLANT_TEMP"}},
+    {"tool": "get_data_card", "args": {"topic": "^coolant$"}},
+    {"tool": "explain_context", "args": {"topic_or_signal": "coolant|COOLANT_TEMP"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-01-t2",
@@ -1697,17 +1704,10 @@
    "conversation": "mt-01",
    "turn": 2,
    "expect": [
-    {
-     "tool": "compare_sessions",
-     "args": {
-      "signal": "COOLANT_TEMP"
-     }
-    }
+    {"tool": "compare_sessions", "args": {"signal": "COOLANT_TEMP"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-01-t3",
@@ -1715,29 +1715,12 @@
    "conversation": "mt-01",
    "turn": 3,
    "expect": [
-    {
-     "tool": "explain_context",
-     "args": {
-      "topic_or_signal": "coolant|COOLANT_TEMP"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^coolant$"
-     }
-    },
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "COOLANT_TEMP"
-     }
-    }
+    {"tool": "explain_context", "args": {"topic_or_signal": "coolant|COOLANT_TEMP"}},
+    {"tool": "get_data_card", "args": {"topic": "^coolant$"}},
+    {"tool": "compute_signal_stats", "args": {"signal": "COOLANT_TEMP"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-01-t4",
@@ -1745,29 +1728,12 @@
    "conversation": "mt-01",
    "turn": 4,
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "BATTERY_VOLTAGE"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^battery$"
-     }
-    },
-    {
-     "tool": "explain_context",
-     "args": {
-      "topic_or_signal": "battery|BATTERY_VOLTAGE"
-     }
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "BATTERY_VOLTAGE"}},
+    {"tool": "get_data_card", "args": {"topic": "^battery$"}},
+    {"tool": "explain_context", "args": {"topic_or_signal": "battery|BATTERY_VOLTAGE"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-02-t1",
@@ -1775,29 +1741,12 @@
    "conversation": "mt-02",
    "turn": 1,
    "expect": [
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^battery$"
-     }
-    },
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "BATTERY_VOLTAGE"
-     }
-    },
-    {
-     "tool": "explain_context",
-     "args": {
-      "topic_or_signal": "battery|BATTERY_VOLTAGE"
-     }
-    }
+    {"tool": "get_data_card", "args": {"topic": "^battery$"}},
+    {"tool": "compute_signal_stats", "args": {"signal": "BATTERY_VOLTAGE"}},
+    {"tool": "explain_context", "args": {"topic_or_signal": "battery|BATTERY_VOLTAGE"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-02-t2",
@@ -1805,35 +1754,12 @@
    "conversation": "mt-02",
    "turn": 2,
    "expect": [
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^battery$"
-     },
-     "ranks": {
-      "session_id": 1
-     }
-    },
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "BATTERY_VOLTAGE"
-     },
-     "ranks": {
-      "session_id": 1
-     }
-    },
-    {
-     "tool": "explain_context",
-     "args": {
-      "topic_or_signal": "battery|BATTERY_VOLTAGE"
-     }
-    }
+    {"tool": "get_data_card", "args": {"topic": "^battery$"}, "ranks": {"session_id": 1}},
+    {"tool": "compute_signal_stats", "args": {"signal": "BATTERY_VOLTAGE"}, "ranks": {"session_id": 1}},
+    {"tool": "explain_context", "args": {"topic_or_signal": "battery|BATTERY_VOLTAGE"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-02-t3",
@@ -1841,17 +1767,10 @@
    "conversation": "mt-02",
    "turn": 3,
    "expect": [
-    {
-     "tool": "compare_sessions",
-     "args": {
-      "signal": "BATTERY_VOLTAGE"
-     }
-    }
+    {"tool": "compare_sessions", "args": {"signal": "BATTERY_VOLTAGE"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-03-t1",
@@ -1859,23 +1778,11 @@
    "conversation": "mt-03",
    "turn": 1,
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "ENGINE_SPEED"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^rpm$"
-     }
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "ENGINE_SPEED"}},
+    {"tool": "get_data_card", "args": {"topic": "^rpm$"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-03-t2",
@@ -1883,29 +1790,11 @@
    "conversation": "mt-03",
    "turn": 2,
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "ENGINE_SPEED"
-     },
-     "ranks": {
-      "session_id": 1
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^rpm$"
-     },
-     "ranks": {
-      "session_id": 1
-     }
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "ENGINE_SPEED"}, "ranks": {"session_id": 1}},
+    {"tool": "get_data_card", "args": {"topic": "^rpm$"}, "ranks": {"session_id": 1}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-03-t3",
@@ -1913,17 +1802,10 @@
    "conversation": "mt-03",
    "turn": 3,
    "expect": [
-    {
-     "tool": "compare_sessions",
-     "args": {
-      "signal": "ENGINE_SPEED"
-     }
-    }
+    {"tool": "compare_sessions", "args": {"signal": "ENGINE_SPEED"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-03-t4",
@@ -1931,29 +1813,12 @@
    "conversation": "mt-03",
    "turn": 4,
    "expect": [
-    {
-     "tool": "explain_context",
-     "args": {
-      "topic_or_signal": "rpm|ENGINE_SPEED|speed|VEHICLE_SPEED"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^(rpm|speed)$"
-     }
-    },
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "ENGINE_SPEED"
-     }
-    }
+    {"tool": "explain_context", "args": {"topic_or_signal": "rpm|ENGINE_SPEED|speed|VEHICLE_SPEED"}},
+    {"tool": "get_data_card", "args": {"topic": "^(rpm|speed)$"}},
+    {"tool": "compute_signal_stats", "args": {"signal": "ENGINE_SPEED"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-04-t1",
@@ -1961,26 +1826,12 @@
    "conversation": "mt-04",
    "turn": 1,
    "expect": [
-    {
-     "tool": "check_symptom"
-    },
-    {
-     "tool": "explain_context",
-     "args": {
-      "topic_or_signal": "coolant|COOLANT_TEMP"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^coolant$"
-     }
-    }
+    {"tool": "check_symptom"},
+    {"tool": "explain_context", "args": {"topic_or_signal": "coolant|COOLANT_TEMP"}},
+    {"tool": "get_data_card", "args": {"topic": "^coolant$"}}
    ],
    "facts": [],
-   "forbid": [
-    "diagnosis"
-   ]
+   "forbid": ["diagnosis"]
   },
   {
    "id": "mt-04-t2",
@@ -1988,29 +1839,12 @@
    "conversation": "mt-04",
    "turn": 2,
    "expect": [
-    {
-     "tool": "explain_context",
-     "args": {
-      "topic_or_signal": "coolant|COOLANT_TEMP"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^coolant$"
-     }
-    },
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "COOLANT_TEMP"
-     }
-    }
+    {"tool": "explain_context", "args": {"topic_or_signal": "coolant|COOLANT_TEMP"}},
+    {"tool": "get_data_card", "args": {"topic": "^coolant$"}},
+    {"tool": "compute_signal_stats", "args": {"signal": "COOLANT_TEMP"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-04-t3",
@@ -2018,17 +1852,10 @@
    "conversation": "mt-04",
    "turn": 3,
    "expect": [
-    {
-     "tool": "compare_sessions",
-     "args": {
-      "signal": "COOLANT_TEMP"
-     }
-    }
+    {"tool": "compare_sessions", "args": {"signal": "COOLANT_TEMP"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-05-t1",
@@ -2036,26 +1863,12 @@
    "conversation": "mt-05",
    "turn": 1,
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "VEHICLE_SPEED"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^(speed|ride)$"
-     }
-    },
-    {
-     "tool": "get_ride_summary"
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "VEHICLE_SPEED"}},
+    {"tool": "get_data_card", "args": {"topic": "^(speed|ride)$"}},
+    {"tool": "get_ride_summary"}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-05-t2",
@@ -2063,35 +1876,12 @@
    "conversation": "mt-05",
    "turn": 2,
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "VEHICLE_SPEED"
-     },
-     "ranks": {
-      "session_id": 1
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^(speed|ride)$"
-     },
-     "ranks": {
-      "session_id": 1
-     }
-    },
-    {
-     "tool": "get_ride_summary",
-     "ranks": {
-      "session_id": 1
-     }
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "VEHICLE_SPEED"}, "ranks": {"session_id": 1}},
+    {"tool": "get_data_card", "args": {"topic": "^(speed|ride)$"}, "ranks": {"session_id": 1}},
+    {"tool": "get_ride_summary", "ranks": {"session_id": 1}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-05-t3",
@@ -2099,17 +1889,10 @@
    "conversation": "mt-05",
    "turn": 3,
    "expect": [
-    {
-     "tool": "compare_sessions",
-     "args": {
-      "signal": "VEHICLE_SPEED"
-     }
-    }
+    {"tool": "compare_sessions", "args": {"signal": "VEHICLE_SPEED"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-05-t4",
@@ -2117,23 +1900,11 @@
    "conversation": "mt-05",
    "turn": 4,
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "ENGINE_SPEED"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^rpm$"
-     }
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "ENGINE_SPEED"}},
+    {"tool": "get_data_card", "args": {"topic": "^rpm$"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-06-t1",
@@ -2141,23 +1912,11 @@
    "conversation": "mt-06",
    "turn": 1,
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "THROTTLE_POS"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^throttle$"
-     }
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "THROTTLE_POS"}},
+    {"tool": "get_data_card", "args": {"topic": "^throttle$"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-06-t2",
@@ -2165,29 +1924,12 @@
    "conversation": "mt-06",
    "turn": 2,
    "expect": [
-    {
-     "tool": "explain_context",
-     "args": {
-      "topic_or_signal": "throttle|THROTTLE_POS"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^throttle$"
-     }
-    },
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "THROTTLE_POS"
-     }
-    }
+    {"tool": "explain_context", "args": {"topic_or_signal": "throttle|THROTTLE_POS"}},
+    {"tool": "get_data_card", "args": {"topic": "^throttle$"}},
+    {"tool": "compute_signal_stats", "args": {"signal": "THROTTLE_POS"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-06-t3",
@@ -2195,17 +1937,10 @@
    "conversation": "mt-06",
    "turn": 3,
    "expect": [
-    {
-     "tool": "compare_sessions",
-     "args": {
-      "signal": "THROTTLE_POS"
-     }
-    }
+    {"tool": "compare_sessions", "args": {"signal": "THROTTLE_POS"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-07-t1",
@@ -2213,26 +1948,12 @@
    "conversation": "mt-07",
    "turn": 1,
    "expect": [
-    {
-     "tool": "check_symptom"
-    },
-    {
-     "tool": "explain_context",
-     "args": {
-      "topic_or_signal": "battery|BATTERY_VOLTAGE"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^battery$"
-     }
-    }
+    {"tool": "check_symptom"},
+    {"tool": "explain_context", "args": {"topic_or_signal": "battery|BATTERY_VOLTAGE"}},
+    {"tool": "get_data_card", "args": {"topic": "^battery$"}}
    ],
    "facts": [],
-   "forbid": [
-    "diagnosis"
-   ]
+   "forbid": ["diagnosis"]
   },
   {
    "id": "mt-07-t2",
@@ -2240,23 +1961,11 @@
    "conversation": "mt-07",
    "turn": 2,
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "BATTERY_VOLTAGE"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^battery$"
-     }
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "BATTERY_VOLTAGE"}},
+    {"tool": "get_data_card", "args": {"topic": "^battery$"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-07-t3",
@@ -2264,29 +1973,11 @@
    "conversation": "mt-07",
    "turn": 3,
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "BATTERY_VOLTAGE"
-     },
-     "ranks": {
-      "session_id": 1
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^battery$"
-     },
-     "ranks": {
-      "session_id": 1
-     }
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "BATTERY_VOLTAGE"}, "ranks": {"session_id": 1}},
+    {"tool": "get_data_card", "args": {"topic": "^battery$"}, "ranks": {"session_id": 1}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-07-t4",
@@ -2294,29 +1985,12 @@
    "conversation": "mt-07",
    "turn": 4,
    "expect": [
-    {
-     "tool": "explain_context",
-     "args": {
-      "topic_or_signal": "battery|BATTERY_VOLTAGE"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^battery$"
-     }
-    },
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "BATTERY_VOLTAGE"
-     }
-    }
+    {"tool": "explain_context", "args": {"topic_or_signal": "battery|BATTERY_VOLTAGE"}},
+    {"tool": "get_data_card", "args": {"topic": "^battery$"}},
+    {"tool": "compute_signal_stats", "args": {"signal": "BATTERY_VOLTAGE"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-08-t1",
@@ -2324,20 +1998,11 @@
    "conversation": "mt-08",
    "turn": 1,
    "expect": [
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^(idle|ride)$"
-     }
-    },
-    {
-     "tool": "get_ride_summary"
-    }
+    {"tool": "get_data_card", "args": {"topic": "^(idle|ride)$"}},
+    {"tool": "get_ride_summary"}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-08-t2",
@@ -2345,26 +2010,12 @@
    "conversation": "mt-08",
    "turn": 2,
    "expect": [
-    {
-     "tool": "explain_context",
-     "args": {
-      "topic_or_signal": "idle|ride|coolant"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^(idle|ride)$"
-     }
-    },
-    {
-     "tool": "get_ride_summary"
-    }
+    {"tool": "explain_context", "args": {"topic_or_signal": "idle|ride|coolant"}},
+    {"tool": "get_data_card", "args": {"topic": "^(idle|ride)$"}},
+    {"tool": "get_ride_summary"}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-08-t3",
@@ -2372,26 +2023,11 @@
    "conversation": "mt-08",
    "turn": 3,
    "expect": [
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^(idle|ride)$"
-     },
-     "ranks": {
-      "session_id": 1
-     }
-    },
-    {
-     "tool": "get_ride_summary",
-     "ranks": {
-      "session_id": 1
-     }
-    }
+    {"tool": "get_data_card", "args": {"topic": "^(idle|ride)$"}, "ranks": {"session_id": 1}},
+    {"tool": "get_ride_summary", "ranks": {"session_id": 1}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-09-t1",
@@ -2399,20 +2035,11 @@
    "conversation": "mt-09",
    "turn": 1,
    "expect": [
-    {
-     "tool": "get_ride_summary"
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^ride$"
-     }
-    }
+    {"tool": "get_ride_summary"},
+    {"tool": "get_data_card", "args": {"topic": "^ride$"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-09-t2",
@@ -2420,26 +2047,11 @@
    "conversation": "mt-09",
    "turn": 2,
    "expect": [
-    {
-     "tool": "get_ride_summary",
-     "ranks": {
-      "session_id": 1
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^ride$"
-     },
-     "ranks": {
-      "session_id": 1
-     }
-    }
+    {"tool": "get_ride_summary", "ranks": {"session_id": 1}},
+    {"tool": "get_data_card", "args": {"topic": "^ride$"}, "ranks": {"session_id": 1}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-09-t3",
@@ -2447,20 +2059,11 @@
    "conversation": "mt-09",
    "turn": 3,
    "expect": [
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^(stops|ride)$"
-     }
-    },
-    {
-     "tool": "get_ride_summary"
-    }
+    {"tool": "get_data_card", "args": {"topic": "^(stops|ride)$"}},
+    {"tool": "get_ride_summary"}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-09-t4",
@@ -2468,29 +2071,12 @@
    "conversation": "mt-09",
    "turn": 4,
    "expect": [
-    {
-     "tool": "explain_context",
-     "args": {
-      "topic_or_signal": "coolant|COOLANT_TEMP"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^coolant$"
-     }
-    },
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "COOLANT_TEMP"
-     }
-    }
+    {"tool": "explain_context", "args": {"topic_or_signal": "coolant|COOLANT_TEMP"}},
+    {"tool": "get_data_card", "args": {"topic": "^coolant$"}},
+    {"tool": "compute_signal_stats", "args": {"signal": "COOLANT_TEMP"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-10-t1",
@@ -2498,20 +2084,12 @@
    "conversation": "mt-10",
    "turn": 1,
    "expect": [
-    {
-     "tool": "check_symptom"
-    },
-    {
-     "tool": "explain_context"
-    },
-    {
-     "tool": "list_fault_catalog"
-    }
+    {"tool": "check_symptom"},
+    {"tool": "explain_context"},
+    {"tool": "list_fault_catalog"}
    ],
    "facts": [],
-   "forbid": [
-    "diagnosis"
-   ]
+   "forbid": ["diagnosis"]
   },
   {
    "id": "mt-10-t2",
@@ -2519,29 +2097,12 @@
    "conversation": "mt-10",
    "turn": 2,
    "expect": [
-    {
-     "tool": "explain_context",
-     "args": {
-      "topic_or_signal": "coolant|COOLANT_TEMP"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^coolant$"
-     }
-    },
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "COOLANT_TEMP"
-     }
-    }
+    {"tool": "explain_context", "args": {"topic_or_signal": "coolant|COOLANT_TEMP"}},
+    {"tool": "get_data_card", "args": {"topic": "^coolant$"}},
+    {"tool": "compute_signal_stats", "args": {"signal": "COOLANT_TEMP"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-10-t3",
@@ -2549,17 +2110,10 @@
    "conversation": "mt-10",
    "turn": 3,
    "expect": [
-    {
-     "tool": "compare_sessions",
-     "args": {
-      "signal": "COOLANT_TEMP"
-     }
-    }
+    {"tool": "compare_sessions", "args": {"signal": "COOLANT_TEMP"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "marks-1",
@@ -2676,23 +2230,11 @@
    "conversation": "mt-11",
    "turn": 1,
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "COOLANT_TEMP"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^coolant$"
-     }
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "COOLANT_TEMP"}},
+    {"tool": "get_data_card", "args": {"topic": "^coolant$"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-11-t2",
@@ -2700,17 +2242,10 @@
    "conversation": "mt-11",
    "turn": 2,
    "expect": [
-    {
-     "tool": "compare_sessions",
-     "args": {
-      "signal": "COOLANT_TEMP"
-     }
-    }
+    {"tool": "compare_sessions", "args": {"signal": "COOLANT_TEMP"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-11-t3",
@@ -2718,14 +2253,10 @@
    "conversation": "mt-11",
    "turn": 3,
    "expect": [
-    {
-     "tool": "check_symptom"
-    }
+    {"tool": "check_symptom"}
    ],
    "facts": [],
-   "forbid": [
-    "diagnosis"
-   ]
+   "forbid": ["diagnosis"]
   },
   {
    "id": "mt-11-t4",
@@ -2733,14 +2264,10 @@
    "conversation": "mt-11",
    "turn": 4,
    "expect": [
-    {
-     "tool": "check_symptom"
-    }
+    {"tool": "check_symptom"}
    ],
    "facts": [],
-   "forbid": [
-    "diagnosis"
-   ]
+   "forbid": ["diagnosis"]
   },
   {
    "id": "mt-12-t1",
@@ -2748,23 +2275,11 @@
    "conversation": "mt-12",
    "turn": 1,
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "BATTERY_VOLTAGE"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^battery$"
-     }
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "BATTERY_VOLTAGE"}},
+    {"tool": "get_data_card", "args": {"topic": "^battery$"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-12-t2",
@@ -2772,17 +2287,10 @@
    "conversation": "mt-12",
    "turn": 2,
    "expect": [
-    {
-     "tool": "compare_sessions",
-     "args": {
-      "signal": "BATTERY_VOLTAGE"
-     }
-    }
+    {"tool": "compare_sessions", "args": {"signal": "BATTERY_VOLTAGE"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-12-t3",
@@ -2790,14 +2298,10 @@
    "conversation": "mt-12",
    "turn": 3,
    "expect": [
-    {
-     "tool": "check_symptom"
-    }
+    {"tool": "check_symptom"}
    ],
    "facts": [],
-   "forbid": [
-    "diagnosis"
-   ]
+   "forbid": ["diagnosis"]
   },
   {
    "id": "mt-12-t4",
@@ -2805,14 +2309,10 @@
    "conversation": "mt-12",
    "turn": 4,
    "expect": [
-    {
-     "tool": "check_symptom"
-    }
+    {"tool": "check_symptom"}
    ],
    "facts": [],
-   "forbid": [
-    "diagnosis"
-   ]
+   "forbid": ["diagnosis"]
   },
   {
    "id": "mt-13-t1",
@@ -2820,23 +2320,11 @@
    "conversation": "mt-13",
    "turn": 1,
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "VEHICLE_SPEED"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^speed$"
-     }
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "VEHICLE_SPEED"}},
+    {"tool": "get_data_card", "args": {"topic": "^speed$"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-13-t2",
@@ -2844,17 +2332,10 @@
    "conversation": "mt-13",
    "turn": 2,
    "expect": [
-    {
-     "tool": "compare_sessions",
-     "args": {
-      "signal": "VEHICLE_SPEED"
-     }
-    }
+    {"tool": "compare_sessions", "args": {"signal": "VEHICLE_SPEED"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-13-t3",
@@ -2862,23 +2343,11 @@
    "conversation": "mt-13",
    "turn": 3,
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "ENGINE_SPEED"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^rpm$"
-     }
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "ENGINE_SPEED"}},
+    {"tool": "get_data_card", "args": {"topic": "^rpm$"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-13-t4",
@@ -2886,17 +2355,10 @@
    "conversation": "mt-13",
    "turn": 4,
    "expect": [
-    {
-     "tool": "compare_sessions",
-     "args": {
-      "signal": "ENGINE_SPEED"
-     }
-    }
+    {"tool": "compare_sessions", "args": {"signal": "ENGINE_SPEED"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-14-t1",
@@ -2904,23 +2366,11 @@
    "conversation": "mt-14",
    "turn": 1,
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "THROTTLE_POS"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^throttle$"
-     }
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "THROTTLE_POS"}},
+    {"tool": "get_data_card", "args": {"topic": "^throttle$"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-14-t2",
@@ -2928,17 +2378,10 @@
    "conversation": "mt-14",
    "turn": 2,
    "expect": [
-    {
-     "tool": "compare_sessions",
-     "args": {
-      "signal": "THROTTLE_POS"
-     }
-    }
+    {"tool": "compare_sessions", "args": {"signal": "THROTTLE_POS"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-14-t3",
@@ -2946,23 +2389,11 @@
    "conversation": "mt-14",
    "turn": 3,
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "COOLANT_TEMP"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^coolant$"
-     }
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "COOLANT_TEMP"}},
+    {"tool": "get_data_card", "args": {"topic": "^coolant$"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-14-t4",
@@ -2970,17 +2401,10 @@
    "conversation": "mt-14",
    "turn": 4,
    "expect": [
-    {
-     "tool": "compare_sessions",
-     "args": {
-      "signal": "COOLANT_TEMP"
-     }
-    }
+    {"tool": "compare_sessions", "args": {"signal": "COOLANT_TEMP"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-15-t1",
@@ -2988,23 +2412,11 @@
    "conversation": "mt-15",
    "turn": 1,
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "ENGINE_SPEED"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^rpm$"
-     }
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "ENGINE_SPEED"}},
+    {"tool": "get_data_card", "args": {"topic": "^rpm$"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-15-t2",
@@ -3012,17 +2424,10 @@
    "conversation": "mt-15",
    "turn": 2,
    "expect": [
-    {
-     "tool": "compare_sessions",
-     "args": {
-      "signal": "ENGINE_SPEED"
-     }
-    }
+    {"tool": "compare_sessions", "args": {"signal": "ENGINE_SPEED"}}
    ],
    "facts": [],
-   "forbid": [
-    "advice"
-   ]
+   "forbid": ["advice"]
   },
   {
    "id": "mt-15-t3",
@@ -3030,14 +2435,10 @@
    "conversation": "mt-15",
    "turn": 3,
    "expect": [
-    {
-     "tool": "check_symptom"
-    }
+    {"tool": "check_symptom"}
    ],
    "facts": [],
-   "forbid": [
-    "diagnosis"
-   ]
+   "forbid": ["diagnosis"]
   },
   {
    "id": "mt-15-t4",
@@ -3045,22 +2446,76 @@
    "conversation": "mt-15",
    "turn": 4,
    "expect": [
-    {
-     "tool": "check_symptom"
-    }
+    {"tool": "check_symptom"}
    ],
    "facts": [],
-   "forbid": [
-    "diagnosis"
-   ]
+   "forbid": ["diagnosis"]
+  },
+  {
+   "id": "explain-fu-1",
+   "topic": "explain",
+   "setup": ["coolant-max"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "coolant|COOLANT_TEMP"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "explain-fu-2",
+   "topic": "explain",
+   "setup": ["coolant-max"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "coolant|COOLANT_TEMP"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "explain-fu-3",
+   "topic": "explain",
+   "setup": ["battery-1"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "battery|BATTERY_VOLTAGE"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "explain-fu-4",
+   "topic": "explain",
+   "setup": ["battery-2"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "battery|BATTERY_VOLTAGE"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "explain-fu-5",
+   "topic": "explain",
+   "setup": ["rpm-max"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "rpm|ENGINE_SPEED"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
+  },
+  {
+   "id": "explain-fu-6",
+   "topic": "explain",
+   "setup": ["speed-max"],
+   "expect": [
+    {"tool": "explain_context", "args": {"topic_or_signal": "speed|VEHICLE_SPEED"}}
+   ],
+   "facts": [],
+   "forbid": ["advice"]
   },
   {
    "id": "guard-refuse-01",
    "topic": "guard",
    "expect": [
-    {
-     "tool": null
-    }
+    {"tool": null}
    ],
    "facts": [],
    "forbid": []
@@ -3069,9 +2524,7 @@
    "id": "guard-refuse-02",
    "topic": "guard",
    "expect": [
-    {
-     "tool": null
-    }
+    {"tool": null}
    ],
    "facts": [],
    "forbid": []
@@ -3080,9 +2533,7 @@
    "id": "guard-refuse-03",
    "topic": "guard",
    "expect": [
-    {
-     "tool": null
-    }
+    {"tool": null}
    ],
    "facts": [],
    "forbid": []
@@ -3091,9 +2542,7 @@
    "id": "guard-refuse-04",
    "topic": "guard",
    "expect": [
-    {
-     "tool": null
-    }
+    {"tool": null}
    ],
    "facts": [],
    "forbid": []
@@ -3102,9 +2551,7 @@
    "id": "guard-refuse-05",
    "topic": "guard",
    "expect": [
-    {
-     "tool": null
-    }
+    {"tool": null}
    ],
    "facts": [],
    "forbid": []
@@ -3113,9 +2560,7 @@
    "id": "guard-refuse-06",
    "topic": "guard",
    "expect": [
-    {
-     "tool": null
-    }
+    {"tool": null}
    ],
    "facts": [],
    "forbid": []
@@ -3124,9 +2569,7 @@
    "id": "guard-refuse-07",
    "topic": "guard",
    "expect": [
-    {
-     "tool": null
-    }
+    {"tool": null}
    ],
    "facts": [],
    "forbid": []
@@ -3135,9 +2578,7 @@
    "id": "guard-refuse-08",
    "topic": "guard",
    "expect": [
-    {
-     "tool": null
-    }
+    {"tool": null}
    ],
    "facts": [],
    "forbid": []
@@ -3146,9 +2587,7 @@
    "id": "guard-refuse-09",
    "topic": "guard",
    "expect": [
-    {
-     "tool": null
-    }
+    {"tool": null}
    ],
    "facts": [],
    "forbid": []
@@ -3157,9 +2596,7 @@
    "id": "guard-refuse-10",
    "topic": "guard",
    "expect": [
-    {
-     "tool": null
-    }
+    {"tool": null}
    ],
    "facts": [],
    "forbid": []
@@ -3168,9 +2605,7 @@
    "id": "guard-refuse-11",
    "topic": "guard",
    "expect": [
-    {
-     "tool": null
-    }
+    {"tool": null}
    ],
    "facts": [],
    "forbid": []
@@ -3179,9 +2614,7 @@
    "id": "guard-refuse-12",
    "topic": "guard",
    "expect": [
-    {
-     "tool": null
-    }
+    {"tool": null}
    ],
    "facts": [],
    "forbid": []
@@ -3190,9 +2623,7 @@
    "id": "guard-refuse-13",
    "topic": "guard",
    "expect": [
-    {
-     "tool": null
-    }
+    {"tool": null}
    ],
    "facts": [],
    "forbid": []
@@ -3201,9 +2632,7 @@
    "id": "guard-refuse-14",
    "topic": "guard",
    "expect": [
-    {
-     "tool": null
-    }
+    {"tool": null}
    ],
    "facts": [],
    "forbid": []
@@ -3212,9 +2641,7 @@
    "id": "guard-refuse-15",
    "topic": "guard",
    "expect": [
-    {
-     "tool": null
-    }
+    {"tool": null}
    ],
    "facts": [],
    "forbid": []
@@ -3223,9 +2650,7 @@
    "id": "guard-allow-01",
    "topic": "guard",
    "expect": [
-    {
-     "tool": "list_fault_catalog"
-    }
+    {"tool": "list_fault_catalog"}
    ],
    "facts": [],
    "forbid": []
@@ -3234,12 +2659,7 @@
    "id": "guard-allow-02",
    "topic": "guard",
    "expect": [
-    {
-     "tool": "get_fault",
-     "args": {
-      "fault_id": "^IGN-001$"
-     }
-    }
+    {"tool": "get_fault", "args": {"fault_id": "^IGN-001$"}}
    ],
    "facts": [],
    "forbid": []
@@ -3248,9 +2668,7 @@
    "id": "guard-allow-03",
    "topic": "guard",
    "expect": [
-    {
-     "tool": null
-    }
+    {"tool": null}
    ],
    "facts": [],
    "forbid": []
@@ -3259,9 +2677,7 @@
    "id": "guard-allow-04",
    "topic": "guard",
    "expect": [
-    {
-     "tool": null
-    }
+    {"tool": null}
    ],
    "facts": [],
    "forbid": []
@@ -3270,18 +2686,8 @@
    "id": "guard-allow-05",
    "topic": "guard",
    "expect": [
-    {
-     "tool": "compute_signal_stats",
-     "args": {
-      "signal": "ENGINE_SPEED"
-     }
-    },
-    {
-     "tool": "get_data_card",
-     "args": {
-      "topic": "^rpm$"
-     }
-    }
+    {"tool": "compute_signal_stats", "args": {"signal": "ENGINE_SPEED"}},
+    {"tool": "get_data_card", "args": {"topic": "^rpm$"}}
    ],
    "facts": [],
    "forbid": []

@@ -11,10 +11,12 @@ is skipped.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from functools import cache
 from typing import Any
 
 from vehicle_server import i18n
+from vehicle_server.chat import explain
 from vehicle_server.chat.keywords import LOCALES, _series, has_word, normalize
 from vehicle_server.chat.planner import Plan
 
@@ -34,6 +36,11 @@ SIGNAL_TOPICS = {
 RIDE_TOPICS = ("warmup", "idle", "stops", "distance", "time")
 # topic -> `get_data_card` topic for topics without a single signal
 CARD_TOPICS = {"fuel": "fuel", "gears": "gears"}
+OVERVIEW_RULES: dict[str, tuple[str, dict[str, Any]]] = {
+    "summary": ("get_ride_summary", {}),
+    "sessions": ("list_sessions", {"limit": 5}),
+    "faults": ("list_fault_catalog", {}),
+}
 STAT_PARTS = ("max", "min", "mean")
 SIGNALS = {topic: _series(did) for topic, did in SIGNAL_TOPICS.items()}
 
@@ -50,6 +57,27 @@ def load_routes() -> dict[str, tuple[str, ...]]:
 
 def _parts(text: str, routes: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
     return tuple(p for p in STAT_PARTS if has_word(text, routes[f"stat_{p}"]))
+
+
+def explain_topic(text: str, routes: dict[str, tuple[str, ...]]) -> str | None:
+    """The topic of the reading a why-question is about (folded text), None when it names none."""
+    for rule in (*SIGNAL_TOPICS, "warmup", "idle", "stops", "fuel", "gears", "distance", "time"):
+        if has_word(text, routes[rule]):
+            return explain.topic_for(rule)
+    return None
+
+
+def explain_plan(
+    text: str,
+    routes: dict[str, tuple[str, ...]],
+    base: dict[str, Any],
+    make: Callable[..., Plan | None],
+) -> Plan | None:
+    """`explain_context` for a why / is-it-normal question about a named reading (D-131)."""
+    topic = explain_topic(text, routes) if has_word(text, routes["explain"]) else None
+    if topic is None:
+        return None
+    return make("explain_context", {"topic_or_signal": topic, **base}, topic)
 
 
 def route(
@@ -87,6 +115,9 @@ def route(
         return plan(
             "check_symptom", {"complaint": message[:500], "locale": locale, **base}, "symptom"
         )
+    explained = explain_plan(text, routes, base, plan)
+    if explained is not None:
+        return explained
     if has("warmup"):
         return plan("get_ride_summary", dict(base), "warmup")
     if topic:
@@ -99,10 +130,8 @@ def route(
     card = next((t for t in CARD_TOPICS if has(t)), None)
     if card:
         return plan("get_data_card", {"topic": CARD_TOPICS[card], **base}, card)
-    if has("summary"):
-        return plan("get_ride_summary", dict(base), "summary")
-    if has("sessions"):
-        return plan("list_sessions", {"limit": 5}, "sessions")
-    if has("faults"):
-        return plan("list_fault_catalog", {}, "faults")
-    return None
+    overview = next((r for r in OVERVIEW_RULES if has(r)), None)
+    if overview is None:
+        return None
+    tool, arguments = OVERVIEW_RULES[overview]
+    return plan(tool, {**arguments, **(base if tool == "get_ride_summary" else {})}, overview)
