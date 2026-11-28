@@ -150,6 +150,7 @@ class ChatService:
         on_close: Callable[[], Awaitable[None]] | None = None,
         local_budgets: budget.Budgets = budget.LOCAL,
         cloud_budgets: budget.Budgets = budget.CLOUD,
+        history_messages: bool = False,
         explain_prose_min_b: float = explain.DEFAULT_PROSE_MIN_B,
     ) -> None:
         """`default` is the server's own model (local llama-server): the fallback of every user.
@@ -164,6 +165,7 @@ class ChatService:
         self._on_close = on_close
         self._local_budgets = local_budgets
         self._cloud_budgets = cloud_budgets
+        self._history_messages = history_messages
         self._explain_min_b = explain_prose_min_b
 
     async def aclose(self) -> None:
@@ -376,6 +378,38 @@ class ChatService:
             question_result,
         )
 
+    def _phrase_messages(
+        self,
+        ref: ModelUsed,
+        carry: Carry,
+        system_prompt: str,
+        prefix_tokens: int,
+        question_result: str,
+    ) -> list[dict[str, str]]:
+        """Phrasing prompt messages for one provider."""
+        if not self._history_messages:
+            built = self._assemble(ref, carry, prefix_tokens, question_result)
+            user = f"{built.context}\n{built.question}" if built.context else built.question
+            return [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user},
+            ]
+        budgets = self._local_budgets if ref.provider_id == "local" else self._cloud_budgets
+        built_msgs = budget.assemble_messages(
+            budgets,
+            prefix_tokens,
+            convstate.describe(carry.state),
+            carry.facts,
+            carry.turns,
+            question_result,
+        )
+        messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
+        for q, a in built_msgs.history:
+            messages.append({"role": "user", "content": q})
+            messages.append({"role": "assistant", "content": a})
+        messages.append({"role": "user", "content": built_msgs.user})
+        return messages
+
     def _finish(
         self,
         response: ChatResponse,
@@ -448,12 +482,9 @@ class ChatService:
         system_prompt = _system_prompt(locale)
         prefix_tokens = budget.estimate_tokens(system_prompt)
         for provider, ref in chain:
-            built = self._assemble(ref, carry, prefix_tokens, question_result)
-            user = f"{built.context}\n{built.question}" if built.context else built.question
-            messages = [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user},
-            ]
+            messages = self._phrase_messages(
+                ref, carry, system_prompt, prefix_tokens, question_result
+            )
             REPORTED_MODEL.set(None)
             try:
                 text = await provider.phrase(messages, max_tokens=answers.MAX_LLM_TOKENS)

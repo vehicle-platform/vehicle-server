@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 from vehicle_server.chat.runner import ToolSpec
@@ -53,3 +54,32 @@ class FakeToolRunner:
 
     async def aclose(self) -> None:
         return None
+
+
+class FakeSdk:
+    """The surface of AsyncAnthropic the provider uses; replies are scripted."""
+
+    def __init__(self, *replies: Any) -> None:
+        self.replies = list(replies)
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.closed = False
+        self.messages = SimpleNamespace(create=self._create("plain"))
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create("beta")))
+        self.models = SimpleNamespace(list=self._list)
+
+    def _create(self, route: str) -> Any:
+        async def create(**kwargs: Any) -> Any:
+            self.calls.append((route, kwargs))
+            reply = self.replies.pop(0)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+        return create
+
+    async def _list(self) -> Any:
+        for model in (SimpleNamespace(id="claude-a", display_name="Claude A"),):
+            yield model
+
+    async def close(self) -> None:
+        self.closed = True

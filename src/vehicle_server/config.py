@@ -102,6 +102,8 @@ class Settings:
     # (prefix, state, turns, memory, question_result, output, window, turn_count).
     chat_budget_local: str | None = None
     chat_budget_cloud: str | None = None
+    # T72: send phrasing history as append-only user/assistant messages (default off).
+    chat_history_messages: bool = False
     # D-131 item 3: smallest model (billions of parameters) that may write the explanation as
     # free prose; a smaller or unsized local model gets the fixed template (D-137).
     explain_prose_min_b: float = 4.0
@@ -162,6 +164,10 @@ def load_settings() -> Settings:
     mqtt_username = os.environ.get("VEHICLE_MQTT_USERNAME") or (OPERATOR if mqtt_url else None)
     mqtt_password = os.environ.get("VEHICLE_MQTT_PASSWORD") or (api_token if mqtt_url else None)
     chat_enabled = os.environ.get("VEHICLE_CHAT_ENABLED") == "1"
+    raw_history = os.environ.get("VEHICLE_CHAT_HISTORY_MESSAGES", "").strip()
+    if raw_history not in ("", "0", "1"):
+        raise ValueError("VEHICLE_CHAT_HISTORY_MESSAGES must be '0' or '1'")
+    chat_history_messages = raw_history == "1"
     allow_insecure = os.environ.get("VEHICLE_LLM_ALLOW_INSECURE_HTTP") == "1"
     llm_url = os.environ.get("VEHICLE_LLM_URL") or Settings.llm_url
     if chat_enabled:
@@ -203,6 +209,7 @@ def load_settings() -> Settings:
         chat_rate_per_min=rate,
         chat_budget_local=os.environ.get("VEHICLE_CHAT_BUDGET_LOCAL") or None,
         chat_budget_cloud=os.environ.get("VEHICLE_CHAT_BUDGET_CLOUD") or None,
+        chat_history_messages=chat_history_messages,
         explain_prose_min_b=explain_min_b,
         auth_rate_per_min=auth_rate,
         web_app_dir=Path(web_dir) if web_dir else None,
