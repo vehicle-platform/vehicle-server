@@ -149,20 +149,20 @@ def _generic(result: Any, locale: i18n.Locale) -> list[str]:
 
     labels = _labels(locale)
     if isinstance(result, str):
-        return [answers._clean_rider_text(line, locale) for line in result.splitlines()]
+        return [answers.clean_rider_text(line, locale) for line in result.splitlines()]
     if isinstance(result, list):
         return [f"{len(result)} {labels['items']}"]
     lines = []
     for key, value in (result or {}).items():
         if key == "note":
             continue
-        shown_key = answers._clean_rider_text(str(key), locale)
+        shown_key = answers.clean_rider_text(str(key), locale)
         if isinstance(value, list):
             lines.append(f"{shown_key}: {len(value)} {labels['items']}")
         elif isinstance(value, dict) and "untrusted_text" not in value:
             lines.append(f"{shown_key}: ...")
         else:
-            shown_val = answers._clean_rider_text(_scalar(value, locale), locale)
+            shown_val = answers.clean_rider_text(_scalar(value, locale), locale)
             lines.append(f"{shown_key}: {shown_val}")
     return lines
 

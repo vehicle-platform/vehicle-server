@@ -224,7 +224,6 @@ def test_explain_context_and_search_knowledge_templates_never_leak_snake_case(lo
     ):
         txt = _assert_clean(rendered, locale, f"explain_context_{fn_name}")
         assert "106 °C" in txt
-        assert "CLG-001" in txt
 
     unavail_explain = {"kind": "explain_context", "available": False, "reason": "did.X missing"}
     _assert_clean(

@@ -47,6 +47,26 @@ def _texts(locale: i18n.Locale) -> dict[str, Any]:
     return answers
 
 
+def texts(locale: i18n.Locale) -> dict[str, Any]:
+    """The locale's whole `answers` table."""
+    return _texts(locale)
+
+
+def format_number(value: float, unit: str | None, locale: i18n.Locale) -> str:
+    """A tool value with its unit, as the other answers write it."""
+    return _num(value, unit, locale)
+
+
+def stat_pieces(
+    values: dict[str, tuple[float, str | None]],
+    prefix: str,
+    parts: tuple[str, ...],
+    locale: i18n.Locale,
+) -> str | None:
+    """`lowest 20 °C, average 82.5 °C, highest 85 °C` for the signal named by `prefix`."""
+    return _pieces(values, prefix, parts, locale)
+
+
 def fixed(key: str, locale: i18n.Locale, **values: Any) -> str:
     """A fixed sentence of the locale's `answers` table."""
     return str(_texts(locale)[key]).format(**values)
@@ -179,7 +199,7 @@ def _rider_label(
     return str(texts["generic_signal"])
 
 
-def _clean_rider_text(text: str, locale: i18n.Locale) -> str:
+def clean_rider_text(text: str, locale: i18n.Locale) -> str:
     """Replace embedded internal identifiers in rider-facing text via existing maps or generic."""
     fallback = str(_texts(locale)["generic_signal"]).lower()
 
@@ -330,7 +350,7 @@ def _symptom(result: dict[str, Any], locale: i18n.Locale) -> str | None:
             cause = entry.get("root_cause") or entry.get("cause") or entry.get("title")
             fid = str(entry.get("id") or "").strip()
             if isinstance(cause, str) and cause.strip():
-                clean_cause = _clean_rider_text(cause.strip(), locale)
+                clean_cause = clean_rider_text(cause.strip(), locale)
                 items.append(f"{fid} {clean_cause}".strip())
             elif fid:
                 items.append(f"{fid} {texts['generic_fault']}")
@@ -355,29 +375,6 @@ def _data_only_text(entries: list[Any], locale: i18n.Locale) -> str | None:
     return fixed("symptom_data", locale, items=", ".join(pieces[:6]))
 
 
-def _explain(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None:
-    """Rider-safe template rendering for `explain_context` (no raw identifiers or JSON keys)."""
-    texts = _texts(locale)
-    if result.get("available") is False:
-        return str(texts["explain_unavailable"])
-    signal = result.get("signal")
-    reading = result.get("reading")
-    if not isinstance(signal, str) or not isinstance(reading, dict):
-        return None
-    prefix = signal.split(".", 1)[-1].lower()
-    pieces = _pieces(values_by_name(reading), prefix, plan.parts, locale)
-    if not pieces:
-        return None
-    label = _rider_label(signal, result.get("label"), plan.focus or result.get("topic"), locale)
-    sentences = [str(texts["stats"]).format(label=label, pieces=pieces)]
-    catalog = result.get("catalog")
-    if isinstance(catalog, list) and catalog:
-        cat_text = _symptom({"matched": catalog}, locale)
-        if cat_text:
-            sentences.append(cat_text)
-    return " ".join(sentences)
-
-
 def _knowledge(result: dict[str, Any], locale: i18n.Locale) -> str:
     """Rider-safe template rendering for `search_knowledge` (no snake_case or bare fault ids)."""
     texts = _texts(locale)
@@ -393,14 +390,14 @@ def _knowledge(result: dict[str, Any], locale: i18n.Locale) -> str:
         raw_cit = hit.get("citation")
         raw_title = raw_cit.get("title") if isinstance(raw_cit, dict) else ""
         title_str = raw_title.strip() if isinstance(raw_title, str) else ""
-        title = _clean_rider_text(title_str, locale) if title_str else ""
+        title = clean_rider_text(title_str, locale) if title_str else ""
         if not title or _BARE_FAULT_ID.match(title) or _UPPER_CATALOG.match(title):
             title = (
                 f"{title} ({texts['generic_fault']})"
                 if _BARE_FAULT_ID.match(title)
                 else str(texts["generic_reference"])
             )
-        snippet_text = _clean_rider_text(_unwrap_text(hit.get("snippet")).strip(), locale)
+        snippet_text = clean_rider_text(_unwrap_text(hit.get("snippet")).strip(), locale)
         if len(snippet_text) > 120:
             snippet_text = snippet_text[:117].rstrip() + "..."
         items.append(f"{title}: {snippet_text}" if snippet_text else title)
@@ -525,13 +522,19 @@ def _fault_entry(result: dict[str, Any], locale: i18n.Locale) -> str | None:
     texts = _texts(locale)
     raw_cause = entry.get("root_cause")
     cause = (
-        _clean_rider_text(raw_cause.strip(), locale)
+        clean_rider_text(raw_cause.strip(), locale)
         if isinstance(raw_cause, str) and raw_cause.strip()
         else str(texts["generic_fault"])
     )
     fid = str(entry.get("id") or "").strip()
     text = str(texts["fault"]).format(id=fid, root_cause=cause) if fid else cause
     return f"{text} {texts['stop']}" if entry.get("advise_stop") is True else text
+
+
+def _explain(result: dict[str, Any], locale: i18n.Locale) -> str:
+    from vehicle_server.chat import explain  # lazy: explain imports this module
+
+    return explain.render(result, locale)
 
 
 def render(plan: Plan, result: Any, locale: i18n.Locale) -> str | None:
@@ -544,18 +547,18 @@ def render(plan: Plan, result: Any, locale: i18n.Locale) -> str | None:
         return None
     texts = _texts(locale)
     tool = plan.tool
-    if tool == "compute_signal_stats":
-        return _stats(plan, result, locale)
-    if tool == "get_data_card":
-        return _card(plan, result, locale)
-    if tool == "get_ride_summary":
-        return _ride(plan, result, locale)
-    if tool == "compare_sessions":
-        return _compare(plan, result, locale)
+    if tool == "explain_context":
+        return _explain(result, locale)
+    planned = {
+        "compute_signal_stats": _stats,
+        "get_data_card": _card,
+        "get_ride_summary": _ride,
+        "compare_sessions": _compare,
+    }
+    if tool in planned:
+        return planned[tool](plan, result, locale)
     if tool == "check_symptom":
         return _symptom(result, locale)
-    if tool == "explain_context":
-        return _explain(plan, result, locale)
     if tool == "search_knowledge":
         return _knowledge(result, locale)
     if tool == "query_ride_history" and _is_num(result.get("count")):
@@ -598,6 +601,12 @@ def _flag_true(node: Any, key: str) -> bool:
     return False
 
 
+def advises_stop(result: Any) -> bool:
+    """True when a tool result carries `advise_stop` anywhere: the one case where the stop
+    instruction (`answers.stop` in the chat locale) is sanctioned."""
+    return _flag_true(result, "advise_stop")
+
+
 def output_ok(text: str, result: Any, locale: i18n.Locale) -> bool:
     """False for an LLM answer with an internal identifier, a path, excess decimals, a number
     outside the result, or advice the result does not carry (`advise_stop` for stopping)."""
@@ -605,7 +614,7 @@ def output_ok(text: str, result: Any, locale: i18n.Locale) -> bool:
         return False
     texts = _texts(locale)
     flat = json.dumps(result, ensure_ascii=False, default=str).lower()
-    advised_stop = _flag_true(result, "advise_stop")
+    advised_stop = advises_stop(result)
     for pattern in texts["advice_stop"]:
         if re.search(pattern, text, re.IGNORECASE) and not advised_stop:
             return False
