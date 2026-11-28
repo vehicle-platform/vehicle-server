@@ -8,14 +8,15 @@ through `client.beta.messages.create`. The SDK's own retries stay at their defau
 
 `research` (D-131 item 4) is the same request plus Anthropic's server-side web search tool.
 Checked on 2026-11-28 against
-https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool (re-check before
-use): tool `{"type": "web_search_20250305", "name": "web_search", "max_uses": n}` (the basic
-version: no dynamic filtering, so no code execution and ZDR-eligible, available on every model
-and platform the page lists); the reply carries `server_tool_use`, `web_search_tool_result`
+https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool and the types of
+the installed `anthropic` SDK 2.14.0 (re-check before use; the newer `web_search_20260209` and
+`web_search_20260318` need code execution and are not used here): tool
+`{"type": "web_search_20250305", "name": "web_search", "max_uses": n}` (the basic version,
+no dynamic filtering); the reply carries `server_tool_use`, `web_search_tool_result`
 (`content` = list of `web_search_result` {url, title, encrypted_content, page_age}, or one
 `web_search_tool_result_error` {error_code}) and `text` blocks whose `citations` are
-`web_search_result_location` {url, title, cited_text (<= 150 chars), encrypted_index};
-`stop_reason` may be `pause_turn` for a long search turn.
+`web_search_result_location` {url, title, cited_text, encrypted_index}; `stop_reason` may be
+`pause_turn` for a long search turn. No `user_location` is ever sent.
 """
 
 from __future__ import annotations
