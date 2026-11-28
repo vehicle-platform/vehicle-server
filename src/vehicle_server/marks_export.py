@@ -83,16 +83,6 @@ class _SessionTimeAxis:
     offset_ms: int  # median(rx_utc_ms - device_time_ms) rounded to integer ms
 
 
-def _parse_rx_utc_ms(raw: Any) -> int | None:
-    if not isinstance(raw, str) or not raw.strip():
-        return None
-    try:
-        dt_val = ride_summary.parse_utc_bound(raw, end=False)
-    except ride_summary.BadRideQuery:
-        return None
-    return int(round(dt_val.timestamp() * 1000))
-
-
 def _as_int_ms(raw: Any) -> int | None:
     if raw is None or isinstance(raw, bool):
         return None
@@ -181,7 +171,7 @@ def _resolve_session_time_axis(session_dir: Path) -> tuple[_SessionTimeAxis | No
                         f"{kind}.parquet device_time_ms goes backwards ({prev_dev} -> {dev_ms})",
                     )
                 prev_dev = dev_ms
-            rx_ms = _parse_rx_utc_ms(rx_raw)
+            rx_ms = marks.parse_iso_utc_ms(rx_raw if isinstance(rx_raw, str) else None)
             if rx_ms is not None and dev_ms is not None:
                 deltas.append(rx_ms - dev_ms)
 
