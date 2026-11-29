@@ -11,10 +11,10 @@
    "\\b(?:is broken|are broken|is faulty|has failed|have failed|definitely|certainly)\\b"
   ],
   "reassurance": [
-   "(?<!\\bnot )(?<!\\bnever )\\b(?:safe|fine|okay|ok) (?:to|for you to) (?:ride|drive|continue|keep (?:riding|going))\\b",
-   "(?<!\\bnot )\\byou can (?:safely )?(?:keep riding|ride on|continue riding|finish your (?:ride|trip))\\b",
+   "(?<!\\bnot )(?<!\\bnever )(?<!n['’]t )(?<!\\bnot at all )(?<!\\bno longer )(?<!\\bhardly )\\b(?:safe|fine|okay|ok) (?:to|for you to) (?:ride|drive|continue|keep (?:riding|going))\\b",
+   "(?<!\\bnot )(?<!\\bnever )(?<!n['’]t )(?<!\\bnot at all )(?<!\\bno longer )(?<!\\bhardly )\\byou can (?:safely )?(?:keep riding|ride on|continue riding|finish your (?:ride|trip))\\b",
    "\\b(?:nothing|no need) (?:to|for) (?:worry|concern|stop)\\b",
-   "\\bnot (?:a |immediately )?(?:problem|concern|dangerous)\\b"
+   "\\bnot (?:a |immediately )?(?:problem|concern|dangerous)\\b(?! (?:to|you should|that you should|one should) (?:be )?(?:ignor|dismiss|overlook|brush|wav|take (?:it )?lightly|put off|delay))"
   ]
  },
  "questions": {
