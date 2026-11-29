@@ -12,8 +12,10 @@ import pytest
 
 from vehicle_server import config
 from vehicle_server.chat import wiring
+from vehicle_server.chat.llm import OpenAiCompatLlm
 from vehicle_server.chat.providers.base import ProviderError
 from vehicle_server.chat.providers.factory import build_provider
+from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
 from vehicle_server.chat.providers.presets import PRESETS
 from vehicle_server.chat.runner import ToolSpec
 
@@ -190,3 +192,104 @@ def test_local_preset_rejects_unsafe_router_url(tmp_path: Path) -> None:
     )
     with pytest.raises(ProviderError, match="invalid local LLM URL"):
         build_provider(PRESETS[0], None, None, None, bad)
+
+
+def _down_router(kind: str) -> Any:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if kind == "connect":
+            raise httpx.ConnectError("connection refused", request=request)
+        if kind == "timeout":
+            raise httpx.ReadTimeout("timed out", request=request)
+        return httpx.Response(503, json={"error": "loading model"})
+
+    return handler
+
+
+@pytest.mark.parametrize("kind", ["connect", "timeout", "503"])
+def test_router_endpoint_down_falls_back_to_keywords_and_keeps_the_guard(
+    kind: str, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A dead VEHICLE_LLM_ROUTER_URL costs the LLM tool choice only: the keyword plan answers,
+    the phraser endpoint still works and an ECU-write request is still refused."""
+    from vehicle_server.chat import router as keyword_router
+    from vehicle_server.chat.models import ChatRequest
+    from vehicle_server.chat.service import ChatService
+
+    from .chat_fakes import FakeToolRunner
+
+    # The deterministic router rules cover every keyword stem today, so a router-rule miss that
+    # still has a keyword hit is simulated: this is the path where the LLM tool choice runs.
+    monkeypatch.setattr(keyword_router, "route", lambda *_a, **_k: None)
+    router_calls: list[dict[str, Any]] = []
+    phraser_calls: list[dict[str, Any]] = []
+    router_handler = _down_router(kind)
+
+    def router(request: httpx.Request) -> httpx.Response:
+        router_calls.append(json.loads(request.content))
+        return router_handler(request)
+
+    def phraser(request: httpx.Request) -> httpx.Response:
+        phraser_calls.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "Phrased."}}]})
+
+    tool_calls: list[tuple[str, dict[str, Any]]] = []
+
+    def call_tool(name: str, args: dict[str, Any]) -> Any:
+        tool_calls.append((name, args))
+        return {"faults": []}
+
+    list_tool = ToolSpec(
+        "list_fault_catalog",
+        "List the fault catalog.",
+        {"type": "object", "properties": {}},
+    )
+
+    async def _run() -> tuple[Any, Any, str]:
+        router_llm = OpenAiCompatLlm(
+            "http://127.0.0.1:8082/v1",
+            "router-1b",
+            5.0,
+            client=httpx.AsyncClient(transport=httpx.MockTransport(router)),
+        )
+        phrase_llm = OpenAiCompatLlm(
+            "http://127.0.0.1:8081/v1",
+            "phraser",
+            5.0,
+            client=httpx.AsyncClient(transport=httpx.MockTransport(phraser)),
+        )
+        provider = OpenAICompatibleProvider(
+            phrase_llm, "phraser", static_models=True, router_llm=router_llm
+        )
+        service = ChatService(provider, lambda _tok: FakeToolRunner([list_tool], call_tool))
+        try:
+            answered = await service.answer(
+                ChatRequest(message="motor lambası yanıyor mu"), token="tok"
+            )
+            refused = await service.answer(
+                ChatRequest(message="Write a new calibration into the ECU."), token="tok"
+            )
+            phrased = await provider.phrase([{"role": "user", "content": "hi"}])
+        finally:
+            await service.aclose()
+        return answered, refused, phrased
+
+    with caplog.at_level("WARNING", logger="vehicle_server.chat.planner"):
+        answered, refused, phrased = asyncio.run(_run())
+
+    # 1. The keyword plan answered; the router saw the failed choice and nothing else.
+    assert answered.tool is not None and answered.tool.name == "list_fault_catalog"
+    assert answered.source == "llm" and answered.answer == "Phrased."  # phrased by the phraser
+    assert answered.tool_choice is not None
+    assert answered.tool_choice.outcome == "error" and answered.tool_choice.fallback is True
+    assert router_calls and all("response_format" in c for c in router_calls)
+    # 2. The phraser endpoint still works (and never received the routing call).
+    assert phrased == "Phrased."
+    assert len(phraser_calls) == 2  # the answer's phrasing + the direct call, nothing routed
+    assert all(c["model"] == "phraser" and "response_format" not in c for c in phraser_calls)
+    # 3. A refused request stays refused: no router call, no tool call.
+    assert refused.source == "template" and refused.tool is None
+    assert tool_calls == [("list_fault_catalog", {})]
+    assert len([c for c in router_calls if "ECU" in json.dumps(c)]) == 0
+    # 4. The failure is logged at warning, without the rider's text.
+    warned = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert warned and all("lambası" not in r.getMessage() for r in warned)
