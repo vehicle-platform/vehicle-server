@@ -616,7 +616,9 @@ def advises_stop(result: Any) -> bool:
 
 def output_ok(text: str, result: Any, locale: i18n.Locale, cited: Sequence[str] = ()) -> bool:
     """False for an LLM answer with an internal identifier, a path, excess decimals, a number
-    outside the result, or advice the result does not carry (`advise_stop` for stopping).
+    outside the result, advice the result does not carry (`advise_stop` for stopping), or any
+    reassurance that riding on is safe (`advice_reassure`): no tool result ever sanctions that,
+    so such text always falls back to the template, which keeps the catalog's stop advice.
 
     `cited`: the returned text of cited web sources (D-131 item 4), a second source of numbers
     only; advice is still sanctioned by the result alone."""
@@ -627,6 +629,9 @@ def output_ok(text: str, result: Any, locale: i18n.Locale, cited: Sequence[str] 
     advised_stop = advises_stop(result)
     for pattern in texts["advice_stop"]:
         if re.search(pattern, text, re.IGNORECASE) and not advised_stop:
+            return False
+    for pattern in texts["advice_reassure"]:
+        if re.search(pattern, text, re.IGNORECASE):
             return False
     for pattern in texts["advice_words"]:
         for found in re.finditer(pattern, text, re.IGNORECASE):

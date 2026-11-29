@@ -259,6 +259,13 @@
     "advice_stop": [
       "\\b(?:stop|pull over)\\b"
     ],
+    "advice_reassure": [
+      "(?<!\\bnot )(?<!\\bnever )(?<!n't )\\b(?:safe|fine|okay|ok|alright|good) (?:to|for you to) (?:ride|drive|continue|keep|finish|go on|carry on)\\b",
+      "(?<!\\bnot )\\byou can (?:safely )?(?:keep (?:riding|going)|ride (?:on|home)|continue(?: riding)?|finish (?:your|the) (?:ride|trip)|carry on)\\b",
+      "\\b(?:nothing|no need) to (?:worry|be (?:worried|concerned)|stop)\\b",
+      "\\bnot (?:a |an |immediately |very |too )?(?:problem|concern|dangerous|serious|urgent|an issue)\\b",
+      "\\b(?:yes|sure),? (?:it is|it's|you can)\\b"
+    ],
     "assumed": "On your {date} ride: {answer}",
     "no_other_ride": "There is no other ride before or after that one in the recorded history.",
     "remembered": "Okay, I will remember: {fact}",

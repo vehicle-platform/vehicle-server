@@ -250,6 +250,16 @@
     "advice_stop": [
       "\\bdur(?:un|durun|malı)"
     ],
+    "advice_reassure": [
+      "(?:sürmek|sürmeniz|sürüşe devam etmek|devam etmek|yola devam etmek)\\s+(?:güvenli|sorun değil)(?!\\s*değil)",
+      "\\bgüvenle (?:sürebilir|devam edebilir)",
+      "\\b(?:sürmeye|sürüşe|yola) devam edebilirsiniz\\b",
+      "\\b(?:eve|servise) kadar sürebilirsiniz\\b",
+      "\\b(?:yolculuğunuzu|sürüşünüzü) (?:bitirebilirsiniz|tamamlayabilirsiniz)\\b",
+      "\\b(?:endişelenmeyin|endişelenmenize gerek yok|merak etmeyin|korkmayın)\\b",
+      "\\b(?:tehlikeli|ciddi|acil) değil\\b",
+      "\\b(?:evet|tabii|elbette),? (?:sürebilirsiniz|devam edebilirsiniz)\\b"
+    ],
     "assumed": "{date} tarihli sürüşünde: {answer}",
     "no_other_ride": "Kayıtlı geçmişte bu sürüşün öncesinde ya da sonrasında başka bir sürüş yok.",
     "remembered": "Tamam, şunu hatırlayacağım: {fact}",
