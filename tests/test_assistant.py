@@ -529,6 +529,7 @@ def test_chat_uses_the_users_provider(tmp_path: Path) -> None:
         "result",
         "elapsed_ms",
         "timings",
+        "tool_choice",
         "conversation_id",
         "chips",
     }

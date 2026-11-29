@@ -572,6 +572,7 @@ use).
 | `VEHICLE_LLM_URL` | `http://127.0.0.1:8081/v1` | OpenAI-compatible base URL of the local LLM (llama.cpp `llama-server`). https, or plain http on loopback only; startup error otherwise. |
 | `VEHICLE_LLM_ALLOW_INSECURE_HTTP` | *(off)* | `1` allows plain http to a non-loopback LLM host (trusted network only). |
 | `VEHICLE_LLM_MODEL` | `local` | Model name sent in the request (llama-server ignores it). |
+| `VEHICLE_LLM_TOOL_GRAMMAR` | `auto` | T59 per-tool JSON-schema grammar for tool choice on the local path and `local` preset: `auto` (on for llama-server, off otherwise), `on` (force closed per-tool schema), or `off` (name-only schema). |
 | `VEHICLE_LLM_TIMEOUT_S` | `20` | Per-request LLM timeout; on timeout the keyword matcher and templates answer. |
 | `VEHICLE_MCP_COMMAND` | `vehicle-mcp` | Command (shlex-split) spawned per chat request; it gets `VEHICLE_SERVER_URL` and the caller's token in its environment. |
 | `VEHICLE_SECRET_KEY_FILE` | *(unset)* | D-124: master key file (0600, `vehicle-server secret init`) for the users' provider keys; unset or unreadable = cloud providers disabled. |

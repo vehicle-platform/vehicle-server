@@ -34,7 +34,13 @@ from vehicle_server.chat.models import (
     Source,
     ToolCall,
 )
-from vehicle_server.chat.planner import Plan, choose_tool, system_text
+from vehicle_server.chat.planner import (
+    REPORTED_CHOICE,
+    Plan,
+    build_choice_stats,
+    choose_tool,
+    system_text,
+)
 from vehicle_server.chat.providers.base import Provider, ProviderError, WebResearcher
 from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
 from vehicle_server.chat.router import CARD_TOPICS, SIGNAL_TOPICS, load_routes
@@ -197,20 +203,26 @@ class ChatService:
             chain.insert(0, (primary, primary_ref or USER_REF))
         timings_bucket: list[LlmTimings] = []
         timings_token = REPORTED_TIMINGS.set(timings_bucket)
+        choice_bucket: dict[str, Any] = {}
+        choice_token = REPORTED_CHOICE.set(choice_bucket)
         try:
             response = await self._run(
                 request, runner, chain, withheld, carry or Carry(), researcher
             )
         finally:
+            REPORTED_CHOICE.reset(choice_token)
             REPORTED_TIMINGS.reset(timings_token)
             await runner.aclose()
         if timings_bucket:
+            pred = [t.predicted_n for t in timings_bucket if t.predicted_n is not None]
             response.timings = LlmTimings(
                 prompt_n=sum(t.prompt_n for t in timings_bucket),
                 cache_n=sum(t.cache_n for t in timings_bucket),
                 prompt_ms=round(sum(t.prompt_ms for t in timings_bucket), 3),
                 predicted_ms=round(sum(t.predicted_ms for t in timings_bucket), 3),
+                predicted_n=sum(pred) if pred else None,
             )
+        response.tool_choice = build_choice_stats(choice_bucket)
         response.elapsed_ms = int((time.monotonic() - started) * 1000)
         return response
 

@@ -43,8 +43,11 @@ def _extract_timings(data: Any) -> LlmTimings | None:
     if not isinstance(raw, dict):
         return None
     fields = ("prompt_n", "cache_n", "prompt_ms", "predicted_ms")
+    payload: dict[str, Any] = {k: raw.get(k) for k in fields}
+    if "predicted_n" in raw and raw["predicted_n"] is not None:
+        payload["predicted_n"] = raw["predicted_n"]
     try:
-        return LlmTimings.model_validate({k: raw.get(k) for k in fields})
+        return LlmTimings.model_validate(payload)
     except ValidationError:
         return None
 

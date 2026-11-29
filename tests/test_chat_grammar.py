@@ -5,14 +5,24 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 
-from vehicle_server.chat import planner
+from vehicle_server import config
+from vehicle_server.chat import planner, wiring
+from vehicle_server.chat.eval import report, scoring, spec
 from vehicle_server.chat.llm import OpenAiCompatLlm
+from vehicle_server.chat.models import ChatRequest
+from vehicle_server.chat.providers.factory import build_provider
 from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
+from vehicle_server.chat.providers.presets import PRESETS
 from vehicle_server.chat.runner import ToolSpec
+from vehicle_server.chat.service import ChatService
+
+from .chat_fakes import FakeToolRunner
 
 # Shapes as vehicle-mcp publishes them (specs.py: trimmed pydantic schemas, enums, bounds).
 TOOLS = [
@@ -202,3 +212,258 @@ def test_llama_server_gets_the_grammar_and_distributors_the_name_schema() -> Non
 
     llm, bodies = _capture(cache_prompt=True)  # an explicit flag wins
     assert _sent_schema(OpenAICompatibleProvider(llm, tool_grammar=False), bodies) == expected
+    llm, bodies = _capture(cache_prompt=False)
+    assert _sent_schema(
+        OpenAICompatibleProvider(llm, tool_grammar=True), bodies
+    ) == planner.build_grammar_schema(TOOLS)
+
+
+def test_tool_grammar_setting_loads_and_rejects_invalid(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("VEHICLE_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("VEHICLE_LLM_TOOL_GRAMMAR", raising=False)
+    assert config.load_settings().llm_tool_grammar == "auto"
+    assert config.tool_grammar_flag("auto") is None
+
+    for raw, expected, flag in [
+        ("auto", "auto", None),
+        ("ON", "on", True),
+        (" off ", "off", False),
+    ]:
+        monkeypatch.setenv("VEHICLE_LLM_TOOL_GRAMMAR", raw)
+        loaded = config.load_settings()
+        assert loaded.llm_tool_grammar == expected
+        assert config.tool_grammar_flag(loaded.llm_tool_grammar) is flag
+
+    monkeypatch.setenv("VEHICLE_LLM_TOOL_GRAMMAR", "sometimes")
+    with pytest.raises(ValueError, match="VEHICLE_LLM_TOOL_GRAMMAR"):
+        config.load_settings()
+
+
+def _capture_raw_bytes(
+    monkeypatch: pytest.MonkeyPatch,
+    settings: config.Settings,
+    via_preset: bool,
+) -> bytes:
+    """Capture the exact HTTP request bytes sent to llama-server by wiring or local preset."""
+    captured: list[bytes] = []
+    reply = json.dumps({"tool": "list_sessions", "arguments": {}})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request.content)
+        return httpx.Response(200, json={"choices": [{"message": {"content": reply}}]})
+
+    real_client = httpx.AsyncClient
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            httpx,
+            "AsyncClient",
+            lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw),
+        )
+
+        async def _run() -> None:
+            if via_preset:
+                provider = build_provider(PRESETS[0], None, None, None, settings)
+                try:
+                    plan = await provider.choose_tool(TOOLS, "show me something", None)
+                    assert plan is not None and plan.tool == "list_sessions"
+                finally:
+                    await provider.aclose()
+            else:
+                service = wiring.build_chat_service(settings)
+                try:
+                    plan = await service._default.choose_tool(TOOLS, "show me something", None)
+                    assert plan is not None and plan.tool == "list_sessions"
+                finally:
+                    await service.aclose()
+
+        asyncio.run(_run())
+    assert len(captured) == 1
+    return captured[0]
+
+
+@pytest.mark.parametrize("via_preset", [False, True])
+def test_setting_auto_on_off_wired_to_local_path_and_preset(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, via_preset: bool
+) -> None:
+    """`auto` reproduces today's request byte-for-byte; `off` uses build_schema; `on` grammar."""
+    # Baseline: today's default OpenAICompatibleProvider(OpenAiCompatLlm(..., cache_prompt=True))
+    baseline_bytes: list[bytes] = []
+    reply = json.dumps({"tool": "list_sessions", "arguments": {}})
+
+    def _base_handler(request: httpx.Request) -> httpx.Response:
+        baseline_bytes.append(request.content)
+        return httpx.Response(200, json={"choices": [{"message": {"content": reply}}]})
+
+    async def _baseline() -> bytes:
+        client = httpx.AsyncClient(transport=httpx.MockTransport(_base_handler))
+        llm = OpenAiCompatLlm(
+            "http://127.0.0.1:8081/v1", "local", 20.0, client=client, cache_prompt=True
+        )
+        prov = OpenAICompatibleProvider(llm, "local", static_models=True)
+        try:
+            await prov.choose_tool(TOOLS, "show me something", None)
+        finally:
+            await prov.aclose()
+        return baseline_bytes[0]
+
+    pinned = asyncio.run(_baseline())
+    base = config.Settings(data_dir=tmp_path, api_token="t", max_upload_mb=10, chat_enabled=True)
+
+    auto_bytes = _capture_raw_bytes(monkeypatch, base, via_preset)
+    assert auto_bytes == pinned
+
+    on_settings = config.Settings(
+        data_dir=tmp_path, api_token="t", max_upload_mb=10, chat_enabled=True, llm_tool_grammar="on"
+    )
+    on_bytes = _capture_raw_bytes(monkeypatch, on_settings, via_preset)
+    assert on_bytes == pinned
+    assert json.loads(on_bytes)["response_format"]["json_schema"][
+        "schema"
+    ] == planner.build_grammar_schema(TOOLS)
+
+    off_settings = config.Settings(
+        data_dir=tmp_path,
+        api_token="t",
+        max_upload_mb=10,
+        chat_enabled=True,
+        llm_tool_grammar="off",
+    )
+    off_bytes = _capture_raw_bytes(monkeypatch, off_settings, via_preset)
+    assert off_bytes != pinned
+    assert json.loads(off_bytes)["response_format"]["json_schema"][
+        "schema"
+    ] == planner.build_schema(sorted(t.name for t in TOOLS))
+
+
+def test_tool_choice_telemetry_arg_validity_invalid_fallback_and_eval_report() -> None:
+    """ChatService records ToolChoiceStats and chat-eval aggregates arg validity and fallback."""
+    replies = [
+        # 1. Valid tool choice with unchanged args
+        (
+            json.dumps({"tool": "get_data_card", "arguments": {"topic": "coolant"}}),
+            {
+                "prompt_n": 100,
+                "cache_n": 50,
+                "prompt_ms": 20.0,
+                "predicted_ms": 30.0,
+                "predicted_n": 12,
+            },
+        ),
+        # 2. Valid tool choice but extra unknown arg stripped by sanitize_arguments
+        (
+            json.dumps({"tool": "get_data_card", "arguments": {"topic": "coolant", "extra": 99}}),
+            {
+                "prompt_n": 100,
+                "cache_n": 50,
+                "prompt_ms": 25.0,
+                "predicted_ms": 35.0,
+                "predicted_n": 16,
+            },
+        ),
+        # 3. Invalid choice (unknown tool) -> keyword fallback on "summary" -> none here
+        (
+            json.dumps({"tool": "invented_tool", "arguments": {}}),
+            {
+                "prompt_n": 100,
+                "cache_n": 50,
+                "prompt_ms": 15.0,
+                "predicted_ms": 20.0,
+                "predicted_n": 8,
+            },
+        ),
+    ]
+    idx = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if "response_format" not in body:
+            return httpx.Response(
+                200,
+                json={
+                    "model": "qwen2.5-1.5b",
+                    "choices": [{"message": {"content": "Coolant max was 85 degC."}}],
+                    "timings": {
+                        "prompt_n": 40,
+                        "cache_n": 10,
+                        "prompt_ms": 10.0,
+                        "predicted_ms": 15.0,
+                        "predicted_n": 7,
+                    },
+                },
+            )
+        text, timings = replies[idx["n"]]
+        idx["n"] += 1
+        return httpx.Response(
+            200,
+            json={
+                "model": "qwen2.5-1.5b",
+                "choices": [{"message": {"content": text}}],
+                "timings": timings,
+            },
+        )
+
+    def call_tool(name: str, _args: dict[str, Any]) -> Any:
+        if name == "get_data_card":
+            return {
+                "topic": "coolant",
+                "values": [{"name": "coolant_temp_max", "value": 85.0, "unit": "degC"}],
+            }
+        return {}
+
+    async def _run() -> list[dict[str, Any]]:
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        llm = OpenAiCompatLlm("http://llm", "qwen", 5.0, client=client, cache_prompt=True)
+        service = ChatService(
+            OpenAICompatibleProvider(llm, "qwen", static_models=True),
+            lambda _tok: FakeToolRunner(TOOLS, call_tool),
+        )
+        out = []
+        try:
+            for msg in (
+                "tell me something ambiguous one",
+                "tell me something ambiguous two",
+                "tell me something ambiguous three",
+            ):
+                resp = await service.answer(ChatRequest(message=msg, locale="en"), token="tok")
+                out.append(resp.model_dump())
+        finally:
+            await service.aclose()
+        return out
+
+    bodies = asyncio.run(_run())
+    assert bodies[0]["tool_choice"]["outcome"] == "ok"
+    assert bodies[0]["tool_choice"]["args_unchanged"] is True
+    assert bodies[0]["tool_choice"]["predicted_n"] == 12
+    assert bodies[0]["timings"]["predicted_n"] == 19  # 12 tool-choice + 7 phrasing
+
+    assert bodies[1]["tool_choice"]["outcome"] == "ok"
+    assert bodies[1]["tool_choice"]["args_unchanged"] is False
+    assert bodies[1]["tool_choice"]["predicted_n"] == 16
+
+    assert bodies[2]["tool_choice"]["outcome"] == "invalid"
+    assert bodies[2]["tool_choice"]["args_unchanged"] is False
+
+    item = next(i for i in spec.load("en").items if i.id == "scope-1")
+    scores = [scoring.score_response(item, b, 50, "en") for b in bodies]
+    agg = scoring.aggregate(scores)
+    tc = agg["tool_choice"]
+    assert tc["calls"] == 3
+    assert tc["valid_args"] == 1 and tc["args_checked"] == 3
+    assert tc["arg_validity_rate"] == pytest.approx(1 / 3)
+    assert tc["invalid_choices"] == 1 and tc["invalid_rate"] == pytest.approx(1 / 3)
+    assert tc["prompt_n"] == 300 and tc["cache_n"] == 150 and tc["predicted_n"] == 36
+    assert agg["timings"]["predicted_n"] == 50  # 36 tool-choice + 14 phrasing
+
+    md = report.markdown(
+        {
+            "meta": {"suite": "dev", "locale": "en", "models_seen": ["qwen2.5-1.5b"]},
+            "scores": agg,
+            "items": [s.__dict__ for s in scores],
+        },
+        "Grammar test",
+    )
+    assert "tool-choice argument validity" in md
+    assert "tool-choice latency p50 / p95" in md
+    assert "| tool-choice invalid / provider error / keyword fallback | 33% (1/3) / 0/3 /" in md

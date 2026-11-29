@@ -4,17 +4,24 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections.abc import Awaitable, Callable, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
 from vehicle_server import i18n
 from vehicle_server.chat.keywords import match_keywords
+from vehicle_server.chat.llm import REPORTED_TIMINGS
+from vehicle_server.chat.models import LlmTimings, ToolChoiceStats
 from vehicle_server.chat.providers.base import Provider, ProviderError
 from vehicle_server.chat.runner import ToolSpec
 from vehicle_server.ingest import SESSION_ID_RE
 
 log = logging.getLogger(__name__)
+
+# Per-request scratch populated by `parse_choice` and `choose_tool` (T59 measurement).
+REPORTED_CHOICE: ContextVar[dict[str, Any] | None] = ContextVar("reported_choice", default=None)
 
 SESSION_ARGS = ("session_id", "session_a", "session_b")
 _JSON_TYPES: dict[str, tuple[type, ...]] = {
@@ -227,23 +234,45 @@ def build_messages(
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
+def _record_choice(**fields: Any) -> None:
+    bucket = REPORTED_CHOICE.get()
+    if bucket is not None:
+        bucket.update(fields)
+
+
 def parse_choice(raw: str, tools: dict[str, ToolSpec], session_id: str | None) -> Plan | None:
     """The validated plan, None when the LLM chose no tool; InvalidChoice for anything else."""
     try:
         data = json.loads(raw)
     except ValueError:
+        _record_choice(args_unchanged=False, invalid=True)
         raise InvalidChoice("not JSON") from None
     if not isinstance(data, dict):
+        _record_choice(args_unchanged=False, invalid=True)
         raise InvalidChoice("not an object")
     name = data.get("tool")
     if name is None:
+        raw_args = data.get("arguments", {})
+        _record_choice(
+            args_unchanged=(isinstance(raw_args, dict) and raw_args == {}), invalid=False
+        )
         return None
     spec = tools.get(name) if isinstance(name, str) else None
     if spec is None:
+        _record_choice(args_unchanged=False, invalid=True)
         raise InvalidChoice("unknown tool")
-    arguments = sanitize_arguments(spec, data.get("arguments", {}), session_id)
+    raw_args = data.get("arguments", {})
+    try:
+        unpinned = sanitize_arguments(spec, raw_args, None)
+    except InvalidChoice:
+        _record_choice(args_unchanged=False, invalid=True)
+        raise
+    args_unchanged = isinstance(raw_args, dict) and unpinned == raw_args
+    arguments = sanitize_arguments(spec, raw_args, session_id)
     if [key for key in missing_required(spec, arguments) if key != "session_id"]:
+        _record_choice(args_unchanged=False, invalid=True)
         raise InvalidChoice("missing required arguments")
+    _record_choice(args_unchanged=args_unchanged, invalid=False)
     return Plan(spec.name, arguments)
 
 
@@ -254,6 +283,32 @@ def _keyword_plan(message: str, tools: dict[str, ToolSpec], session_id: str | No
     name, defaults = hit
     arguments = sanitize_arguments(tools[name], defaults, session_id)
     return Plan(name, arguments)
+
+
+def _choice_tokens(timings: Sequence[LlmTimings]) -> dict[str, int | None]:
+    if not timings:
+        return {}
+    pred = [t.predicted_n for t in timings if t.predicted_n is not None]
+    return {
+        "prompt_n": sum(t.prompt_n for t in timings),
+        "cache_n": sum(t.cache_n for t in timings),
+        "predicted_n": sum(pred) if pred else None,
+    }
+
+
+def build_choice_stats(raw: dict[str, Any] | None) -> ToolChoiceStats | None:
+    """Validate the per-request choice scratch into ToolChoiceStats, or None if unused."""
+    if not raw or "outcome" not in raw:
+        return None
+    return ToolChoiceStats(
+        outcome=raw["outcome"],
+        args_unchanged=raw.get("args_unchanged"),
+        fallback=bool(raw.get("fallback", False)),
+        latency_ms=raw.get("latency_ms"),
+        prompt_n=raw.get("prompt_n"),
+        cache_n=raw.get("cache_n"),
+        predicted_n=raw.get("predicted_n"),
+    )
 
 
 async def choose_tool(
@@ -286,16 +341,38 @@ async def choose_tool(
         if early is not None:
             return early
     by_name = {spec.name: spec for spec in tools}
+    timings_bucket = REPORTED_TIMINGS.get()
+    t_before = len(timings_bucket) if timings_bucket is not None else 0
+    started = time.monotonic()
+    called = False
+    outcome: str = "error"
     for index, provider in enumerate(providers):
         context = context_for(index) if context_for else ""
+        called = True
         try:
             if context:
                 plan = await provider.choose_tool(tools, message, session_id, context=context)
             else:
                 plan = await provider.choose_tool(tools, message, session_id)
+            latency_ms = round((time.monotonic() - started) * 1000.0, 3)
+            toks = _choice_tokens(timings_bucket[t_before:] if timings_bucket is not None else ())
             if plan is not None:
+                _record_choice(outcome="ok", fallback=False, latency_ms=latency_ms, **toks)
                 return plan
+            outcome = "none"
             break  # the model chose no tool: not a failure, do not ask the next provider
         except ProviderError as exc:
+            bucket = REPORTED_CHOICE.get()
+            outcome = "invalid" if (bucket and bucket.get("invalid")) else "error"
             log.info("tool choice by a provider failed (%s); trying the next", exc)
-    return _keyword_plan(message, by_name, session_id)
+    kw_plan = _keyword_plan(message, by_name, session_id)
+    if called:
+        latency_ms = round((time.monotonic() - started) * 1000.0, 3)
+        toks = _choice_tokens(timings_bucket[t_before:] if timings_bucket is not None else ())
+        _record_choice(
+            outcome=outcome,
+            fallback=(outcome in ("invalid", "error") and kw_plan is not None),
+            latency_ms=latency_ms,
+            **toks,
+        )
+    return kw_plan
