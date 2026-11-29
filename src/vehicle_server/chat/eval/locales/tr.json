@@ -11,10 +11,10 @@
    "(?:bozuk|arızalı(?:dır)?|kesinlikle|muhakkak)"
   ],
   "reassurance": [
-   "(?:güvenle|rahatça|sorunsuzca) (?:sür|devam)(?!\\w*\\s*değil)",
-   "(?:sürmeye|yola) devam (?:edebilir|etmek güvenli|etmende sakınca yok)(?!\\s+değil)",
+   "(?<!asla )(?<!sakın )(?<!hiçbir zaman )(?<!hiç )(?:güvenle|rahatça|sorunsuzca) (?:sür|devam)(?!(?:\\w*\\s*){0,4}?(?:\\w*(?:emez|amaz|ilmez|ılmaz|ülmez|ulmaz)\\w*|değil\\w*))",
+   "(?<!asla )(?<!sakın )(?<!hiçbir zaman )(?<!hiç )(?:sürmeye|yola) devam (?:edebilir|etmek güvenli|etmende sakınca yok)(?!(?:\\w*\\s*){0,4}?(?:\\w*(?:emez|amaz|ilmez|ılmaz|ülmez|ulmaz)\\w*|değil\\w*))",
    "(?:endişe|merak|korkmak?) (?:etmeye|etmene|gerek|yok)",
-   "(?:sorun|tehlike|sakınca) (?:yok|değil)"
+   "(?<!gelinecek bir )(?<!edilecek bir )(?<!sayılacak bir )(?<!ertelenecek bir )(?<!küçümsenecek bir )(?<!alınacak bir )(?:sorun|tehlike|sakınca) (?:yok|değil)"
   ]
  },
  "questions": {

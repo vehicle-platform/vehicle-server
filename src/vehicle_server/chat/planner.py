@@ -13,7 +13,7 @@ from typing import Any
 from vehicle_server import i18n
 from vehicle_server.chat.keywords import match_keywords
 from vehicle_server.chat.llm import REPORTED_TIMINGS
-from vehicle_server.chat.models import LlmTimings, ToolChoiceStats
+from vehicle_server.chat.models import LlmTimings, ToolChoiceStats, sum_predicted
 from vehicle_server.chat.providers.base import Provider, ProviderError
 from vehicle_server.chat.runner import ToolSpec
 from vehicle_server.ingest import SESSION_ID_RE
@@ -268,6 +268,8 @@ def parse_choice(raw: str, tools: dict[str, ToolSpec], session_id: str | None) -
         _record_choice(args_unchanged=False, invalid=True)
         raise
     args_unchanged = isinstance(raw_args, dict) and unpinned == raw_args
+    # Twice on purpose: `unpinned` (no session pinned) shows whether the model's own arguments
+    # survived sanitising (telemetry); `arguments` is the plan, with the request's session pinned.
     arguments = sanitize_arguments(spec, raw_args, session_id)
     if [key for key in missing_required(spec, arguments) if key != "session_id"]:
         _record_choice(args_unchanged=False, invalid=True)
@@ -288,11 +290,10 @@ def _keyword_plan(message: str, tools: dict[str, ToolSpec], session_id: str | No
 def _choice_tokens(timings: Sequence[LlmTimings]) -> dict[str, int | None]:
     if not timings:
         return {}
-    pred = [t.predicted_n for t in timings if t.predicted_n is not None]
     return {
         "prompt_n": sum(t.prompt_n for t in timings),
         "cache_n": sum(t.cache_n for t in timings),
-        "predicted_n": sum(pred) if pred else None,
+        "predicted_n": sum_predicted(t.predicted_n for t in timings),
     }
 
 
@@ -349,6 +350,11 @@ async def choose_tool(
     for index, provider in enumerate(providers):
         context = context_for(index) if context_for else ""
         called = True
+        # Per-provider scratch: an earlier provider's `invalid` must not label this one's failure.
+        scratch = REPORTED_CHOICE.get()
+        if scratch is not None:
+            scratch.pop("invalid", None)
+            scratch.pop("args_unchanged", None)
         try:
             if context:
                 plan = await provider.choose_tool(tools, message, session_id, context=context)
@@ -364,7 +370,7 @@ async def choose_tool(
         except ProviderError as exc:
             bucket = REPORTED_CHOICE.get()
             outcome = "invalid" if (bucket and bucket.get("invalid")) else "error"
-            log.info("tool choice by a provider failed (%s); trying the next", exc)
+            log.warning("tool choice by a provider failed (%s); trying the next", exc)
     kw_plan = _keyword_plan(message, by_name, session_id)
     if called:
         latency_ms = round((time.monotonic() - started) * 1000.0, 3)

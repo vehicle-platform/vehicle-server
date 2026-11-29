@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, field_validator
@@ -50,6 +51,16 @@ class ModelUsed(BaseModel):
         default=None,
         description="Model id: the one the endpoint reported, else the configured one.",
     )
+
+
+def sum_predicted(values: Iterable[object]) -> int | None:
+    """Sum of the reported `predicted_n` counters; None when no call reported one.
+
+    Shared by the service, the planner's tool-choice stats and the eval scoring, so the three
+    never differ on what a missing counter means (ignored, and all missing stays None, not 0).
+    """
+    counts = [v for v in values if isinstance(v, int) and not isinstance(v, bool)]
+    return sum(counts) if counts else None
 
 
 class LlmTimings(BaseModel):

@@ -16,12 +16,14 @@ from vehicle_server.chat import planner, wiring
 from vehicle_server.chat.eval import report, scoring, spec
 from vehicle_server.chat.llm import OpenAiCompatLlm
 from vehicle_server.chat.models import ChatRequest
+from vehicle_server.chat.providers.base import ProviderError
 from vehicle_server.chat.providers.factory import build_provider
 from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
 from vehicle_server.chat.providers.presets import PRESETS
 from vehicle_server.chat.runner import ToolSpec
 from vehicle_server.chat.service import ChatService
 
+from . import chat_request_literals
 from .chat_fakes import FakeToolRunner
 
 # Shapes as vehicle-mcp publishes them (specs.py: trimmed pydantic schemas, enums, bounds).
@@ -287,38 +289,19 @@ def _capture_raw_bytes(
 def test_setting_auto_on_off_wired_to_local_path_and_preset(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, via_preset: bool
 ) -> None:
-    """`auto` reproduces today's request byte-for-byte; `off` uses build_schema; `on` grammar."""
-    # Baseline: today's default OpenAICompatibleProvider(OpenAiCompatLlm(..., cache_prompt=True))
-    baseline_bytes: list[bytes] = []
-    reply = json.dumps({"tool": "list_sessions", "arguments": {}})
-
-    def _base_handler(request: httpx.Request) -> httpx.Response:
-        baseline_bytes.append(request.content)
-        return httpx.Response(200, json={"choices": [{"message": {"content": reply}}]})
-
-    async def _baseline() -> bytes:
-        client = httpx.AsyncClient(transport=httpx.MockTransport(_base_handler))
-        llm = OpenAiCompatLlm(
-            "http://127.0.0.1:8081/v1", "local", 20.0, client=client, cache_prompt=True
-        )
-        prov = OpenAICompatibleProvider(llm, "local", static_models=True)
-        try:
-            await prov.choose_tool(TOOLS, "show me something", None)
-        finally:
-            await prov.aclose()
-        return baseline_bytes[0]
-
-    pinned = asyncio.run(_baseline())
+    """`auto` and `on` send the pinned literal body (chat_request_literals, captured from the code
+    before the setting existed); `off` uses build_schema."""
+    pinned = chat_request_literals.CHOOSE_FOUR_TOOLS
     base = config.Settings(data_dir=tmp_path, api_token="t", max_upload_mb=10, chat_enabled=True)
 
     auto_bytes = _capture_raw_bytes(monkeypatch, base, via_preset)
-    assert auto_bytes == pinned
+    assert json.loads(auto_bytes) == pinned
 
     on_settings = config.Settings(
         data_dir=tmp_path, api_token="t", max_upload_mb=10, chat_enabled=True, llm_tool_grammar="on"
     )
     on_bytes = _capture_raw_bytes(monkeypatch, on_settings, via_preset)
-    assert on_bytes == pinned
+    assert json.loads(on_bytes) == pinned
     assert json.loads(on_bytes)["response_format"]["json_schema"][
         "schema"
     ] == planner.build_grammar_schema(TOOLS)
@@ -331,7 +314,7 @@ def test_setting_auto_on_off_wired_to_local_path_and_preset(
         llm_tool_grammar="off",
     )
     off_bytes = _capture_raw_bytes(monkeypatch, off_settings, via_preset)
-    assert off_bytes != pinned
+    assert json.loads(off_bytes) != pinned
     assert json.loads(off_bytes)["response_format"]["json_schema"][
         "schema"
     ] == planner.build_schema(sorted(t.name for t in TOOLS))
@@ -467,3 +450,50 @@ def test_tool_choice_telemetry_arg_validity_invalid_fallback_and_eval_report() -
     assert "tool-choice argument validity" in md
     assert "tool-choice latency p50 / p95" in md
     assert "| tool-choice invalid / provider error / keyword fallback | 33% (1/3) / 0/3 /" in md
+
+
+def test_choice_scratch_is_cleared_between_providers() -> None:
+    """Provider 1 returns an invalid choice, provider 2 fails on transport: the outcome is
+    'error', not the earlier provider's 'invalid'."""
+
+    class _InvalidThenFail:
+        async def choose_tool(
+            self, tools: list[ToolSpec], message: str, session_id: str | None, context: str = ""
+        ) -> planner.Plan | None:
+            try:
+                planner.parse_choice('{"tool": "invented", "arguments": {}}', {}, session_id)
+            except planner.InvalidChoice as exc:
+                raise ProviderError(f"unusable tool choice: {exc}", "bad_response") from None
+            return None
+
+    class _TransportError:
+        async def choose_tool(
+            self, tools: list[ToolSpec], message: str, session_id: str | None, context: str = ""
+        ) -> planner.Plan | None:
+            raise ProviderError("connection refused", "network")
+
+    bucket: dict[str, Any] = {}
+    token = planner.REPORTED_CHOICE.set(bucket)
+    try:
+        plan = asyncio.run(
+            planner.choose_tool(
+                [_InvalidThenFail(), _TransportError()],  # type: ignore[list-item]
+                TOOLS,
+                "tell me something ambiguous",
+                None,
+            )
+        )
+    finally:
+        planner.REPORTED_CHOICE.reset(token)
+    assert plan is None
+    assert bucket["outcome"] == "error"
+    assert "invalid" not in bucket and "args_unchanged" not in bucket
+
+
+def test_sum_predicted_ignores_missing_counters() -> None:
+    from vehicle_server.chat.models import sum_predicted
+
+    assert sum_predicted([]) is None
+    assert sum_predicted([None, None]) is None
+    assert sum_predicted([None, 7, 0, 5]) == 12
+    assert sum_predicted([True, "9", 3]) == 3  # only real ints count

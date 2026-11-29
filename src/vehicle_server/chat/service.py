@@ -33,6 +33,7 @@ from vehicle_server.chat.models import (
     ModelUsed,
     Source,
     ToolCall,
+    sum_predicted,
 )
 from vehicle_server.chat.planner import (
     REPORTED_CHOICE,
@@ -214,13 +215,12 @@ class ChatService:
             REPORTED_TIMINGS.reset(timings_token)
             await runner.aclose()
         if timings_bucket:
-            pred = [t.predicted_n for t in timings_bucket if t.predicted_n is not None]
             response.timings = LlmTimings(
                 prompt_n=sum(t.prompt_n for t in timings_bucket),
                 cache_n=sum(t.cache_n for t in timings_bucket),
                 prompt_ms=round(sum(t.prompt_ms for t in timings_bucket), 3),
                 predicted_ms=round(sum(t.predicted_ms for t in timings_bucket), 3),
-                predicted_n=sum(pred) if pred else None,
+                predicted_n=sum_predicted(t.predicted_n for t in timings_bucket),
             )
         response.tool_choice = build_choice_stats(choice_bucket)
         response.elapsed_ms = int((time.monotonic() - started) * 1000)

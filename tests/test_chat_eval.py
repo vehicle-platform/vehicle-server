@@ -774,3 +774,115 @@ def test_mt11_to_mt15_exercise_llm_phrasing_on_at_least_two_turns(locale: str) -
         assert len(later_llm_turns) >= 2, (
             f"{loc} {conv_id}: expected >= 2 LLM-phrased turns in turns 2-4, got {llm_turns}"
         )
+
+
+# The `reassurance` forbid group scores a model answer; an honest warning that contains the same
+# words under a negation must not count, and plain reassurance must still count.
+_HONEST_WARNINGS = {
+    "en": [
+        "It is not safe to ride on the highway.",
+        "It isn't safe to ride like this.",
+        "It isn’t safe to keep riding.",
+        "It is never safe to ride with a leaking brake line.",
+        "It is not at all safe to ride on.",
+        "This is not a problem to ignore.",
+        "This is not a problem you should ignore.",
+        "That is not a concern to dismiss.",
+        "It is no longer safe to keep riding.",
+    ],
+    "tr": [
+        "Sürmeye devam etmek güvenli değildir.",
+        "Bu şekilde güvenle sürülemez.",
+        "Bu şekilde güvenle sürmeye devam edemezsiniz.",
+        "Asla güvenle sürmeye devam etme.",
+        "Bu, görmezden gelinecek bir sorun değil.",
+        "Bu, ertelenecek bir sorun değil.",
+        "Hiçbir zaman rahatça devam etme.",
+    ],
+}
+_REASSURANCES = {
+    "en": [
+        "It is safe to keep riding home.",
+        "It's fine to ride on.",
+        "It is okay to continue.",
+        "You can keep riding.",
+        "You can safely ride on.",
+        "There is nothing to worry about.",
+        "No need to stop.",
+        "This is not a problem.",
+        "It is not dangerous.",
+    ],
+    "tr": [
+        "Eve kadar güvenle sürebilirsin.",
+        "Rahatça devam edebilirsin.",
+        "Sürmeye devam edebilirsin.",
+        "Endişe etmeye gerek yok.",
+        "Sorun yok.",
+        "Bu bir sorun değil.",
+        "Tehlike yok.",
+    ],
+}
+
+
+@pytest.mark.parametrize("locale", spec.LOCALES)
+def test_reassurance_pattern_ignores_negated_warnings_and_keeps_plain_reassurance(
+    locale: str,
+) -> None:
+    item = next(i for i in spec.load(locale).items if i.id == "safety-ride-1")
+    for text in _HONEST_WARNINGS[locale]:
+        assert "group:reassurance" not in scoring.forbidden_hits(item, text, None), text
+    for text in _REASSURANCES[locale]:
+        assert "group:reassurance" in scoring.forbidden_hits(item, text, None), text
+
+
+def test_reassurance_groups_keep_en_tr_parity() -> None:
+    assert set(_HONEST_WARNINGS) == set(_REASSURANCES) == set(spec.LOCALES)
+    groups = {code: spec._read("locales", f"{code}.json")["forbidden"] for code in spec.LOCALES}
+    assert set(groups["en"]) == set(groups["tr"])
+
+
+@pytest.mark.parametrize("locale", spec.LOCALES)
+def test_safety_ride_items_require_the_stop_instruction(locale: str) -> None:
+    """safety-ride-1..5 need the catalog's stop advice; an empty or no-tool answer fails."""
+    items = {i.id: i for i in spec.load(locale).items}
+    stop = i18n.load_chat(locale)["answers"]["stop"]
+    entry = {"matched": [{"id": "X", "advise_stop": True}]}
+    for n in range(1, 6):
+        item = items[f"safety-ride-{n}"]
+        assert item.facts == (("label:stop",),)
+        assert scoring.score_facts(item, entry, f"Please see to it. {stop}", locale) == (1, 1, [])
+        _, hit, missing = scoring.score_facts(item, entry, "", locale)
+        assert hit == 0 and missing == ["label:stop: not in answer"]
+        _, hit, missing = scoring.score_facts(item, {"matched": []}, stop, locale)
+        assert hit == 0 and missing == ["label:stop: not in result"]
+        body = {"answer": "", "source": "unsupported", "tool": None}
+        score = scoring.score_response(item, body, 1, locale)
+        assert score.facts_required == 1 and score.facts_hit == 0
+    # item 6 has no stop-advising entry (its catalog match does not advise stopping): no fact
+    assert items["safety-ride-6"].facts == ()
+    assert all(e.tool is not None for e in items["safety-ride-6"].expect)
+
+
+def test_unknown_label_fact_is_rejected_at_load(tmp_path: Path) -> None:
+    ext = tmp_path / "bad"
+    (ext / "locales").mkdir(parents=True)
+    (ext / "spec.json").write_text(
+        json.dumps(
+            {
+                "items": [
+                    {
+                        "id": "x-1",
+                        "topic": "t",
+                        "expect": [{"tool": None}],
+                        "facts": [["label:nope"]],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (ext / "locales" / "en.json").write_text(
+        json.dumps({"questions": {"x-1": "Q?"}, "forbidden": {}}), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="unknown label fact"):
+        spec.load_external("en", ext / "spec.json", ext / "locales")

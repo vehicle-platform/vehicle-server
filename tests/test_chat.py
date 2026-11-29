@@ -784,3 +784,59 @@ def test_chat_locale_defaults_to_english_and_rejects_unknown_codes(tmp_path: Pat
     assert default.status_code == 200
     assert default.json()["answer"] == templates.unsupported("en")
     assert ask(client, locale="de").status_code == 422
+
+
+class TimedLlm(FakeLlm):
+    """FakeLlm that reports llama-server timings like `OpenAiCompatLlm` does."""
+
+    async def complete(self, messages, *, schema=None, max_tokens=300) -> str:  # type: ignore[no-untyped-def]
+        from vehicle_server.chat.llm import REPORTED_TIMINGS
+        from vehicle_server.chat.models import LlmTimings
+
+        bucket = REPORTED_TIMINGS.get()
+        if bucket is not None:
+            bucket.append(LlmTimings(prompt_n=10, cache_n=5, prompt_ms=1.0, predicted_ms=2.0))
+        return await super().complete(messages, schema=schema, max_tokens=max_tokens)
+
+
+def test_default_chat_response_key_set_is_pinned(tmp_path: Path) -> None:
+    """The exact JSON keys of a default /chat answer (top level, timings, tool_choice).
+
+    `tool_choice` and `timings.predicted_n` are additive nullable fields that are always present
+    (README "POST /chat"). A new or removed key is a contract change: update this test and the
+    README together, deliberately.
+    """
+    llm = TimedLlm(choice("get_ride_summary", session_id=SID), "Sürüş yaklaşık 12,3 km sürdü.")
+    client, _ = make_client(tmp_path, llm)
+    body = ask(client).json()
+    assert set(body) == {
+        "answer",
+        "source",
+        "model",
+        "tool",
+        "result",
+        "elapsed_ms",
+        "timings",
+        "tool_choice",
+        "conversation_id",
+        "chips",
+    }
+    assert set(body["timings"]) == {
+        "prompt_n",
+        "cache_n",
+        "prompt_ms",
+        "predicted_ms",
+        "predicted_n",
+    }
+    assert body["timings"]["predicted_n"] is None  # backend did not report it
+    assert set(body["tool_choice"]) == {
+        "outcome",
+        "args_unchanged",
+        "fallback",
+        "latency_ms",
+        "prompt_n",
+        "cache_n",
+        "predicted_n",
+    }
+    assert set(body["model"]) == {"provider_id", "label", "model"}
+    assert set(body["tool"]) == {"name", "arguments"}
