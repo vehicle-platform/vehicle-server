@@ -114,6 +114,9 @@ class Settings:
     chat_enabled: bool = False
     llm_url: str = "http://127.0.0.1:8081/v1"
     llm_model: str = "local"
+    # T52: optional separate endpoint/model for LLM tool choice (default None = off, uses llm_url).
+    llm_router_url: str | None = None
+    llm_router_model: str | None = None
     llm_timeout_s: float = 20.0
     llm_allow_insecure_http: bool = False
     llm_tool_grammar: ToolGrammarMode = "auto"
@@ -193,8 +196,14 @@ def load_settings() -> Settings:
     allow_insecure = os.environ.get("VEHICLE_LLM_ALLOW_INSECURE_HTTP") == "1"
     llm_tool_grammar = _parse_tool_grammar(os.environ.get("VEHICLE_LLM_TOOL_GRAMMAR", "auto"))
     llm_url = os.environ.get("VEHICLE_LLM_URL") or Settings.llm_url
+    llm_router_url = os.environ.get("VEHICLE_LLM_ROUTER_URL") or None
+    llm_router_model = os.environ.get("VEHICLE_LLM_ROUTER_MODEL") or None
+    if llm_router_model is not None and llm_router_url is None:
+        raise ValueError("VEHICLE_LLM_ROUTER_MODEL needs VEHICLE_LLM_ROUTER_URL")
     if chat_enabled:
         llm_url = check_llm_url(llm_url, allow_insecure)  # fail at startup on an unsafe URL
+        if llm_router_url is not None:
+            llm_router_url = check_llm_url(llm_router_url, allow_insecure)
     rate = int(os.environ.get("VEHICLE_CHAT_RATE_PER_MIN", Settings.chat_rate_per_min))
     if rate < 1:
         raise ValueError("VEHICLE_CHAT_RATE_PER_MIN must be at least 1")
@@ -225,6 +234,8 @@ def load_settings() -> Settings:
         chat_enabled=chat_enabled,
         llm_url=llm_url,
         llm_model=os.environ.get("VEHICLE_LLM_MODEL") or Settings.llm_model,
+        llm_router_url=llm_router_url,
+        llm_router_model=llm_router_model,
         llm_timeout_s=float(os.environ.get("VEHICLE_LLM_TIMEOUT_S", Settings.llm_timeout_s)),
         llm_allow_insecure_http=allow_insecure,
         llm_tool_grammar=llm_tool_grammar,

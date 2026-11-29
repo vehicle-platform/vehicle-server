@@ -15,18 +15,29 @@ def build_local_provider(settings: Settings) -> Provider:
     """The local llama-server provider: the one client of the default path and the "local" preset.
 
     Choosing "local" explicitly changes nothing (checked URL, llama.cpp prompt caching, the
-    `VEHICLE_LLM_TOOL_GRAMMAR` switch). Raises ValueError for an unsafe `VEHICLE_LLM_URL`.
+    `VEHICLE_LLM_TOOL_GRAMMAR` switch, the optional `VEHICLE_LLM_ROUTER_URL` tool-choice
+    endpoint). Raises ValueError for an unsafe `VEHICLE_LLM_URL` or `VEHICLE_LLM_ROUTER_URL`.
     """
     from vehicle_server.chat.llm import OpenAiCompatLlm
     from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
 
     url = check_llm_url(settings.llm_url, settings.llm_allow_insecure_http)
     llm = OpenAiCompatLlm(url, settings.llm_model, settings.llm_timeout_s, cache_prompt=True)
+    router_llm = None
+    if settings.llm_router_url is not None:  # T52: tool choice on its own endpoint
+        router_url = check_llm_url(settings.llm_router_url, settings.llm_allow_insecure_http)
+        router_llm = OpenAiCompatLlm(
+            router_url,
+            settings.llm_router_model or settings.llm_model,
+            settings.llm_timeout_s,
+            cache_prompt=True,
+        )
     return OpenAICompatibleProvider(
         llm,
         settings.llm_model,
         static_models=True,
         tool_grammar=tool_grammar_flag(settings.llm_tool_grammar),
+        router_llm=router_llm,
     )
 
 

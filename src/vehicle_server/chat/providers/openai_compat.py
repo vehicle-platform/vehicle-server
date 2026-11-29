@@ -24,6 +24,7 @@ class OpenAICompatibleProvider:
         model: str | None = None,
         static_models: bool = False,
         tool_grammar: bool | None = None,
+        router_llm: Llm | None = None,
     ) -> None:
         """`static_models`: list only `model` (the local llama-server) without any request.
 
@@ -31,19 +32,24 @@ class OpenAICompatibleProvider:
         GBNF grammar over the tool name and its arguments. None = only for a llama-server
         client (`is_llama_server`); OpenAI-style strict modes reject optional properties, so
         distributors keep the name-only schema.
+
+        `router_llm` (T52): optional separate client for `choose_tool` (None = reuse `llm`).
         """
         self._llm = llm
+        self._router_llm = router_llm or llm
         self._model = model
         self._static = static_models
         self._grammar = (
-            bool(getattr(llm, "is_llama_server", False)) if tool_grammar is None else tool_grammar
+            bool(getattr(self._router_llm, "is_llama_server", False))
+            if tool_grammar is None
+            else tool_grammar
         )
 
     async def choose_tool(
         self, tools: list[ToolSpec], question: str, session_id: str | None, context: str = ""
     ) -> Plan | None:
         by_name = {spec.name: spec for spec in tools}
-        raw = await self._llm.complete(
+        raw = await self._router_llm.complete(
             build_messages(tools, question, session_id, context=context),
             schema=build_grammar_schema(tools) if self._grammar else build_schema(sorted(by_name)),
             max_tokens=CHOICE_MAX_TOKENS,
@@ -65,3 +71,5 @@ class OpenAICompatibleProvider:
 
     async def aclose(self) -> None:
         await self._llm.aclose()
+        if self._router_llm is not self._llm:
+            await self._router_llm.aclose()
