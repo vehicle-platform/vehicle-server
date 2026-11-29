@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from collections.abc import Sequence
 from functools import cache
 from typing import Any
 
@@ -436,6 +437,12 @@ def _format_mark_note(raw: Any) -> str | None:
     return clean
 
 
+def one_line(raw: Any) -> str | None:
+    """Untrusted outside text (a cited web page title, D-131 item 4) as plain one-line text,
+    cleaned exactly like a rider note."""
+    return _format_mark_note(raw)
+
+
 def _mark_kind_counts(
     values: dict[str, tuple[float, str | None]],
     raw_marks: list[Any],
@@ -607,10 +614,13 @@ def advises_stop(result: Any) -> bool:
     return _flag_true(result, "advise_stop")
 
 
-def output_ok(text: str, result: Any, locale: i18n.Locale) -> bool:
+def output_ok(text: str, result: Any, locale: i18n.Locale, cited: Sequence[str] = ()) -> bool:
     """False for an LLM answer with an internal identifier, a path, excess decimals, a number
-    outside the result, or advice the result does not carry (`advise_stop` for stopping)."""
-    if _INTERNAL.search(text) or not numbers_grounded(text, result, locale):
+    outside the result, or advice the result does not carry (`advise_stop` for stopping).
+
+    `cited`: the returned text of cited web sources (D-131 item 4), a second source of numbers
+    only; advice is still sanctioned by the result alone."""
+    if _INTERNAL.search(text) or not numbers_grounded(text, result, locale, cited):
         return False
     texts = _texts(locale)
     flat = json.dumps(result, ensure_ascii=False, default=str).lower()

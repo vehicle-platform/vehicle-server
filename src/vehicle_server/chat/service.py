@@ -8,7 +8,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from functools import cache
-from typing import Any
+from typing import Any, cast
 
 from vehicle_server import i18n
 from vehicle_server.chat import (
@@ -19,6 +19,7 @@ from vehicle_server.chat import (
     followup,
     guard,
     memorycmd,
+    research,
     templates,
 )
 from vehicle_server.chat import state as convstate
@@ -40,7 +41,7 @@ from vehicle_server.chat.planner import (
     choose_tool,
     system_text,
 )
-from vehicle_server.chat.providers.base import Provider, ProviderError
+from vehicle_server.chat.providers.base import Provider, ProviderError, WebResearcher
 from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
 from vehicle_server.chat.router import CARD_TOPICS, SIGNAL_TOPICS, load_routes
 from vehicle_server.chat.runner import ToolError, ToolRunner, ToolSpec
@@ -187,8 +188,12 @@ class ChatService:
         withheld: frozenset[str] = frozenset(),
         primary_ref: ModelUsed | None = None,
         carry: Carry | None = None,
+        researcher: WebResearcher | None = None,
     ) -> ChatResponse:
-        """`primary` is the caller's own provider (tried first, the default is the fallback);
+        """`researcher` (the caller's Anthropic provider, web research consent on) may add cited
+        web background to an explain answer (D-131 item 4); None keeps every request as before.
+
+        `primary` is the caller's own provider (tried first, the default is the fallback);
         `primary_ref` names it in the response; `withheld` are tool names never offered
         (position tools for a cloud provider)."""
         started = time.monotonic()
@@ -201,7 +206,9 @@ class ChatService:
         choice_bucket: dict[str, Any] = {}
         choice_token = REPORTED_CHOICE.set(choice_bucket)
         try:
-            response = await self._run(request, runner, chain, withheld, carry or Carry())
+            response = await self._run(
+                request, runner, chain, withheld, carry or Carry(), researcher
+            )
         finally:
             REPORTED_CHOICE.reset(choice_token)
             REPORTED_TIMINGS.reset(timings_token)
@@ -226,6 +233,7 @@ class ChatService:
         chain: list[tuple[Provider, ModelUsed]],
         withheld: frozenset[str],
         carry: Carry,
+        researcher: WebResearcher | None = None,
     ) -> ChatResponse:
         locale = request.locale
         command = memorycmd.parse(request.message)
@@ -245,7 +253,7 @@ class ChatService:
         except ToolError as exc:
             log.warning("chat tool step failed: %s", exc)
             return self._finish(self._plain(templates.error(locale), "error"), None, locale, carry)
-        response = await self._phrase(request, plan, result, chain, carry)
+        response = await self._phrase(request, plan, result, chain, carry, researcher)
         if turn.assumed is not None:
             response.answer = answers.with_assumed(response.answer, turn.assumed, locale)
         return self._finish(response, plan, locale, carry, runner_rides=turn.rides)
@@ -456,6 +464,7 @@ class ChatService:
         result: Any,
         chain: list[tuple[Provider, ModelUsed]],
         carry: Carry,
+        researcher: WebResearcher | None = None,
     ) -> ChatResponse:
         locale = request.locale
         call = ToolCall(name=plan.tool, arguments=plan.arguments)
@@ -518,8 +527,17 @@ class ChatService:
         fallback = answers.render(plan, result, locale) or templates.render(
             plan.tool, result, locale
         )
+        text_out = answer or fallback
+        if (
+            explaining
+            and researcher is not None
+            and any(p is cast(Provider, researcher) for p, _ in chain)
+        ):
+            web = await research.web_background(researcher, request.message, result, locale)
+            if web is not None:  # the plain explain answer, then the cited web background
+                text_out = f"{text_out}\n\n{web.render(locale)}"
         return ChatResponse(
-            answer=answer or fallback,
+            answer=text_out,
             source="llm" if answer else "template",
             model=used,
             tool=call,

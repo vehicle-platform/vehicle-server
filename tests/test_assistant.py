@@ -271,6 +271,7 @@ def test_default_settings(world: World) -> None:
         "consent_cloud": False,
         "allow_position": False,
         "updated_utc": None,
+        "consent_web_research": False,
     }
 
 

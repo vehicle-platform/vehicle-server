@@ -25,7 +25,7 @@ from vehicle_server.accounts import AccountStore
 from vehicle_server.auth import is_user, username_of
 from vehicle_server.chat.models import ModelUsed
 from vehicle_server.chat.policy import withheld_tools
-from vehicle_server.chat.providers.base import Provider, ProviderError
+from vehicle_server.chat.providers.base import Provider, ProviderError, WebResearcher
 from vehicle_server.chat.providers.presets import (
     PRESETS,
     InvalidBaseUrl,
@@ -88,6 +88,7 @@ class ProviderOut(BaseModel):
     consent_cloud: bool
     allow_position: bool
     updated_utc: str | None
+    consent_web_research: bool
 
 
 class ProviderIn(BaseModel):
@@ -97,6 +98,13 @@ class ProviderIn(BaseModel):
     api_key: str | None = Field(default=None, max_length=512)
     consent_cloud: bool
     allow_position: bool
+    consent_web_research: bool = Field(
+        default=False,
+        description=(
+            "Explain answers may use the provider's own web search and cite it (D-131 item 4). "
+            "Anthropic only; off by default and whenever a client omits it."
+        ),
+    )
 
 
 class ActiveOut(BaseModel):
@@ -140,6 +148,7 @@ def _out(row: LlmSettings) -> ProviderOut:
         consent_cloud=row.consent_cloud,
         allow_position=row.allow_position,
         updated_utc=row.updated_utc,
+        consent_web_research=row.consent_web_research,
     )
 
 
@@ -184,6 +193,8 @@ def validate_choice(body: ProviderIn) -> tuple[Preset, str | None, str | None]:
             raise _unprocessable(str(exc)) from None
     if preset.kind == "local" and (model or body.api_key):
         raise _unprocessable("the local provider takes no model or key")
+    if body.consent_web_research and preset.kind != "anthropic":
+        raise _unprocessable("web research needs the anthropic provider")
     return preset, model, base_url
 
 
@@ -214,6 +225,7 @@ def save_provider(
         base_url=base_url,
         consent_cloud=body.consent_cloud,
         allow_position=body.allow_position,
+        consent_web_research=body.consent_web_research,
     )
     same_target = (old.provider, old.base_url) == (preset.id, base_url)
     if key is None and same_target:
@@ -503,3 +515,20 @@ def chat_provider(
     if provider is None:
         return None, frozenset(), None
     return provider, withheld_tools(cloud, row.allow_position), _model_ref(preset, row, settings)
+
+
+def chat_researcher(app: Any, caller: str, primary: Provider | None) -> WebResearcher | None:
+    """The caller's provider as the explain-mode web researcher (D-131 item 4), else None.
+
+    Only for a user whose own Anthropic provider is in use for this request (`primary`, built by
+    `chat_provider`) and who turned `consent_web_research` on. Every other case (operator or
+    device token, local model, any other provider, consent off) keeps today's requests.
+    """
+    if primary is None or not is_user(caller) or not isinstance(primary, WebResearcher):
+        return None
+    accounts: AccountStore = app.state.accounts
+    row = LlmSettingsStore(accounts).get(username_of(caller))
+    preset = get_preset(row.provider)
+    if preset is None or preset.kind != "anthropic" or not row.consent_web_research:
+        return None
+    return primary

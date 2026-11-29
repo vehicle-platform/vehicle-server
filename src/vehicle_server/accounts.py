@@ -86,9 +86,22 @@ CREATE TABLE IF NOT EXISTS user_llm_settings (
     key_hint TEXT,
     consent_cloud INTEGER NOT NULL DEFAULT 0,
     allow_position INTEGER NOT NULL DEFAULT 0,
-    updated_utc TEXT NOT NULL
+    updated_utc TEXT NOT NULL,
+    consent_web_research INTEGER NOT NULL DEFAULT 0
 );
 """
+
+# Columns added after a table first shipped: (table, column, declaration). Applied inside the
+# write transaction, so concurrent writers never add a column twice; existing rows take the
+# declared default (D-131 item 4: web research is off for every existing user).
+_ADDED_COLUMNS = (("user_llm_settings", "consent_web_research", "INTEGER NOT NULL DEFAULT 0"),)
+
+
+def _add_missing_columns(conn: sqlite3.Connection) -> None:
+    for table, column, declaration in _ADDED_COLUMNS:
+        present = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in present:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
 
 
 class AccountError(Exception):
@@ -281,6 +294,7 @@ class AccountStore:
             conn.executescript(_SCHEMA)
             conn.execute("BEGIN IMMEDIATE")
             try:
+                _add_missing_columns(conn)
                 yield conn
             except BaseException:
                 conn.execute("ROLLBACK")
