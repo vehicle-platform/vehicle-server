@@ -22,6 +22,7 @@ from vehicle_server.chat.providers.presets import PRESETS
 from vehicle_server.chat.runner import ToolSpec
 from vehicle_server.chat.service import ChatService
 
+from . import chat_request_literals
 from .chat_fakes import FakeToolRunner
 
 # Shapes as vehicle-mcp publishes them (specs.py: trimmed pydantic schemas, enums, bounds).
@@ -287,38 +288,19 @@ def _capture_raw_bytes(
 def test_setting_auto_on_off_wired_to_local_path_and_preset(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, via_preset: bool
 ) -> None:
-    """`auto` reproduces today's request byte-for-byte; `off` uses build_schema; `on` grammar."""
-    # Baseline: today's default OpenAICompatibleProvider(OpenAiCompatLlm(..., cache_prompt=True))
-    baseline_bytes: list[bytes] = []
-    reply = json.dumps({"tool": "list_sessions", "arguments": {}})
-
-    def _base_handler(request: httpx.Request) -> httpx.Response:
-        baseline_bytes.append(request.content)
-        return httpx.Response(200, json={"choices": [{"message": {"content": reply}}]})
-
-    async def _baseline() -> bytes:
-        client = httpx.AsyncClient(transport=httpx.MockTransport(_base_handler))
-        llm = OpenAiCompatLlm(
-            "http://127.0.0.1:8081/v1", "local", 20.0, client=client, cache_prompt=True
-        )
-        prov = OpenAICompatibleProvider(llm, "local", static_models=True)
-        try:
-            await prov.choose_tool(TOOLS, "show me something", None)
-        finally:
-            await prov.aclose()
-        return baseline_bytes[0]
-
-    pinned = asyncio.run(_baseline())
+    """`auto` and `on` send the pinned literal body (chat_request_literals, captured from the code
+    before the setting existed); `off` uses build_schema."""
+    pinned = chat_request_literals.CHOOSE_FOUR_TOOLS
     base = config.Settings(data_dir=tmp_path, api_token="t", max_upload_mb=10, chat_enabled=True)
 
     auto_bytes = _capture_raw_bytes(monkeypatch, base, via_preset)
-    assert auto_bytes == pinned
+    assert json.loads(auto_bytes) == pinned
 
     on_settings = config.Settings(
         data_dir=tmp_path, api_token="t", max_upload_mb=10, chat_enabled=True, llm_tool_grammar="on"
     )
     on_bytes = _capture_raw_bytes(monkeypatch, on_settings, via_preset)
-    assert on_bytes == pinned
+    assert json.loads(on_bytes) == pinned
     assert json.loads(on_bytes)["response_format"]["json_schema"][
         "schema"
     ] == planner.build_grammar_schema(TOOLS)
@@ -331,7 +313,7 @@ def test_setting_auto_on_off_wired_to_local_path_and_preset(
         llm_tool_grammar="off",
     )
     off_bytes = _capture_raw_bytes(monkeypatch, off_settings, via_preset)
-    assert off_bytes != pinned
+    assert json.loads(off_bytes) != pinned
     assert json.loads(off_bytes)["response_format"]["json_schema"][
         "schema"
     ] == planner.build_schema(sorted(t.name for t in TOOLS))

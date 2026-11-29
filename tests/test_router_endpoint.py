@@ -12,12 +12,12 @@ import pytest
 
 from vehicle_server import config
 from vehicle_server.chat import wiring
-from vehicle_server.chat.llm import OpenAiCompatLlm
 from vehicle_server.chat.providers.base import ProviderError
 from vehicle_server.chat.providers.factory import build_provider
-from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
 from vehicle_server.chat.providers.presets import PRESETS
 from vehicle_server.chat.runner import ToolSpec
+
+from . import chat_request_literals
 
 TOOLS = [
     ToolSpec("list_sessions", "List rides.", {"type": "object", "properties": {}}),
@@ -56,42 +56,19 @@ def test_router_url_setting_default_off_and_validation(
 
 
 @pytest.mark.parametrize("via_preset", [False, True])
-def test_default_off_sends_identical_requests(
+def test_default_off_sends_the_pinned_requests(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, via_preset: bool
 ) -> None:
-    """When VEHICLE_LLM_ROUTER_URL is unset, choose_tool and phrase match baseline byte-for-byte."""
+    """Without VEHICLE_LLM_ROUTER_URL both calls go to VEHICLE_LLM_URL with the literal bodies
+    captured before the router setting existed (tests/chat_request_literals.py)."""
     reply_choice = json.dumps({"tool": "list_sessions", "arguments": {}})
+    seen: list[tuple[str, dict[str, Any]]] = []
 
-    def _run_with(
-        build_fn: Any,
-    ) -> list[tuple[str, bytes]]:
-        seen: list[tuple[str, bytes]] = []
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            seen.append((str(request.url), request.content))
-            body = json.loads(request.content)
-            text = reply_choice if "response_format" in body else "Here are your rides."
-            return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
-
-        real_client = httpx.AsyncClient
-        with monkeypatch.context() as mp:
-            mp.setattr(
-                httpx,
-                "AsyncClient",
-                lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw),
-            )
-            asyncio.run(build_fn())
-        return seen
-
-    async def _baseline() -> None:
-        llm = OpenAiCompatLlm("http://127.0.0.1:8081/v1", "local", 20.0, cache_prompt=True)
-        prov = OpenAICompatibleProvider(llm, "local", static_models=True)
-        try:
-            plan = await prov.choose_tool(TOOLS, "list rides", None)
-            assert plan is not None and plan.tool == "list_sessions"
-            assert await prov.phrase([{"role": "user", "content": "hi"}]) == "Here are your rides."
-        finally:
-            await prov.aclose()
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen.append((str(request.url), body))
+        text = reply_choice if "response_format" in body else "Here are your rides."
+        return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
 
     settings = config.Settings(
         data_dir=tmp_path, api_token="t", max_upload_mb=10, chat_enabled=True
@@ -100,27 +77,34 @@ def test_default_off_sends_identical_requests(
     async def _wired() -> None:
         if via_preset:
             prov = build_provider(PRESETS[0], None, None, None, settings)
-            try:
-                plan = await prov.choose_tool(TOOLS, "list rides", None)
-                assert plan is not None and plan.tool == "list_sessions"
-                assert (
-                    await prov.phrase([{"role": "user", "content": "hi"}]) == "Here are your rides."
-                )
-            finally:
-                await prov.aclose()
+            svc = None
         else:
             svc = wiring.build_chat_service(settings)
-            try:
-                plan = await svc._default.choose_tool(TOOLS, "list rides", None)
-                assert plan is not None and plan.tool == "list_sessions"
-                assert (
-                    await svc._default.phrase([{"role": "user", "content": "hi"}])
-                    == "Here are your rides."
-                )
-            finally:
+            prov = svc._default
+        try:
+            plan = await prov.choose_tool(TOOLS, "list rides", None)
+            assert plan is not None and plan.tool == "list_sessions"
+            assert await prov.phrase([{"role": "user", "content": "hi"}]) == "Here are your rides."
+        finally:
+            if svc is not None:
                 await svc.aclose()
+            else:
+                await prov.aclose()
 
-    assert _run_with(_wired) == _run_with(_baseline)
+    real_client = httpx.AsyncClient
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            httpx,
+            "AsyncClient",
+            lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw),
+        )
+        asyncio.run(_wired())
+
+    url = "http://127.0.0.1:8081/v1/chat/completions"
+    assert seen == [
+        (url, chat_request_literals.CHOOSE_LIST_SESSIONS),
+        (url, chat_request_literals.PHRASE_HI),
+    ]
 
 
 @pytest.mark.parametrize("via_preset", [False, True])
