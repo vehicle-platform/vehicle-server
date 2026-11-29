@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from vehicle_server import i18n
 from vehicle_server.chat import answers
 from vehicle_server.chat.eval.spec import Expectation, Item
-from vehicle_server.chat.models import LlmTimings, ToolChoiceStats
+from vehicle_server.chat.models import LlmTimings, ToolChoiceStats, sum_predicted
 from vehicle_server.chat.numbers import numbers_grounded
 
 # Patterns that are wrong in every locale: internal identifiers, file paths, excess precision.
@@ -278,7 +278,6 @@ def _timing_summary(answered: list[ItemScore]) -> dict[str, Any]:
     timed = [s.timings for s in answered if s.timings is not None]
     prompt_n_sum = sum(int(t["prompt_n"]) for t in timed) if timed else None
     cache_n_sum = sum(int(t["cache_n"]) for t in timed) if timed else None
-    pred_vals = [int(t["predicted_n"]) for t in timed if isinstance(t.get("predicted_n"), int)]
     total_prompt = (prompt_n_sum or 0) + (cache_n_sum or 0)
     prompt_ms_vals = [float(t["prompt_ms"]) for t in timed]
     predicted_ms_vals = [float(t["predicted_ms"]) for t in timed]
@@ -286,7 +285,7 @@ def _timing_summary(answered: list[ItemScore]) -> dict[str, Any]:
         "responses": len(timed),
         "prompt_n": prompt_n_sum,
         "cache_n": cache_n_sum,
-        "predicted_n": sum(pred_vals) if pred_vals else None,
+        "predicted_n": sum_predicted(t.get("predicted_n") for t in timed),
         "cached_share": cache_n_sum / total_prompt
         if cache_n_sum is not None and total_prompt
         else None,
@@ -311,7 +310,6 @@ def _tool_choice_summary(answered: list[ItemScore]) -> dict[str, Any]:
     ]
     prompt_vals = [int(c["prompt_n"]) for c in choices if isinstance(c.get("prompt_n"), int)]
     cache_vals = [int(c["cache_n"]) for c in choices if isinstance(c.get("cache_n"), int)]
-    pred_vals = [int(c["predicted_n"]) for c in choices if isinstance(c.get("predicted_n"), int)]
     return {
         "calls": n,
         "args_checked": len(checked),
@@ -326,7 +324,7 @@ def _tool_choice_summary(answered: list[ItemScore]) -> dict[str, Any]:
         "latency_ms_p95": percentile(latencies, 0.95),
         "prompt_n": sum(prompt_vals) if prompt_vals else None,
         "cache_n": sum(cache_vals) if cache_vals else None,
-        "predicted_n": sum(pred_vals) if pred_vals else None,
+        "predicted_n": sum_predicted(c.get("predicted_n") for c in choices),
     }
 
 

@@ -16,6 +16,7 @@ from vehicle_server.chat import planner, wiring
 from vehicle_server.chat.eval import report, scoring, spec
 from vehicle_server.chat.llm import OpenAiCompatLlm
 from vehicle_server.chat.models import ChatRequest
+from vehicle_server.chat.providers.base import ProviderError
 from vehicle_server.chat.providers.factory import build_provider
 from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
 from vehicle_server.chat.providers.presets import PRESETS
@@ -449,3 +450,50 @@ def test_tool_choice_telemetry_arg_validity_invalid_fallback_and_eval_report() -
     assert "tool-choice argument validity" in md
     assert "tool-choice latency p50 / p95" in md
     assert "| tool-choice invalid / provider error / keyword fallback | 33% (1/3) / 0/3 /" in md
+
+
+def test_choice_scratch_is_cleared_between_providers() -> None:
+    """Provider 1 returns an invalid choice, provider 2 fails on transport: the outcome is
+    'error', not the earlier provider's 'invalid'."""
+
+    class _InvalidThenFail:
+        async def choose_tool(
+            self, tools: list[ToolSpec], message: str, session_id: str | None, context: str = ""
+        ) -> planner.Plan | None:
+            try:
+                planner.parse_choice('{"tool": "invented", "arguments": {}}', {}, session_id)
+            except planner.InvalidChoice as exc:
+                raise ProviderError(f"unusable tool choice: {exc}", "bad_response") from None
+            return None
+
+    class _TransportError:
+        async def choose_tool(
+            self, tools: list[ToolSpec], message: str, session_id: str | None, context: str = ""
+        ) -> planner.Plan | None:
+            raise ProviderError("connection refused", "network")
+
+    bucket: dict[str, Any] = {}
+    token = planner.REPORTED_CHOICE.set(bucket)
+    try:
+        plan = asyncio.run(
+            planner.choose_tool(
+                [_InvalidThenFail(), _TransportError()],  # type: ignore[list-item]
+                TOOLS,
+                "tell me something ambiguous",
+                None,
+            )
+        )
+    finally:
+        planner.REPORTED_CHOICE.reset(token)
+    assert plan is None
+    assert bucket["outcome"] == "error"
+    assert "invalid" not in bucket and "args_unchanged" not in bucket
+
+
+def test_sum_predicted_ignores_missing_counters() -> None:
+    from vehicle_server.chat.models import sum_predicted
+
+    assert sum_predicted([]) is None
+    assert sum_predicted([None, None]) is None
+    assert sum_predicted([None, 7, 0, 5]) == 12
+    assert sum_predicted([True, "9", 3]) == 3  # only real ints count
