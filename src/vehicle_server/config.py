@@ -26,12 +26,9 @@ def tool_grammar_flag(mode: ToolGrammarMode) -> bool | None:
 
 def _parse_tool_grammar(raw: str) -> ToolGrammarMode:
     value = raw.strip().lower() or "auto"
-    if value == "auto":
-        return "auto"
-    if value == "on":
-        return "on"
-    if value == "off":
-        return "off"
+    for mode in TOOL_GRAMMAR_MODES:
+        if value == mode:
+            return mode
     raise ValueError("VEHICLE_LLM_TOOL_GRAMMAR must be one of auto, on, off")
 
 

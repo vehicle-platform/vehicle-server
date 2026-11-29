@@ -466,3 +466,4 @@ def test_tool_choice_telemetry_arg_validity_invalid_fallback_and_eval_report() -
     )
     assert "tool-choice argument validity" in md
     assert "tool-choice latency p50 / p95" in md
+    assert "| tool-choice invalid / provider error / keyword fallback | 33% (1/3) / 0/3 /" in md

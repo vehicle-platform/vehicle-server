@@ -90,6 +90,7 @@ def _tool_choice_rows(scores: dict[str, Any]) -> list[str]:
     valid = f"{_pct(tc.get('arg_validity_rate'))} ({tc['valid_args']}/{tc['args_checked']})"
     inv = f"{_pct(tc.get('invalid_rate'))} ({tc['invalid_choices']}/{calls})"
     fb = f"{_pct(tc.get('fallback_rate'))} ({tc['fallbacks']}/{calls})"
+    err = f"{tc['errors']}/{calls}"
     lat = f"{_ms(tc.get('latency_ms_p50'))} / {_ms(tc.get('latency_ms_p95'))}"
     prompt_n, cache_n, pred_n = tc.get("prompt_n"), tc.get("cache_n"), tc.get("predicted_n")
     toks = (
@@ -100,7 +101,7 @@ def _tool_choice_rows(scores: dict[str, Any]) -> list[str]:
     return [
         f"| tool-choice LLM calls | {calls} |",
         f"| tool-choice argument validity | {valid} |",
-        f"| tool-choice invalid / keyword fallback | {inv} / {fb} |",
+        f"| tool-choice invalid / provider error / keyword fallback | {inv} / {err} / {fb} |",
         f"| tool-choice latency p50 / p95 | {lat} |",
         f"| tool-choice tokens | {toks} |",
     ]
