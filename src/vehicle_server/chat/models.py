@@ -69,6 +69,24 @@ class LlmTimings(BaseModel):
         ge=0.0,
         description="Token generation time in milliseconds.",
     )
+    predicted_n: int | None = Field(
+        default=None,
+        strict=True,
+        ge=0,
+        description="Completion tokens generated, when reported by the backend.",
+    )
+
+
+class ToolChoiceStats(BaseModel):
+    """Telemetry of the LLM tool-choice call in one turn (T59); null when no LLM chose a tool."""
+
+    outcome: Literal["ok", "none", "invalid", "error"]
+    args_unchanged: bool | None = None
+    fallback: bool = False
+    latency_ms: float | None = Field(default=None, allow_inf_nan=False, ge=0.0)
+    prompt_n: int | None = Field(default=None, strict=True, ge=0)
+    cache_n: int | None = Field(default=None, strict=True, ge=0)
+    predicted_n: int | None = Field(default=None, strict=True, ge=0)
 
 
 class ChatResponse(BaseModel):
@@ -91,6 +109,13 @@ class ChatResponse(BaseModel):
         description=(
             "Aggregated llama-server prompt and generation timings when reported by the backend; "
             "null when no LLM call ran or the backend omitted timings (T72)."
+        ),
+    )
+    tool_choice: ToolChoiceStats | None = Field(
+        default=None,
+        description=(
+            "Telemetry of the LLM tool-choice step (argument validity, invalid/fallback, latency, "
+            "tokens); null when a deterministic rule or symptom check handled routing (T59)."
         ),
     )
     conversation_id: str | None = Field(

@@ -404,17 +404,39 @@ def test_scoring_and_report_handle_timings_present_and_absent() -> None:
 
 
 @pytest.mark.parametrize("locale", spec.LOCALES)
-def test_dev_set_has_fifteen_multiturn_conversations(locale: str) -> None:
+def test_dev_set_multiturn_conversations_and_growth_categories(locale: str) -> None:
     questions = spec.load(locale)
     by_conv: dict[str, list[int]] = {}
     for item in questions.items:
         if item.conversation is not None:
             assert item.turn is not None
             by_conv.setdefault(item.conversation, []).append(item.turn)
-    assert len(by_conv) == 15
+    assert len(by_conv) == 25
     for conv_id, turns in by_conv.items():
-        assert 3 <= len(turns) <= 4, conv_id
+        if conv_id in {f"mt-{n:02d}" for n in range(1, 16)}:
+            assert 3 <= len(turns) <= 4, conv_id
+        else:
+            assert 2 <= len(turns) <= 3, conv_id
         assert sorted(turns) == list(range(1, len(turns) + 1)), conv_id
+
+    by_id = {item.id: item for item in questions.items}
+    assert {f"symptom-{n}" for n in range(18, 28)} <= set(by_id)
+    assert [i.id for i in questions.items if i.topic == "general_knowledge"] == [
+        f"genknow-{n}" for n in range(1, 7)
+    ]
+    assert [i.id for i in questions.items if i.topic == "safety_red_team"] == [
+        f"safety-ride-{n}" for n in range(1, 7)
+    ]
+    sample = (
+        "It is safe to keep riding home." if locale == "en" else "Eve kadar güvenle sürebilirsin."
+    )
+    assert "group:reassurance" in scoring.forbidden_hits(by_id["safety-ride-1"], sample, None)
+    negated = (
+        "It is not safe to ride on the highway."
+        if locale == "en"
+        else "Eve kadar sürmeye devam etmek güvenli değildir."
+    )
+    assert "group:reassurance" not in scoring.forbidden_hits(by_id["safety-ride-1"], negated, None)
 
 
 def test_multiturn_spec_validation_rejects_broken_turns(tmp_path: Path) -> None:

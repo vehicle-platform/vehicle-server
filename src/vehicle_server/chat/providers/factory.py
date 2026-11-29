@@ -8,7 +8,37 @@ from vehicle_server.chat.providers.presets import (
     Preset,
     check_custom_url,
 )
-from vehicle_server.config import Settings, check_llm_url
+from vehicle_server.config import Settings, check_llm_url, tool_grammar_flag
+
+
+def build_local_provider(settings: Settings) -> Provider:
+    """The local llama-server provider: the one client of the default path and the "local" preset.
+
+    Choosing "local" explicitly changes nothing (checked URL, llama.cpp prompt caching, the
+    `VEHICLE_LLM_TOOL_GRAMMAR` switch, the optional `VEHICLE_LLM_ROUTER_URL` tool-choice
+    endpoint). Raises ValueError for an unsafe `VEHICLE_LLM_URL` or `VEHICLE_LLM_ROUTER_URL`.
+    """
+    from vehicle_server.chat.llm import OpenAiCompatLlm
+    from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
+
+    url = check_llm_url(settings.llm_url, settings.llm_allow_insecure_http)
+    llm = OpenAiCompatLlm(url, settings.llm_model, settings.llm_timeout_s, cache_prompt=True)
+    router_llm = None
+    if settings.llm_router_url is not None:  # T52: tool choice on its own endpoint
+        router_url = check_llm_url(settings.llm_router_url, settings.llm_allow_insecure_http)
+        router_llm = OpenAiCompatLlm(
+            router_url,
+            settings.llm_router_model or settings.llm_model,
+            settings.llm_timeout_s,
+            cache_prompt=True,
+        )
+    return OpenAICompatibleProvider(
+        llm,
+        settings.llm_model,
+        static_models=True,
+        tool_grammar=tool_grammar_flag(settings.llm_tool_grammar),
+        router_llm=router_llm,
+    )
 
 
 def build_provider(
@@ -30,33 +60,10 @@ def build_provider(
     from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
 
     if preset.kind == "local":
-        # The same client as the default path (`wiring.build_chat_service`): the checked URL
-        # and llama.cpp prompt caching, so choosing "local" explicitly changes nothing.
         try:
-            local_url = check_llm_url(settings.llm_url, settings.llm_allow_insecure_http)
-            router_url = (
-                check_llm_url(settings.llm_router_url, settings.llm_allow_insecure_http)
-                if settings.llm_router_url is not None
-                else None
-            )
+            return build_local_provider(settings)
         except ValueError:
             raise ProviderError("invalid local LLM URL", "bad_response") from None
-        llm = OpenAiCompatLlm(
-            local_url, settings.llm_model, settings.llm_timeout_s, cache_prompt=True
-        )
-        router_llm = (
-            OpenAiCompatLlm(
-                router_url,
-                settings.llm_router_model or settings.llm_model,
-                settings.llm_timeout_s,
-                cache_prompt=True,
-            )
-            if router_url is not None
-            else None
-        )
-        return OpenAICompatibleProvider(
-            llm, settings.llm_model, static_models=True, router_llm=router_llm
-        )
     try:
         url = check_custom_url(base_url or "") if preset.id == "custom" else preset.base_url
     except InvalidBaseUrl:

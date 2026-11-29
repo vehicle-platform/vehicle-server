@@ -82,6 +82,31 @@ def _turn_rows(scores: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _tool_choice_rows(scores: dict[str, Any]) -> list[str]:
+    tc = scores.get("tool_choice") if isinstance(scores.get("tool_choice"), dict) else None
+    if not tc or not tc.get("calls"):
+        return []
+    calls = tc["calls"]
+    valid = f"{_pct(tc.get('arg_validity_rate'))} ({tc['valid_args']}/{tc['args_checked']})"
+    inv = f"{_pct(tc.get('invalid_rate'))} ({tc['invalid_choices']}/{calls})"
+    fb = f"{_pct(tc.get('fallback_rate'))} ({tc['fallbacks']}/{calls})"
+    err = f"{tc['errors']}/{calls}"
+    lat = f"{_ms(tc.get('latency_ms_p50'))} / {_ms(tc.get('latency_ms_p95'))}"
+    prompt_n, cache_n, pred_n = tc.get("prompt_n"), tc.get("cache_n"), tc.get("predicted_n")
+    toks = (
+        f"prompt {prompt_n} (+{cache_n} cached) / completion {pred_n}"
+        if prompt_n is not None and cache_n is not None and pred_n is not None
+        else "n/a"
+    )
+    return [
+        f"| tool-choice LLM calls | {calls} |",
+        f"| tool-choice argument validity | {valid} |",
+        f"| tool-choice invalid / provider error / keyword fallback | {inv} / {err} / {fb} |",
+        f"| tool-choice latency p50 / p95 | {lat} |",
+        f"| tool-choice tokens | {toks} |",
+    ]
+
+
 def _suite_lines(run: dict[str, Any]) -> list[str]:
     meta, s = run["meta"], run["scores"]
     suite_prefix = f"Suite `{meta['suite']}`, " if meta.get("suite") else ""
@@ -99,6 +124,7 @@ def _suite_lines(run: dict[str, Any]) -> list[str]:
         f"| LLM answers / template fallbacks | {s['llm_answers']} / {s['guard_fallbacks']} |",
         f"| latency p50 / p95 | {_secs(s['latency_p50_ms'])} / {_secs(s['latency_p95_ms'])} |",
         *_timings_rows(s),
+        *_tool_choice_rows(s),
         f"| request errors | {s['errors']} |",
         "",
         "| topic | questions | tool ok | facts hit |",

@@ -50,6 +50,10 @@ def test_router_url_setting_default_off_and_validation(
     monkeypatch.setenv("VEHICLE_LLM_ALLOW_INSECURE_HTTP", "1")
     assert config.load_settings().llm_router_url == "http://example.test:8082/v1"
 
+    monkeypatch.delenv("VEHICLE_LLM_ROUTER_URL")
+    with pytest.raises(ValueError, match="VEHICLE_LLM_ROUTER_MODEL needs VEHICLE_LLM_ROUTER_URL"):
+        config.load_settings()
+
 
 @pytest.mark.parametrize("via_preset", [False, True])
 def test_default_off_sends_identical_requests(
@@ -126,7 +130,6 @@ def test_split_router_url_routes_and_phrases_on_distinct_endpoints(
     """When set, choose_tool hits VEHICLE_LLM_ROUTER_URL and phrase hits VEHICLE_LLM_URL."""
     seen: list[tuple[str, str]] = []
     closed_clients = {"n": 0}
-    real_client = httpx.AsyncClient
 
     class _TrackingClient(httpx.AsyncClient):
         async def aclose(self) -> None:
@@ -191,7 +194,6 @@ def test_split_router_url_routes_and_phrases_on_distinct_endpoints(
         ("http://127.0.0.1:8081/v1/chat/completions", "phraser-1.5b"),
     ]
     assert closed_clients["n"] == 2
-    assert real_client is not None
 
 
 def test_local_preset_rejects_unsafe_router_url(tmp_path: Path) -> None:

@@ -6,9 +6,30 @@ import ipaddress
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from vehicle_server.auth import OPERATOR, load_device_entries
+
+ToolGrammarMode = Literal["auto", "on", "off"]
+TOOL_GRAMMAR_MODES: tuple[ToolGrammarMode, ...] = ("auto", "on", "off")
+
+
+def tool_grammar_flag(mode: ToolGrammarMode) -> bool | None:
+    """`auto` -> None (llama-server only), `on` -> True, `off` -> False."""
+    if mode == "on":
+        return True
+    if mode == "off":
+        return False
+    return None
+
+
+def _parse_tool_grammar(raw: str) -> ToolGrammarMode:
+    value = raw.strip().lower() or "auto"
+    for mode in TOOL_GRAMMAR_MODES:
+        if value == mode:
+            return mode
+    raise ValueError("VEHICLE_LLM_TOOL_GRAMMAR must be one of auto, on, off")
 
 
 @dataclass(frozen=True)
@@ -98,6 +119,7 @@ class Settings:
     llm_router_model: str | None = None
     llm_timeout_s: float = 20.0
     llm_allow_insecure_http: bool = False
+    llm_tool_grammar: ToolGrammarMode = "auto"
     mcp_command: str = "vehicle-mcp"
     chat_self_url: str = "http://127.0.0.1:8000"
     chat_rate_per_min: int = 10
@@ -172,8 +194,12 @@ def load_settings() -> Settings:
         raise ValueError("VEHICLE_CHAT_HISTORY_MESSAGES must be '0' or '1'")
     chat_history_messages = raw_history == "1"
     allow_insecure = os.environ.get("VEHICLE_LLM_ALLOW_INSECURE_HTTP") == "1"
+    llm_tool_grammar = _parse_tool_grammar(os.environ.get("VEHICLE_LLM_TOOL_GRAMMAR", "auto"))
     llm_url = os.environ.get("VEHICLE_LLM_URL") or Settings.llm_url
     llm_router_url = os.environ.get("VEHICLE_LLM_ROUTER_URL") or None
+    llm_router_model = os.environ.get("VEHICLE_LLM_ROUTER_MODEL") or None
+    if llm_router_model is not None and llm_router_url is None:
+        raise ValueError("VEHICLE_LLM_ROUTER_MODEL needs VEHICLE_LLM_ROUTER_URL")
     if chat_enabled:
         llm_url = check_llm_url(llm_url, allow_insecure)  # fail at startup on an unsafe URL
         if llm_router_url is not None:
@@ -209,9 +235,10 @@ def load_settings() -> Settings:
         llm_url=llm_url,
         llm_model=os.environ.get("VEHICLE_LLM_MODEL") or Settings.llm_model,
         llm_router_url=llm_router_url,
-        llm_router_model=os.environ.get("VEHICLE_LLM_ROUTER_MODEL") or None,
+        llm_router_model=llm_router_model,
         llm_timeout_s=float(os.environ.get("VEHICLE_LLM_TIMEOUT_S", Settings.llm_timeout_s)),
         llm_allow_insecure_http=allow_insecure,
+        llm_tool_grammar=llm_tool_grammar,
         mcp_command=os.environ.get("VEHICLE_MCP_COMMAND") or Settings.mcp_command,
         chat_self_url=os.environ.get("VEHICLE_CHAT_SELF_URL") or Settings.chat_self_url,
         chat_rate_per_min=rate,
