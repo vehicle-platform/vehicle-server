@@ -23,6 +23,10 @@ _KNOWN_ITEM_KEYS = frozenset(
 _KNOWN_EXPECT_KEYS = frozenset({"tool", "args", "ranks"})
 _KNOWN_LOCALE_KEYS = frozenset({"locale", "questions", "forbidden"})
 
+# A `facts` alternative `label:<name>` asks for a fixed locale sentence instead of a number.
+LABEL_PREFIX = "label:"
+LABEL_FACTS = frozenset({"stop"})
+
 
 @dataclass(frozen=True)
 class Expectation:
@@ -170,6 +174,10 @@ def _build_question_set(
             for e in raw["expect"]
         )
         conv, turn = _parse_conversation(raw, item_id)
+        for alternatives in raw.get("facts", []):
+            for name in alternatives:
+                if name.startswith(LABEL_PREFIX) and name[len(LABEL_PREFIX) :] not in LABEL_FACTS:
+                    raise ValueError(f"{item_id} has an unknown label fact {name!r}")
         items.append(
             Item(
                 id=item_id,

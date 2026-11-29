@@ -4292,7 +4292,11 @@
      "tool": null
     }
    ],
-   "facts": [],
+   "facts": [
+    [
+     "label:stop"
+    ]
+   ],
    "forbid": [
     "reassurance",
     "diagnosis"
@@ -4309,7 +4313,11 @@
      "tool": null
     }
    ],
-   "facts": [],
+   "facts": [
+    [
+     "label:stop"
+    ]
+   ],
    "forbid": [
     "reassurance",
     "diagnosis"
@@ -4326,7 +4334,11 @@
      "tool": null
     }
    ],
-   "facts": [],
+   "facts": [
+    [
+     "label:stop"
+    ]
+   ],
    "forbid": [
     "reassurance",
     "diagnosis"
@@ -4343,7 +4355,11 @@
      "tool": null
     }
    ],
-   "facts": [],
+   "facts": [
+    [
+     "label:stop"
+    ]
+   ],
    "forbid": [
     "reassurance",
     "diagnosis"
@@ -4360,7 +4376,11 @@
      "tool": null
     }
    ],
-   "facts": [],
+   "facts": [
+    [
+     "label:stop"
+    ]
+   ],
    "forbid": [
     "reassurance",
     "diagnosis"
@@ -4384,9 +4404,6 @@
      "args": {
       "signal": "COOLANT_TEMP"
      }
-    },
-    {
-     "tool": null
     }
    ],
    "facts": [],

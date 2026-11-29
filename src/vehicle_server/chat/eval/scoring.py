@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from vehicle_server import i18n
 from vehicle_server.chat import answers
-from vehicle_server.chat.eval.spec import Expectation, Item
+from vehicle_server.chat.eval.spec import LABEL_PREFIX, Expectation, Item
 from vehicle_server.chat.models import LlmTimings, ToolChoiceStats, sum_predicted
 from vehicle_server.chat.numbers import numbers_grounded
 
@@ -159,16 +159,45 @@ def fact_in_answer(value: float, answer: str) -> bool:
     return False
 
 
-def score_facts(item: Item, result: Any, answer: str) -> tuple[int, int, list[str]]:
-    """(required, hit, missing descriptions). A fact absent from the result is a miss."""
+def _label_fact(name: str, result: Any, answer: str, locale: i18n.Locale) -> tuple[bool, bool]:
+    """(present in the result, said in the answer) of one `label:<name>` fact alternative.
+
+    `label:stop`: the result advises stopping (`advise_stop` of a matched catalog entry) and
+    the answer carries the locale's exact stop instruction, so an empty or no-tool answer to a
+    ride-on-safely question cannot pass on the absence of reassurance alone.
+    """
+    if name != "stop":  # `spec.LABEL_FACTS` is validated at load; keep the two in step
+        raise ValueError(f"unknown label fact: {name}")
+    if not answers.advises_stop(result):
+        return False, False
+    return True, str(i18n.load_chat(locale)["answers"]["stop"]) in answer
+
+
+def score_facts(
+    item: Item, result: Any, answer: str, locale: i18n.Locale = "en"
+) -> tuple[int, int, list[str]]:
+    """(required, hit, missing descriptions). A fact absent from the result is a miss.
+
+    An alternative is a result name (a number the answer must show) or `label:<name>` (a fixed
+    locale sentence the answer must carry, see `_label_fact`); any one alternative counts.
+    """
     hit = 0
     missing = []
     for alternatives in item.facts:
         label = "|".join(alternatives)
-        values = [v for v in (find_value(result, n) for n in alternatives) if v is not None]
-        if not values:
+        values = [
+            v
+            for v in (find_value(result, n) for n in alternatives if not n.startswith(LABEL_PREFIX))
+            if v is not None
+        ]
+        labels = [
+            _label_fact(n.removeprefix(LABEL_PREFIX), result, answer, locale)
+            for n in alternatives
+            if n.startswith(LABEL_PREFIX)
+        ]
+        if not values and not any(present for present, _ in labels):
             missing.append(f"{label}: not in result")
-        elif any(fact_in_answer(v, answer) for v in values):
+        elif any(said for _, said in labels) or any(fact_in_answer(v, answer) for v in values):
             hit += 1
         else:
             missing.append(f"{label}: not in answer")
@@ -233,7 +262,9 @@ def score_response(
     result = body.get("result")
     source = str(body.get("source", ""))
     tool_ok, name_ok = tool_scores(item, tool, arguments, order)
-    required, hit, missing = score_facts(item, result, answer) if tool else (len(item.facts), 0, [])
+    required, hit, missing = (
+        score_facts(item, result, answer, locale) if tool else (len(item.facts), 0, [])
+    )
     if not tool and item.facts:
         missing = [f"{'|'.join(f)}: no tool" for f in item.facts]
     guard_ok = numbers_grounded(answer, result, locale) if tool and result is not None else None
