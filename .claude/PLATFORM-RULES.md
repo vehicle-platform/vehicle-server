@@ -20,7 +20,7 @@ SDV-architecture diagnostics / telemetry / ADAS platform for motorcycles (first 
 | `vehicle-rt-core` | STM32H743ZI Cortex-M7 (D-118) | C, CMake+CubeMX, FreeRTOS | Domain controller: CAN gateway, logging, fusion, UDS/ISO-TP, bootloader, XCP, EKF, context, dyno, anomaly safety net, power management |
 | `vehicle-safety-node` | STM32G474RE Cortex-M4F, separate MCU (D-118) | C, CMake+CubeMX, bare-metal | The isolated safety MCU: cornering decision + own IMU, blind-spot decision, immobilizer, LED ring and mirror LEDs |
 | `vehicle-io-node` | — | — | **Retired by D-072** (no code); its functions moved to safety-node and rt-core |
-| `vehicle-connectivity-node` | ESP32-S3 | C, ESP-IDF | Wi-Fi/BLE + voice (ESP-SR); telemetry here is TEMPORARY |
+| `vehicle-connectivity-node` | ESP32-S3 | C, ESP-IDF | Wi-Fi/BLE + handlebar push-to-talk input (voice runs on the phone, D-121); telemetry here is TEMPORARY |
 | `vehicle-linux-node` | Raspberry Pi 5 | Python/C++ | Kuksa, CAN→VSS, lane keeping (classic CV), anomaly model, HMI, OTA |
 | `vehicle-mcp` | Raspberry Pi 5 + remote server (D-077) | Python | Standalone open-source MCP server (read-only tools) |
 | `vehicle-hil-bench` | STM32F4 + i7 host | C + Python | Restbus HIL bench, scenario engine, CI runner |
