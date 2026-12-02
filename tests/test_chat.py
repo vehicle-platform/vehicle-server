@@ -820,6 +820,7 @@ def test_default_chat_response_key_set_is_pinned(tmp_path: Path) -> None:
         "tool_choice",
         "conversation_id",
         "chips",
+        "sources",
     }
     assert set(body["timings"]) == {
         "prompt_n",

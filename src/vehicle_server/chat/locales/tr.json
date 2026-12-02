@@ -208,6 +208,20 @@
     ],
     "stat_mean": [
       "ortalama"
+    ],
+    "knowledge": [
+      "nedir",
+      "nelerdir",
+      "nasil$",
+      "nasil calis",
+      "nasil yap",
+      "aciklar misin",
+      "acikla",
+      "farki",
+      "arasindaki fark",
+      "ne icin",
+      "nicin",
+      "anlat"
     ]
   },
   "answers": {
@@ -224,7 +238,8 @@
     "generic_fault": "Katalog kaydı",
     "generic_reference": "Kaynak",
     "knowledge_unavailable": "Kaynak kütüphanesi şu an kullanılamıyor.",
-    "knowledge_none": "Eşleşen bir kaynak bulunamadı.",
+    "knowledge_none": "Bilgi kütüphanesinde bu konuda bir şey yok, tahmin yürütmeyeceğim.",
+    "knowledge_task": "Görev: yalnızca yukarıdaki pasajlara dayanarak en fazla 3 kısa cümleyle yanıtla. Pasajlar soruyu karşılamıyorsa bilgi kütüphanesinde bu konuda bir şey olmadığını söyle. Sayıları yalnızca pasajlardan al. Teşhis koyma.",
     "knowledge_found": "Kaynak kütüphanesinden (teşhis değil): {items}.",
     "stat_min": "en düşük {v}",
     "stat_mean": "ortalama {v}",
