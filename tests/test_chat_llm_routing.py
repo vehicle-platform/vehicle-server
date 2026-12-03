@@ -141,8 +141,7 @@ def test_chat_eval_questions_classification() -> None:
 
 
 def test_flag_off_changes_nothing() -> None:
-    cloud = Cloud()
-    reply = run_chat("What is the capital of France?", cloud, flag=False)
+    reply = run_chat("What is the capital of France?", None, flag=False)
     assert reply.source == "unsupported"
     assert reply.model is None
 
@@ -295,7 +294,7 @@ def test_tool_result_with_position_is_dropped_before_the_cloud_prompt() -> None:
     runner = FakeRunner({"get_ride_summary": result, "list_sessions": SESSIONS})
     cloud = Cloud("The ride was 12 km.")
     cloud.plan = Plan("get_ride_summary", {})
-    reply = run_chat("zzz qqq xxx", cloud, flag=False, runner=runner)
+    reply = run_chat("zzz qqq xxx motorcycle", cloud, flag=False, runner=runner)
     assert reply.source in ("llm", "template")
     blob = " ".join(cloud.prompts)
     for leak in ("41.0082", "28.9784", "77.25", "41.0001", "Atatürk", "alice", "20260101-1200"):
@@ -409,15 +408,15 @@ def test_user_switch_off_never_sends_a_general_question_to_the_cloud() -> None:
 def test_master_flag_off_beats_the_user_switch() -> None:
     cloud = Cloud("Paris.")
     reply = run_chat("What is the capital of France?", cloud, flag=False, user=True)
-    assert reply.source == "unsupported" and "Paris" not in reply.answer
-    assert not any("general-knowledge" in p for p in cloud.prompts)
+    assert reply.source == "template" and "Paris" not in reply.answer
+    assert not cloud.prompts  # a configured cloud provider is never called for a general question
 
 
 def test_user_switch_off_bike_questions_still_use_the_cloud_provider() -> None:
     cloud = Cloud("The ride was 12 km.")
     cloud.plan = Plan("get_ride_summary", {})
     runner = FakeRunner({"get_ride_summary": SUMMARY, "list_sessions": SESSIONS})
-    reply = run_chat("zzz qqq xxx", cloud, flag=True, user=False, runner=runner)
+    reply = run_chat("zzz qqq xxx motorcycle", cloud, flag=True, user=False, runner=runner)
     assert reply.source in ("llm", "template") and cloud.prompts
 
 

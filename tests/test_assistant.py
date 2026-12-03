@@ -499,7 +499,9 @@ def make_chat(tmp_path: Path, default: FakeLlm, user_provider: FakeProvider, **k
     return w
 
 
-def ask(w: World, token: str, message: str = "bana yardımcı ol lütfen") -> dict[str, Any]:
+def ask(
+    w: World, token: str, message: str = "bana motorum için yardımcı ol lütfen"
+) -> dict[str, Any]:
     resp = w.client().post("/chat", headers=bearer(token), json={"message": message})
     assert resp.status_code == 200, resp.text
     return dict(resp.json())

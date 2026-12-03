@@ -187,3 +187,63 @@ def test_general_eval_measures_guard_only_and_counts_labels() -> None:
             item["correct"] = True
     again = general.summarize(payload["items"])["en"]
     assert again["accepted_correct_rate"] == 1.0
+
+
+# ------------------------------------------------ never a cloud call without the user switch
+
+GENERAL = [
+    ("What is the capital of France?", "en"),
+    ("Who wrote the novel War and Peace?", "en"),
+    ("Fransa'nın başkenti neresi?", "tr"),
+    ("Gökyüzü neden mavidir?", "tr"),
+]
+
+
+class CountingCloud(Cloud):
+    """Fails the test's assumption loudly: counts every provider call."""
+
+    def __init__(self) -> None:
+        super().__init__("Paris.")
+        self.calls = 0
+
+    async def choose_tool(self, *a, **k):  # type: ignore[no-untyped-def]
+        self.calls += 1
+        return await super().choose_tool(*a, **k)
+
+    async def phrase(self, *a, **k):  # type: ignore[no-untyped-def]
+        self.calls += 1
+        return await super().phrase(*a, **k)
+
+
+@pytest.mark.parametrize("question,locale", GENERAL)
+@pytest.mark.parametrize("guard", [None, CFG])
+def test_user_switch_off_never_calls_a_configured_cloud_provider(
+    question: str, locale: str, guard: GuardConfig | None
+) -> None:
+    cloud = CountingCloud()
+    llm = local("I do not know.")
+    reply = run_chat(question, cloud, flag=True, user=False, local=llm, guard=guard, locale=locale)
+    assert cloud.calls == 0 and not cloud.prompts
+    if guard is None:
+        assert reply.source == "template" and llm.calls == []
+    else:
+        assert reply.model is not None and reply.model.provider_id == "local"
+        assert "Paris" not in reply.answer
+
+
+@pytest.mark.parametrize("question,locale", GENERAL)
+def test_master_flag_off_never_calls_a_configured_cloud_provider(
+    question: str, locale: str
+) -> None:
+    cloud = CountingCloud()
+    run_chat(question, cloud, flag=False, user=True, local=local("x"), guard=None, locale=locale)
+    assert cloud.calls == 0
+
+
+def test_bike_question_with_user_switch_off_still_uses_the_cloud_tool_choice() -> None:
+    from .test_chat import SESSIONS, SUMMARY, FakeRunner
+
+    cloud = CountingCloud()
+    runner = FakeRunner({"get_ride_summary": SUMMARY, "list_sessions": SESSIONS})
+    run_chat("zzz qqq xxx motorcycle", cloud, flag=True, user=False, runner=runner, guard=CFG)
+    assert cloud.calls > 0

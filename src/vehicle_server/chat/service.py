@@ -285,7 +285,7 @@ class ChatService:
         if (
             plan.tool == "search_knowledge"
             and not sources
-            and self._general_wanted(turn)
+            and self._general_wanted(chain)
             and classify.is_general(
                 request.message, {t.name for t in tools}, locale, knowledge_miss=True
             )
@@ -318,7 +318,7 @@ class ChatService:
             return self._finish(self._plain(text, "template"), None, locale, carry)
         if (
             resolution is None
-            and self._general_wanted(turn)
+            and self._general_wanted(chain)
             and classify.is_general(request.message, names, locale)
         ):
             # a complaint the symptom matcher knows is a bike question, never a cloud one
@@ -361,10 +361,16 @@ class ChatService:
                 return self._finish(none, None, locale, carry)
         return plan
 
-    def _general_wanted(self, turn: _Turn) -> bool:
-        """General questions take their own path when the cloud may answer them or the guarded
-        local answer is on; with both off nothing changes for any question."""
-        return turn.cloud_ok or self._offline is not None
+    def _general_wanted(self, chain: list[tuple[Provider, ModelUsed]]) -> bool:
+        """General questions take their own path (never a cloud tool choice) when the cloud
+        may answer them, the guarded local answer is on, the master flag is on, or the caller
+        has a non-local provider configured: whichever switch is off, such a question is
+        answered locally or with the fixed sentence, never sent to a cloud provider."""
+        return (
+            self._cloud_general
+            or self._offline is not None
+            or any(ref.provider_id != "local" for _, ref in chain)
+        )
 
     async def _general(self, turn: _Turn, chain: list[tuple[Provider, ModelUsed]]) -> ChatResponse:
         """A general-knowledge answer (D-149 item 2): the caller's cloud provider when the user

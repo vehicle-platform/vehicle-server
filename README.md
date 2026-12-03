@@ -472,8 +472,12 @@ router. The cloud path is **off by default** until Q-046 (the cloud host) is dec
 `VEHICLE_CHAT_CLOUD_GENERAL=1` is the master switch; each user also has their own switch
 (`cloud_general`, default off), and **both** must be on before a general question leaves the
 server. Independently, the local model may answer a general question best-effort through a guard
-(see "Offline general answers"). With the cloud flag off and `VEHICLE_CHAT_OFFLINE_GENERAL=0`,
-nothing in `/chat` changes.
+(see "Offline general answers"). A question classified as general **never reaches a cloud provider** unless both
+switches are on: with either off (and also when the master flag is on, or the user has a cloud
+provider configured), it skips the cloud tool-choice flow and is answered by the guarded local
+model or the fixed sentence. Bike, data and safety questions are routed exactly as before. With
+no cloud provider, the master flag off and `VEHICLE_CHAT_OFFLINE_GENERAL=0`, nothing in `/chat`
+changes.
 
 ### Classification (`chat/classify.py`, no LLM call)
 
