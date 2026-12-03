@@ -34,6 +34,7 @@ from vehicle_server.chat.providers.presets import (
     get_preset,
     is_cloud,
 )
+from vehicle_server.chat.providers.redacting import gate
 from vehicle_server.chat.ratelimit import SlidingWindowLimiter
 from vehicle_server.config import Settings
 from vehicle_server.errors import AUTHED, error_responses
@@ -427,9 +428,11 @@ def build_for_user(
         return None
     factory: ProviderFactory = app.state.provider_factory
     try:
-        return factory(preset, row.model, row.base_url, key, settings)
+        built = factory(preset, row.model, row.base_url, key, settings)
     except ProviderError:
         return None
+    # D-149 item 3: every cloud request passes the redaction gate, whatever the call site.
+    return gate(built) if is_cloud(preset, row.base_url) else built
 
 
 def _model_ref(

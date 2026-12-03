@@ -463,6 +463,59 @@ because `llama` is not a loopback host; it is acceptable only here, where the tr
 the compose-internal network. Set `VEHICLE_WEB_APP_DIR` to the Flutter web build directory to
 serve it at `/app` (mounted read-only). Start with `docker compose --profile chat up -d --build`.
 
+## LLM routing and cloud redaction (D-149)
+
+PROVISIONAL (Claude's decision, the user revises). Bike, data and safety questions keep the
+unchanged local template-first path and work offline. A **general-knowledge** question (weather,
+a joke, a capital city) may go to the caller's own cloud provider through the D-124 provider
+router. The cloud path is **off by default** until Q-046 (the cloud host) is decided:
+`VEHICLE_CHAT_CLOUD_GENERAL=1` turns it on. With the flag off, nothing in `/chat` changes.
+
+### Classification (`chat/classify.py`, no LLM call)
+
+A question is general only when all of these hold; any doubt keeps it on the local path:
+
+- the refusal guard and the memory-command parser do not claim it;
+- it holds no session id, date or fault id, and does not start like a follow-up ("and the max?");
+- it holds no bike, data or safety word (`general.bike_terms` in `chat/locales/{en,tr}.json`,
+  folded stems, a trailing `$` means a whole word; symptom words such as "noise" or "bulb" count);
+- the router has no live-data rule for it. A question that only reaches `search_knowledge` is
+  still answered locally when a library passage passes the relevance floor; with no passage it
+  counts as general (so the library is tried first, at no cloud cost).
+
+A complaint the symptom matcher recognises is a bike question and never leaves the server.
+
+### Answering
+
+The cloud provider gets the question only (no history, memory, conversation state or tool
+result) with a fixed system prompt (`answers.general_system`). The answer passes `answers.general_ok`
+(no internal identifiers, no "safe to ride on" reassurance). With no usable cloud provider
+(no key, no consent, no master key, network down, rejected answer) the reply is the fixed
+"not available offline" sentence; the local model is not asked a question it answers poorly.
+Responses use `source: "llm"` and the `model` of the provider, as before.
+
+### Redaction (`chat/redact.py`, `chat/providers/redacting.py`)
+
+Every provider that `is_cloud` accepts is wrapped in `RedactingProvider` when it is built
+(`assistant_api.build_for_user`), so tool choice (question and context), phrasing, explain mode
+and web research all pass `redact_text` whatever the call site. Layers:
+
+1. Tool results: fields named like a position by the defs rule (`vehicle_defs.position`, the
+   same rule as D-076), trace-like fields (`track`, `polyline`, `route`, `gps`, ...), place fields
+   (`address`, `city`, `street`, ...) and identifier fields (`vin`, `user`, `owner`, `device`,
+   `email`, ...) are dropped before the result is formatted for a cloud prompt. Their values are
+   remembered for the request and removed from any text, at every rounding.
+2. Text: decimal pairs and lone decimals with four or more places in coordinate range, labelled
+   values (`lat`, `lon`, `height`, `enlem`, `boylam`, ...), DMS and NMEA, `geo:` URIs and map
+   links, plus codes, street addresses (en and tr patterns), VIN, e-mail, phone numbers, session
+   and UUID ids, `user:`/`device:` principals, key-like tokens, and the caller's own user name.
+3. The pinned session id never enters a cloud tool-choice prompt; it is pinned back on the plan.
+
+Removal is logged without content (`cloud redaction (phrase) removed: position=2, id=1`). The
+patterns lean to over-redaction (a lone four-decimal number is removed even if it is not a
+position). Not covered: a place name the rider types that is not in any tool result, UTM/MGRS
+grids, and unlabelled integer-scaled coordinates. Tests: `tests/test_chat_llm_routing.py`.
+
 ## Assistant providers (D-124)
 
 The rider assistant stays on the **local model** (llama-server, free, nothing leaves your servers)
@@ -587,6 +640,7 @@ use).
 | `VEHICLE_TRUSTED_PROXIES` | *(empty)* | D-124: comma-separated peer IPs whose `X-Forwarded-Proto: https` is believed when a key is sent. |
 | `VEHICLE_CHAT_SELF_URL` | `http://127.0.0.1:8000` | This server's own base URL, passed to vehicle-mcp. |
 | `VEHICLE_CHAT_BUDGET_LOCAL` / `VEHICLE_CHAT_BUDGET_CLOUD` | *(defaults)* | Token budgets of the LLM prompt tiers (D-128), `key=value,...`. |
+| `VEHICLE_CHAT_CLOUD_GENERAL` | *(off)* | `1` sends general-knowledge questions to the caller's cloud provider (D-149; off until Q-046). Every cloud request is redacted either way. |
 | `VEHICLE_CHAT_HISTORY_MESSAGES` | `0` | `1` sends phrasing history as append-only `user`/`assistant` message pairs (T72); `0` (default) keeps the single `user` message layout. |
 | `VEHICLE_EXPLAIN_PROSE_MIN_B` | `4` | Smallest model (billions of parameters, read from the model id) that may write an explain-mode answer as free prose; smaller or unsized local models get the fixed template, cloud providers without a size in the id get prose (D-131, D-137). |
 | `VEHICLE_CHAT_RATE_PER_MIN` | `10` | `/chat` requests per token per 60 s (sliding window, in memory). |

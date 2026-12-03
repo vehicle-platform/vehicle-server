@@ -617,6 +617,16 @@ def advises_stop(result: Any) -> bool:
     return _flag_true(result, "advise_stop")
 
 
+def general_ok(text: str, locale: i18n.Locale) -> bool:
+    """Output check of a general-knowledge answer (D-149): no result exists to ground numbers
+    in, so only internal identifiers and reassurance that riding on is safe are refused."""
+    if _INTERNAL.search(text):
+        return False
+    return not any(
+        re.search(pattern, text, re.IGNORECASE) for pattern in _texts(locale)["advice_reassure"]
+    )
+
+
 def output_ok(text: str, result: Any, locale: i18n.Locale, cited: Sequence[str] = ()) -> bool:
     """False for an LLM answer with an internal identifier, a path, excess decimals, a number
     outside the result, advice the result does not carry (`advise_stop` for stopping), or any

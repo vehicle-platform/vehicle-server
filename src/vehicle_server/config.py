@@ -132,6 +132,9 @@ class Settings:
     # D-131 item 3: smallest model (billions of parameters) that may write the explanation as
     # free prose; a smaller or unsized local model gets the fixed template (D-137).
     explain_prose_min_b: float = 4.0
+    # D-149 item 2: general-knowledge questions go to the user's cloud provider. OFF by default
+    # until Q-046 (the cloud host) is decided; every cloud request passes the redaction gate.
+    chat_cloud_general: bool = False
     # D-122: login/register attempts per minute per username (per address: 4x, per vehicle: 2x).
     auth_rate_per_min: int = 5
     # D-124: master key file for the users' provider API keys (unset = cloud providers disabled)
@@ -245,6 +248,7 @@ def load_settings() -> Settings:
         chat_budget_local=os.environ.get("VEHICLE_CHAT_BUDGET_LOCAL") or None,
         chat_budget_cloud=os.environ.get("VEHICLE_CHAT_BUDGET_CLOUD") or None,
         chat_history_messages=chat_history_messages,
+        chat_cloud_general=os.environ.get("VEHICLE_CHAT_CLOUD_GENERAL") == "1",
         explain_prose_min_b=explain_min_b,
         auth_rate_per_min=auth_rate,
         web_app_dir=Path(web_dir) if web_dir else None,

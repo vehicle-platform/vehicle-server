@@ -15,11 +15,13 @@ from vehicle_server.chat import (
     answers,
     budget,
     chips,
+    classify,
     explain,
     followup,
     guard,
     knowledge,
     memorycmd,
+    redact,
     research,
     templates,
 )
@@ -53,6 +55,7 @@ log = logging.getLogger(__name__)
 
 MAX_RESULT_CHARS = 6000
 MAX_ANSWER_CHARS = 1200
+MAX_GENERAL_CHARS = 1500
 
 
 @cache
@@ -162,6 +165,7 @@ class ChatService:
         cloud_budgets: budget.Budgets = budget.CLOUD,
         history_messages: bool = False,
         explain_prose_min_b: float = explain.DEFAULT_PROSE_MIN_B,
+        cloud_general: bool = False,
     ) -> None:
         """`default` is the server's own model (local llama-server): the fallback of every user.
 
@@ -177,6 +181,7 @@ class ChatService:
         self._cloud_budgets = cloud_budgets
         self._history_messages = history_messages
         self._explain_min_b = explain_prose_min_b
+        self._cloud_general = cloud_general  # D-149 item 2, off until Q-046
 
     async def aclose(self) -> None:
         await self._default.aclose()
@@ -258,6 +263,15 @@ class ChatService:
         sources: list[KnowledgeSource] = []
         if plan.tool == "search_knowledge" and isinstance(result, dict):
             result, sources = knowledge.select(result)  # relevance floor, top 3, short snippets
+        if (
+            plan.tool == "search_knowledge"
+            and not sources
+            and self._cloud_general
+            and classify.is_general(
+                request.message, {t.name for t in tools}, locale, knowledge_miss=True
+            )
+        ):
+            return await self._general(request, chain, carry)
         response = await self._phrase(request, plan, result, chain, carry, researcher)
         response.sources = sources
         if turn.assumed is not None:
@@ -283,6 +297,15 @@ class ChatService:
         if resolution is not None and resolution.plan is None:
             text = answers.fixed(resolution.notice or "", locale)
             return self._finish(self._plain(text, "template"), None, locale, carry)
+        if (
+            resolution is None
+            and self._cloud_general
+            and classify.is_general(request.message, names, locale)
+        ):
+            # a complaint the symptom matcher knows is a bike question, never a cloud one
+            turn.preloaded = await self._symptom_step(request, names, turn.runner)
+            if turn.preloaded is None:
+                return await self._general(request, chain, carry)
         plan: Plan | None
         if resolution is not None:
             plan = resolution.plan
@@ -291,7 +314,8 @@ class ChatService:
             menu_tokens = budget.estimate_tokens(system_text(tools))
 
             async def pre_llm() -> Plan | None:
-                turn.preloaded = await self._symptom_step(request, names, turn.runner)
+                if turn.preloaded is None:
+                    turn.preloaded = await self._symptom_step(request, names, turn.runner)
                 return turn.preloaded[0] if turn.preloaded else None
 
             def context_for(index: int) -> str:
@@ -317,6 +341,36 @@ class ChatService:
                 none = self._plain(templates.no_sessions(locale), "template")
                 return self._finish(none, None, locale, carry)
         return plan
+
+    async def _general(
+        self, request: ChatRequest, chain: list[tuple[Provider, ModelUsed]], carry: Carry
+    ) -> ChatResponse:
+        """A general-knowledge answer from the caller's cloud provider (D-149 item 2).
+
+        Only the question goes out (no history, memory, state or tool result), through the
+        provider's redaction gate. No usable cloud provider or a failed call: the fixed
+        "not available offline" answer; the local model is never asked a question it answers
+        poorly."""
+        locale = request.locale
+        messages = [
+            {"role": "system", "content": answers.fixed("general_system", locale)},
+            {"role": "user", "content": request.message},
+        ]
+        for provider, ref in chain:
+            if ref.provider_id == "local":
+                continue
+            try:
+                text = await provider.phrase(messages, max_tokens=answers.MAX_LLM_TOKENS)
+            except ProviderError as exc:
+                log.info("general answer by a cloud provider failed (%s)", exc.kind)
+                continue
+            if text.strip() and len(text) <= MAX_GENERAL_CHARS and answers.general_ok(text, locale):
+                used = ref.model_copy(update={"model": clean_model_name(ref.model)})
+                reply = ChatResponse(answer=text.strip(), source="llm", model=used, elapsed_ms=0)
+                return self._finish(reply, None, locale, carry)
+            log.info("general answer rejected by the output filter or length check")
+        offline = self._plain(answers.fixed("general_offline", locale), "template")
+        return self._finish(offline, None, locale, carry)
 
     async def _symptom_step(
         self, request: ChatRequest, names: set[str], runner: ToolRunner
@@ -500,19 +554,34 @@ class ChatService:
         shown: Any = result
         if explaining:  # trimmed to the explain budget, no rider-written text (D-131 item 3)
             shown = explain.compact(result, lambda doc: explain.estimate(doc, format_result))
-        question_result = (
-            f"Question: {request.message}\nTool: {plan.tool}\n"
-            f"Result (name (unit): value):\n{format_result(shown)}"
+
+        def build_question_result(data: Any) -> str:
+            text = (
+                f"Question: {request.message}\nTool: {plan.tool}\n"
+                f"Result (name (unit): value):\n{format_result(data)}"
+            )
+            if explaining:
+                text += f"\n{answers.fixed('explain_task', locale)}"
+            elif plan.tool == "search_knowledge":
+                text += f"\n{answers.fixed('knowledge_task', locale)}"
+            return text
+
+        question_result = build_question_result(shown)
+        # D-149 item 3: a cloud prompt never carries a position/place/trace/identifier field
+        cloud_result = (
+            build_question_result(redact.scrub_result(shown))
+            if any(r.provider_id != "local" for _, r in chain)
+            else question_result
         )
-        if explaining:
-            question_result += f"\n{answers.fixed('explain_task', locale)}"
-        elif plan.tool == "search_knowledge":
-            question_result += f"\n{answers.fixed('knowledge_task', locale)}"
         system_prompt = _system_prompt(locale)
         prefix_tokens = budget.estimate_tokens(system_prompt)
         for provider, ref in chain:
             messages = self._phrase_messages(
-                ref, carry, system_prompt, prefix_tokens, question_result
+                ref,
+                carry,
+                system_prompt,
+                prefix_tokens,
+                question_result if ref.provider_id == "local" else cloud_result,
             )
             REPORTED_MODEL.set(None)
             try:
