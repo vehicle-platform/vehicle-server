@@ -63,19 +63,31 @@ def _cmd_chat_eval(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"chat-eval: {exc}", file=sys.stderr)
         return EXIT_FAIL_OR_ERROR
+    from vehicle_server.chat.eval import stats
+
+    repeats: list[dict[str, Any]] = []
     with httpx.Client(base_url=args.base_url, timeout=args.timeout) as client:
-        if len(suites) == 1:
-            payload = runner.run(client, suites[0], token, only=only)
-            md_text = report.markdown(payload, args.title) if args.summary_md else None
-            _print_eval_summary(suites[0].suite, payload["scores"])
-            errors = int(payload["scores"]["errors"])
-        else:
-            payload = runner.run_suites(client, suites, token, only=only)
-            md_text = report.markdown_suites(payload, args.title) if args.summary_md else None
-            errors = 0
-            for name, suite_run in payload["suites"].items():
-                _print_eval_summary(name, suite_run["scores"])
-                errors += int(suite_run["scores"]["errors"])
+        for _ in range(max(1, args.seeds)):
+            if len(suites) == 1:
+                repeats.append(runner.run(client, suites[0], token, only=only))
+            else:
+                repeats.append(runner.run_suites(client, suites, token, only=only))
+    payload = repeats[0]
+    runs_by_suite = [stats.suite_runs(p) for p in repeats]
+    intervals = {
+        name: stats.summarize([r[name] for r in runs_by_suite]) for name in runs_by_suite[0]
+    }
+    payload["intervals"] = intervals
+    errors = 0
+    for name, suite_run in stats.suite_runs(payload).items():
+        _print_eval_summary(name, suite_run["scores"])
+        errors += int(suite_run["scores"]["errors"])
+        low, high = intervals[name]["metrics"]["tool_accuracy"]["ci95"]
+        print(f"[{name}] tool accuracy 95% CI {low:.0%}-{high:.0%} over {len(repeats)} run(s)")
+    if len(suites) == 1:
+        md_text = report.markdown(payload, args.title) if args.summary_md else None
+    else:
+        md_text = report.markdown_suites(payload, args.title) if args.summary_md else None
     Path(args.out).write_text(
         json.dumps(payload, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
     )
@@ -578,6 +590,38 @@ def _add_late_parsers(subparsers: Any) -> None:
     _add_account_parsers(subparsers)
 
 
+def _add_eval_suite_options(eval_parser: argparse.ArgumentParser) -> None:
+    """The held-out suite, repeat and timeout options of `chat-eval`."""
+    eval_parser.add_argument(
+        "--spec",
+        default=None,
+        help="optional external spec.json path (e.g. vehicle-ml held-out set)",
+    )
+    eval_parser.add_argument(
+        "--locales-dir",
+        default=None,
+        help="directory holding <locale>.json for --spec (defaults to <spec-dir>/locales)",
+    )
+    eval_parser.add_argument(
+        "--suite-name",
+        default="heldout",
+        help="label for the external suite in reports (default: heldout)",
+    )
+    eval_parser.add_argument(
+        "--include-dev",
+        action="store_true",
+        help="with --spec, run the built-in dev suite too and report each suite separately",
+    )
+    eval_parser.add_argument(
+        "--seeds",
+        type=int,
+        default=1,
+        help="repeat every suite this many times (T78: 3 for a live model; a deterministic "
+        "path repeats identically); intervals pool the runs",
+    )
+    eval_parser.add_argument("--timeout", type=float, default=120.0, help="seconds per question")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vehicle-server")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -667,27 +711,7 @@ def build_parser() -> argparse.ArgumentParser:
     eval_parser.add_argument("--summary-md", default=None, help="aggregate-only markdown summary")
     eval_parser.add_argument("--title", default="Chat evaluation", help="summary heading")
     eval_parser.add_argument("--only", default=None, help="comma-separated question ids")
-    eval_parser.add_argument(
-        "--spec",
-        default=None,
-        help="optional external spec.json path (e.g. vehicle-ml held-out set)",
-    )
-    eval_parser.add_argument(
-        "--locales-dir",
-        default=None,
-        help="directory holding <locale>.json for --spec (defaults to <spec-dir>/locales)",
-    )
-    eval_parser.add_argument(
-        "--suite-name",
-        default="heldout",
-        help="label for the external suite in reports (default: heldout)",
-    )
-    eval_parser.add_argument(
-        "--include-dev",
-        action="store_true",
-        help="with --spec, run the built-in dev suite too and report each suite separately",
-    )
-    eval_parser.add_argument("--timeout", type=float, default=120.0, help="seconds per question")
+    _add_eval_suite_options(eval_parser)
     eval_parser.set_defaults(func=_cmd_chat_eval)
 
     _add_late_parsers(subparsers)
