@@ -90,6 +90,8 @@ class ProviderOut(BaseModel):
     allow_position: bool
     updated_utc: str | None
     consent_web_research: bool
+    cloud_general: bool
+    full_numbers: bool
 
 
 class ProviderIn(BaseModel):
@@ -106,6 +108,23 @@ class ProviderIn(BaseModel):
             "Anthropic only; off by default and whenever a client omits it."
         ),
     )
+    cloud_general: bool = Field(
+        default=False,
+        description=(
+            "General-knowledge questions (no bike or ride data) may be sent to this user's "
+            "cloud provider (D-149). Works only while the server flag VEHICLE_CHAT_CLOUD_GENERAL "
+            "is on too (see `cloud_general_available` of /assistant/active) and a cloud provider "
+            "with consent is in use. Off by default and whenever a client omits it."
+        ),
+    )
+    full_numbers: bool = Field(
+        default=False,
+        description=(
+            "Cloud general questions keep lone decimal numbers with 4+ places (the strict "
+            "default removes them). Positions, coordinates in any format, addresses, traces, "
+            "VIN and ids are removed in both modes. Off by default and whenever omitted."
+        ),
+    )
 
 
 class ActiveOut(BaseModel):
@@ -116,6 +135,10 @@ class ActiveOut(BaseModel):
     model: str | None
     cloud: bool
     selected_provider_id: str
+    cloud_general_available: bool = Field(
+        default=False,
+        description="The server's master switch VEHICLE_CHAT_CLOUD_GENERAL is on (D-149).",
+    )
     fallback_reason: str | None = Field(
         description=(
             "Null when the selected provider is the one in use; else why the local model is: "
@@ -150,6 +173,8 @@ def _out(row: LlmSettings) -> ProviderOut:
         allow_position=row.allow_position,
         updated_utc=row.updated_utc,
         consent_web_research=row.consent_web_research,
+        cloud_general=row.cloud_general,
+        full_numbers=row.full_numbers,
     )
 
 
@@ -227,6 +252,8 @@ def save_provider(
         consent_cloud=body.consent_cloud,
         allow_position=body.allow_position,
         consent_web_research=body.consent_web_research,
+        cloud_general=body.cloud_general,
+        full_numbers=body.full_numbers,
     )
     same_target = (old.provider, old.base_url) == (preset.id, base_url)
     if key is None and same_target:
@@ -470,6 +497,7 @@ def active_choice(
             model=ref.model,
             cloud=False,
             selected_provider_id=local.id if preset is None else preset.id,
+            cloud_general_available=settings.chat_cloud_general,
             fallback_reason=None if preset is not None else "unknown_provider",
         )
     reason = _fallback_reason(app, preset, row)
@@ -481,6 +509,7 @@ def active_choice(
             model=ref.model,
             cloud=False,
             selected_provider_id=preset.id,
+            cloud_general_available=settings.chat_cloud_general,
             fallback_reason=reason,
         )
     ref = _model_ref(preset, row, settings, locale)
@@ -490,6 +519,7 @@ def active_choice(
         model=ref.model,
         cloud=is_cloud(preset, row.base_url),
         selected_provider_id=preset.id,
+        cloud_general_available=settings.chat_cloud_general,
         fallback_reason=None,
     )
 
@@ -535,3 +565,14 @@ def chat_researcher(app: Any, caller: str, primary: Provider | None) -> WebResea
     if preset is None or preset.kind != "anthropic" or not row.consent_web_research:
         return None
     return primary
+
+
+def chat_general_prefs(app: Any, caller: str) -> tuple[bool, bool]:
+    """(cloud_general, full_numbers) of the caller's own settings; (False, False) for any other
+    principal. The server flag `chat_cloud_general` is the master switch, applied by the chat
+    service: both must be on before a general question leaves the server (D-149)."""
+    if not is_user(caller):
+        return False, False
+    accounts: AccountStore = app.state.accounts
+    row = LlmSettingsStore(accounts).get(username_of(caller))
+    return row.cloud_general, row.full_numbers

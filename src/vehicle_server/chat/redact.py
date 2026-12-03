@@ -37,6 +37,11 @@ log = logging.getLogger(__name__)
 REMEMBER: ContextVar[set[str] | None] = ContextVar("redact_remember", default=None)
 IDENTIFIERS: ContextVar[frozenset[str]] = ContextVar("redact_identifiers", default=frozenset())
 
+# D-149 follow-up: the per-user "full numbers" option turns off ONLY the lone-decimal heuristic
+# (`_SINGLE`); every position, place, id and trace rule stays on. Set around the general-question
+# cloud call by the chat service.
+FULL_NUMBERS: ContextVar[bool] = ContextVar("redact_full_numbers", default=False)
+
 PLACEHOLDER = "[removed]"
 
 # Result keys, matched on lowercase tokens split at non-alphanumerics (and camelCase).
@@ -244,7 +249,10 @@ def redact_text(text: str, extra: Iterable[str] = ()) -> tuple[str, Counter[str]
     for literal in _literals(extra):
         text, n = _literal_pattern(literal).subn(PLACEHOLDER, text)
         counts["known"] += n
+    full_numbers = FULL_NUMBERS.get()
     for kind, pattern in _PATTERNS:
+        if full_numbers and pattern is _SINGLE:
+            continue
         hits = 0
 
         def swap(m: re.Match[str], checked: bool = pattern in (_PAIR, _SINGLE, _HEMI)) -> str:

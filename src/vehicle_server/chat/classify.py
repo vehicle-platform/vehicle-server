@@ -5,6 +5,8 @@ A question is **general** only when nothing ties it to the bike or the rider's d
 - the guard does not refuse it and it is not a memory command;
 - the router has no rule for it (`router.route` is None, or it only reached the knowledge
   library), and it holds no session id, date or fault id;
+- it has a question form (a question word, or an opening auxiliary verb) and is not a help
+  request, greeting or thanks (`general.question_words`, `question_starters`, `vague_terms`);
 - it holds no bike, data or safety word (`general.bike_terms` of the locale files, en + tr,
   folded, stems unless the word ends in `$`) and has at least `MIN_WORDS` words.
 
@@ -14,6 +16,7 @@ question to the cloud, a wrong "bike" only keeps it on the user's own server.
 
 from __future__ import annotations
 
+import re
 from functools import cache
 
 from vehicle_server import i18n
@@ -40,6 +43,33 @@ def followup_openers() -> tuple[str, ...]:
             normalize(w).strip() for w in i18n.load_chat(locale)["general"]["followup_openers"]
         )
     return tuple(dict.fromkeys(merged))
+
+
+@cache
+def _word_set(key: str) -> frozenset[str]:
+    merged: set[str] = set()
+    for locale in LOCALES:
+        merged.update(normalize(w).strip() for w in i18n.load_chat(locale)["general"][key])
+    return frozenset(merged)
+
+
+def _tokens(message: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", normalize(message))
+
+
+def has_question_form(message: str) -> bool:
+    """A real question or request: a question word anywhere, or an auxiliary verb that opens
+    the message ("is", "can"; en), or a Turkish question word/particle (en + tr lists in the
+    locale files, folded, whole tokens)."""
+    tokens = _tokens(message)
+    return bool(set(tokens) & _word_set("question_words")) or (
+        bool(tokens) and tokens[0] in _word_set("question_starters")
+    )
+
+
+def is_vague(message: str) -> bool:
+    """A help request, greeting or thanks: never a general question."""
+    return bool(set(_tokens(message)) & _word_set("vague_terms"))
 
 
 def _follows_up(message: str) -> bool:
@@ -74,5 +104,7 @@ def is_general(
         return False
     if has_bike_entity(message) or _follows_up(message):
         return False
+    if is_vague(message) or not has_question_form(message):
+        return False  # "help me please", greetings, bare statements: the local path
     planned = route(message, tool_names, None, locale)
     return planned is None or (knowledge_miss and planned.tool == "search_knowledge")

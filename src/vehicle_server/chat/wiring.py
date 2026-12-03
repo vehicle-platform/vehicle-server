@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from vehicle_server.chat import budget
+from vehicle_server.chat import budget, offline_general
 from vehicle_server.chat.models import ModelUsed
 from vehicle_server.chat.pool import McpSessionPool
 from vehicle_server.chat.providers.factory import build_local_provider
@@ -40,4 +40,11 @@ def build_chat_service(settings: Settings) -> ChatService:
         history_messages=settings.chat_history_messages,
         explain_prose_min_b=settings.explain_prose_min_b,
         cloud_general=settings.chat_cloud_general,
+        offline_guard=(
+            offline_general.GuardConfig.parse(
+                settings.chat_offline_general_max_chars, settings.chat_offline_general_checks
+            )
+            if settings.chat_offline_general
+            else None
+        ),
     )

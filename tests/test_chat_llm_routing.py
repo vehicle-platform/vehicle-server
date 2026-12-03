@@ -12,7 +12,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from vehicle_server.chat import classify, redact
+from vehicle_server.chat import classify, offline_general, redact
 from vehicle_server.chat.eval import spec as eval_spec
 from vehicle_server.chat.models import ChatRequest, ModelUsed
 from vehicle_server.chat.planner import Plan
@@ -56,13 +56,35 @@ class Cloud:
         return None
 
 
-def run_chat(message: str, cloud: Cloud | None, flag: bool, locale: str = "en", runner=None):
+def run_chat(
+    message: str,
+    cloud: Cloud | None,
+    flag: bool,
+    locale: str = "en",
+    runner=None,
+    user: bool = True,
+    local: FakeLlm | None = None,
+    guard: offline_general.GuardConfig | None = None,
+    full_numbers: bool = False,
+):
     service = ChatService(
-        FakeLlm(choice(None), "local"), lambda _t: runner or FakeRunner(), cloud_general=flag
+        local or FakeLlm(choice(None), "local"),
+        lambda _t: runner or FakeRunner(),
+        cloud_general=flag,
+        offline_guard=guard,
     )
     request = ChatRequest(message=message, locale=locale)  # type: ignore[arg-type]
     primary = gate(cloud) if cloud is not None else None
-    return asyncio.run(service.answer(request, "tok", primary, primary_ref=CLOUD))
+    return asyncio.run(
+        service.answer(
+            request,
+            "tok",
+            primary,
+            primary_ref=CLOUD,
+            user_cloud_general=user,
+            full_numbers=full_numbers,
+        )
+    )
 
 
 # ---------------------------------------------------------------- classification
@@ -119,8 +141,7 @@ def test_chat_eval_questions_classification() -> None:
 
 
 def test_flag_off_changes_nothing() -> None:
-    cloud = Cloud()
-    reply = run_chat("What is the capital of France?", cloud, flag=False)
+    reply = run_chat("What is the capital of France?", None, flag=False)
     assert reply.source == "unsupported"
     assert reply.model is None
 
@@ -367,3 +388,88 @@ def test_property_known_position_values_are_removed_at_any_precision(
 def test_json_dump_of_a_scrubbed_result_has_no_position_keys() -> None:
     clean = redact.scrub_result({"a": {"gpsLat": 1.5, "hMSL": 2.5, "ok": 1}, "b": [{"lng": 3.5}]})
     assert json.dumps(clean) == '{"a": {"ok": 1}, "b": [{}]}'
+
+
+# ---------------------------------------------------------------- per-user switch
+
+
+def test_user_switch_off_never_sends_a_general_question_to_the_cloud() -> None:
+    cloud = Cloud("Paris.")
+    reply = run_chat(
+        "What is the capital of France?",
+        cloud,
+        flag=True,
+        user=False,
+        guard=offline_general.GuardConfig(),
+    )
+    assert "Paris" not in reply.answer and not cloud.prompts
+
+
+def test_master_flag_off_beats_the_user_switch() -> None:
+    cloud = Cloud("Paris.")
+    reply = run_chat("What is the capital of France?", cloud, flag=False, user=True)
+    assert reply.source == "template" and "Paris" not in reply.answer
+    assert not cloud.prompts  # a configured cloud provider is never called for a general question
+
+
+def test_user_switch_off_bike_questions_still_use_the_cloud_provider() -> None:
+    cloud = Cloud("The ride was 12 km.")
+    cloud.plan = Plan("get_ride_summary", {})
+    runner = FakeRunner({"get_ride_summary": SUMMARY, "list_sessions": SESSIONS})
+    reply = run_chat("zzz qqq xxx", cloud, flag=True, user=False, runner=runner)
+    assert reply.source in ("llm", "template") and cloud.prompts
+
+
+# ---------------------------------------------------------------- number precision modes
+
+LONE = "Is a value of 3.14159 close to pi, in a general sense of the number?"
+
+
+def _sent(full: bool, text: str) -> str:
+    cloud = Cloud("Pi is about three.")
+    run_chat(text, cloud, flag=True, full_numbers=full)
+    return " ".join(cloud.prompts)
+
+
+def test_strict_mode_removes_a_lone_decimal() -> None:
+    assert "3.14159" not in _sent(False, LONE)
+
+
+def test_full_numbers_keeps_a_lone_decimal() -> None:
+    assert "3.14159" in _sent(True, LONE)
+
+
+def test_full_numbers_never_leaks_position_in_any_recognised_format() -> None:
+    for prompt in SYNTHETIC_PROMPTS:
+        out = _sent(True, prompt + " and is this about a general topic?")
+        for leak in LEAKS:
+            assert leak not in out, (leak, out)
+        assert not re.search(r"\d{1,3}[.,]\d{3,}\s*[;, ]\s*\d{1,3}[.,]\d{3,}", out), out
+
+
+def test_full_numbers_still_removes_remembered_position_values() -> None:
+    redact.REMEMBER.set({"41.0082"})
+    try:
+        token = redact.FULL_NUMBERS.set(True)
+        out, _ = redact.redact_text("the value 41.0082 here")
+        redact.FULL_NUMBERS.reset(token)
+    finally:
+        redact.REMEMBER.set(None)
+    assert "41.0082" not in out
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    lat=lat, lon=lon, places=st.integers(4, 7), sep=st.sampled_from([", ", ",", " ", "; ", " / "])
+)
+def test_property_full_numbers_pairs_and_labelled_never_survive(
+    lat: float, lon: float, places: int, sep: str
+) -> None:
+    token = redact.FULL_NUMBERS.set(True)
+    try:
+        a, b = f"{lat:.{places}f}", f"{lon:.{places}f}"
+        for template in ("{a}{sep}{b}", "lat {a} lon {b}", "at ({a}{sep}{b}) now", "lat: {a}"):
+            out, _ = redact.redact_text(template.format(a=a, b=b, sep=sep))
+            assert a.lstrip("-") not in out and b.lstrip("-") not in out, (template, out)
+    finally:
+        redact.FULL_NUMBERS.reset(token)

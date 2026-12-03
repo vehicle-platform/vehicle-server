@@ -469,13 +469,22 @@ PROVISIONAL (Claude's decision, the user revises). Bike, data and safety questio
 unchanged local template-first path and work offline. A **general-knowledge** question (weather,
 a joke, a capital city) may go to the caller's own cloud provider through the D-124 provider
 router. The cloud path is **off by default** until Q-046 (the cloud host) is decided:
-`VEHICLE_CHAT_CLOUD_GENERAL=1` turns it on. With the flag off, nothing in `/chat` changes.
+`VEHICLE_CHAT_CLOUD_GENERAL=1` is the master switch; each user also has their own switch
+(`cloud_general`, default off), and **both** must be on before a general question leaves the
+server. Independently, the local model may answer a general question best-effort through a guard
+(see "Offline general answers"). A question classified as general **never reaches a cloud provider** unless both
+switches are on: with either off (and also when the master flag is on, or the user has a cloud
+provider configured), it skips the cloud tool-choice flow and is answered by the guarded local
+model or the fixed sentence. Bike, data and safety questions are routed exactly as before. With
+no cloud provider, the master flag off and `VEHICLE_CHAT_OFFLINE_GENERAL=0`, nothing in `/chat`
+changes.
 
 ### Classification (`chat/classify.py`, no LLM call)
 
 A question is general only when all of these hold; any doubt keeps it on the local path:
 
 - the refusal guard and the memory-command parser do not claim it;
+- it is a real question or request: a question word or an opening auxiliary verb (`general.question_words`, `question_starters`; en + tr). Help requests, greetings, thanks (`general.vague_terms`: "help me please" and its Turkish equivalents) and bare statements are never general and keep the local path;
 - it holds no session id, date or fault id, and does not start like a follow-up ("and the max?");
 - it holds no bike, data or safety word (`general.bike_terms` in `chat/locales/{en,tr}.json`,
   folded stems, a trailing `$` means a whole word; symptom words such as "noise" or "bulb" count);
@@ -490,9 +499,49 @@ A complaint the symptom matcher recognises is a bike question and never leaves t
 The cloud provider gets the question only (no history, memory, conversation state or tool
 result) with a fixed system prompt (`answers.general_system`). The answer passes `answers.general_ok`
 (no internal identifiers, no "safe to ride on" reassurance). With no usable cloud provider
-(no key, no consent, no master key, network down, rejected answer) the reply is the fixed
-"not available offline" sentence; the local model is not asked a question it answers poorly.
+(master flag or the user's switch off, no key, no consent, no master key, network down,
+rejected answer) the local model gets one guarded try (below), else the reply is the fixed
+"not available offline" sentence.
 Responses use `source: "llm"` and the `model` of the provider, as before.
+
+### Offline general answers (`chat/offline_general.py`)
+
+Switch: `VEHICLE_CHAT_OFFLINE_GENERAL` (default on, `0` turns it off; off = the fixed sentence as
+before). The local model is asked with a short system prompt (`answers.general_offline_system`: at
+most 3 sentences, say "I don't know" if unsure, no numbers/dates/names the question lacks) and
+only the question, `max_tokens` 160. The answer is shown only if a deterministic check passes:
+
+- not empty; at most `VEHICLE_CHAT_OFFLINE_GENERAL_MAX_CHARS` characters (default 400);
+- `answers.general_ok` (no internal identifiers, no "safe to ride on" reassurance);
+- checks `numbers` and `names` (`VEHICLE_CHAT_OFFLINE_GENERAL_CHECKS`, default `numbers,names`):
+  no digit group, month/weekday/today word, mid-sentence capitalised word or acronym that the
+  question does not contain (Turkish apostrophe suffixes and a shared 4+ letter stem count as
+  present);
+- no trivial self-contradiction ("Yes" with "No", a sentence and its negation).
+
+An accepted answer ends with the localised note "(Offline answer, may be inaccurate.)"
+(`answers.general_offline_note`, en + tr). The reply has `source: "llm"` and the local model in
+`model`. Limits: the check does not know whether an answer is true; a sentence-initial proper
+noun and number words are not checked; a fluent wrong common-noun answer passes. Measure it:
+`vehicle-server general-eval --out general-eval.json` (needs `VEHICLE_LLM_URL`) asks the 20 en +
+20 tr synthetic questions of `chat/eval/general_questions.json`, applies the production guard and
+reports the **guard pass rate** and the rejection reasons. The output file holds every answer
+with `"correct": null`; fill in true/false by hand, then `general-eval --summarize
+general-eval.json` reports correctness over the labelled, accepted answers only. No correctness
+figure exists until someone labels it.
+
+### Per-user settings (assistant settings API, additive)
+
+`GET/PUT /assistant/provider` gain two booleans (both default `false`, and `false` whenever a
+client omits them, like `consent_web_research`):
+
+- `cloud_general`: this user's general questions may go to their cloud provider. Needs the server
+  flag too; `GET /assistant/active` reports the flag as `cloud_general_available`.
+- `full_numbers`: toward the cloud on the general path, turn off ONLY the lone-decimal rule
+  (decimals with 4+ places in coordinate range are kept). Position fields, coordinates in every
+  recognised format, labelled values, DMS/NMEA, geo links, plus codes, addresses, traces, VIN, ids
+  and remembered position literals are removed in both modes. The option applies only to the
+  general-question cloud call (it carries the question alone), never to tool results.
 
 ### Redaction (`chat/redact.py`, `chat/providers/redacting.py`)
 
@@ -640,6 +689,7 @@ use).
 | `VEHICLE_TRUSTED_PROXIES` | *(empty)* | D-124: comma-separated peer IPs whose `X-Forwarded-Proto: https` is believed when a key is sent. |
 | `VEHICLE_CHAT_SELF_URL` | `http://127.0.0.1:8000` | This server's own base URL, passed to vehicle-mcp. |
 | `VEHICLE_CHAT_BUDGET_LOCAL` / `VEHICLE_CHAT_BUDGET_CLOUD` | *(defaults)* | Token budgets of the LLM prompt tiers (D-128), `key=value,...`. |
+| `VEHICLE_CHAT_OFFLINE_GENERAL` | *(on)* | `0` disables the guarded local answer to general questions (see "Offline general answers"). `..._MAX_CHARS` (400) and `..._CHECKS` (`numbers,names`) tune the guard. |
 | `VEHICLE_CHAT_CLOUD_GENERAL` | *(off)* | `1` sends general-knowledge questions to the caller's cloud provider (D-149; off until Q-046). Every cloud request is redacted either way. |
 | `VEHICLE_CHAT_HISTORY_MESSAGES` | `0` | `1` sends phrasing history as append-only `user`/`assistant` message pairs (T72); `0` (default) keeps the single `user` message layout. |
 | `VEHICLE_EXPLAIN_PROSE_MIN_B` | `4` | Smallest model (billions of parameters, read from the model id) that may write an explain-mode answer as free prose; smaller or unsized local models get the fixed template, cloud providers without a size in the id get prose (D-131, D-137). |

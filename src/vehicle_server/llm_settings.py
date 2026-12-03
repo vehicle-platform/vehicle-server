@@ -25,6 +25,8 @@ class LlmSettings:
     allow_position: bool = False
     updated_utc: str | None = None
     consent_web_research: bool = False  # D-131 item 4: cited web search, Anthropic only
+    cloud_general: bool = False  # D-149: general questions may go to the cloud (default off)
+    full_numbers: bool = False  # D-149: lone decimals are not redacted toward the cloud
 
 
 class LlmSettingsStore:
@@ -59,6 +61,8 @@ class LlmSettingsStore:
             consent_web_research=bool(row["consent_web_research"])
             if "consent_web_research" in row.keys()
             else False,
+            cloud_general=bool(row["cloud_general"]) if "cloud_general" in row.keys() else False,
+            full_numbers=bool(row["full_numbers"]) if "full_numbers" in row.keys() else False,
         )
 
     def put(
@@ -86,14 +90,16 @@ class LlmSettingsStore:
             now = self._accounts.now_iso()
             conn.execute(
                 "INSERT INTO user_llm_settings (user_id, provider, model, base_url, api_key_enc, "
-                "key_hint, consent_cloud, allow_position, updated_utc, consent_web_research) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?) "
+                "key_hint, consent_cloud, allow_position, updated_utc, consent_web_research, "
+                "cloud_general, full_numbers) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
                 "ON CONFLICT(user_id) DO UPDATE SET provider=excluded.provider, "
                 "model=excluded.model, base_url=excluded.base_url, "
                 "api_key_enc=excluded.api_key_enc, key_hint=excluded.key_hint, "
                 "consent_cloud=excluded.consent_cloud, allow_position=excluded.allow_position, "
                 "updated_utc=excluded.updated_utc, "
-                "consent_web_research=excluded.consent_web_research",
+                "consent_web_research=excluded.consent_web_research, "
+                "cloud_general=excluded.cloud_general, full_numbers=excluded.full_numbers",
                 (
                     found["id"],
                     settings.provider,
@@ -105,6 +111,8 @@ class LlmSettingsStore:
                     int(settings.allow_position),
                     now,
                     int(settings.consent_web_research),
+                    int(settings.cloud_general),
+                    int(settings.full_numbers),
                 ),
             )
         return replace(settings, api_key_enc=enc, key_hint=hint, updated_utc=now)
