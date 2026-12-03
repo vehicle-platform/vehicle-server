@@ -45,6 +45,9 @@
     }
   },
   "general": {
+    "question_words": ["what", "who", "whom", "whose", "why", "how", "when", "where", "which", "tell", "explain", "name", "define", "describe", "list"],
+    "question_starters": ["is", "are", "was", "were", "do", "does", "did", "can", "could", "will", "would", "should"],
+    "vague_terms": ["help", "helps", "helping", "assist", "hello", "hi", "hey", "thanks", "thank"],
     "date_words": ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow", "yesterday"],
     "yes_words": ["yes", "yeah", "yep"],
     "no_words": ["no", "nope"],

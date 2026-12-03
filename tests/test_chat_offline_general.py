@@ -245,5 +245,34 @@ def test_bike_question_with_user_switch_off_still_uses_the_cloud_tool_choice() -
 
     cloud = CountingCloud()
     runner = FakeRunner({"get_ride_summary": SUMMARY, "list_sessions": SESSIONS})
-    run_chat("zzz qqq xxx motorcycle", cloud, flag=True, user=False, runner=runner, guard=CFG)
+    run_chat("zzz qqq xxx", cloud, flag=True, user=False, runner=runner, guard=CFG)
     assert cloud.calls > 0
+
+
+@pytest.mark.parametrize(
+    "message,locale",
+    [
+        ("help me please", "en"),
+        ("Can you help me with something", "en"),
+        ("hello there my friend", "en"),
+        ("thanks a lot mate", "en"),
+        ("zzz qqq xxx", "en"),
+        ("I need some assistance now", "en"),
+        ("bana yardımcı ol lütfen", "tr"),
+        ("merhaba nasılsın bugün", "tr"),
+        ("teşekkürler çok sağ ol", "tr"),
+        ("bir şey lazım şimdi", "tr"),
+        ("hello", "en"),
+        ("selam", "tr"),
+    ],
+)
+def test_vague_messages_are_bike_not_general(message: str, locale: str) -> None:
+    assert not classify.is_general(message, TOOL_NAMES, locale, knowledge_miss=True)  # type: ignore[arg-type]
+
+
+def test_vague_message_with_a_cloud_provider_still_uses_the_local_path() -> None:
+    cloud = CountingCloud()
+    for message, locale in (("help me please", "en"), ("bana yardımcı ol lütfen", "tr")):
+        reply = run_chat(message, cloud, flag=True, user=True, locale=locale, guard=CFG)
+        assert "not available" not in reply.answer and "Offline answer" not in reply.answer
+    assert cloud.calls > 0  # the normal tool-choice flow ran, as before

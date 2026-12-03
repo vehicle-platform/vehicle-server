@@ -484,6 +484,7 @@ changes.
 A question is general only when all of these hold; any doubt keeps it on the local path:
 
 - the refusal guard and the memory-command parser do not claim it;
+- it is a real question or request: a question word or an opening auxiliary verb (`general.question_words`, `question_starters`; en + tr). Help requests, greetings, thanks (`general.vague_terms`: "help me please" and its Turkish equivalents) and bare statements are never general and keep the local path;
 - it holds no session id, date or fault id, and does not start like a follow-up ("and the max?");
 - it holds no bike, data or safety word (`general.bike_terms` in `chat/locales/{en,tr}.json`,
   folded stems, a trailing `$` means a whole word; symptom words such as "noise" or "bulb" count);

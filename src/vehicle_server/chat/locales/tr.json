@@ -45,6 +45,9 @@
     }
   },
   "general": {
+    "question_words": ["ne", "ney", "neyi", "neler", "nedir", "nelerdir", "neden", "nedenle", "nasil", "nerede", "nereye", "nereden", "neresi", "kim", "kimdir", "kimin", "hangi", "hangisi", "hangisidir", "kacinci", "kac", "kactir", "mi", "mu", "misin", "musun", "midir", "anlat", "anlatir", "soyle", "say", "acikla", "tarif"],
+    "question_starters": [],
+    "vague_terms": ["yardim", "yardimci", "yardimci", "merhaba", "selam", "tesekkurler", "sagol"],
     "date_words": ["ocak", "subat", "mart", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik", "pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar", "bugun", "yarin", "dun"],
     "yes_words": ["evet"],
     "no_words": ["hayir"],
