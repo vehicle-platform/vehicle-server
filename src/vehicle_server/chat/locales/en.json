@@ -217,6 +217,22 @@
       "average",
       "mean",
       "typical"
+    ],
+    "knowledge": [
+      "how does",
+      "how do i",
+      "how do you",
+      "how to",
+      "how can i",
+      "what is a",
+      "what is the",
+      "what are",
+      "what's a",
+      "explain",
+      "difference between",
+      "tell me about",
+      "meaning of",
+      "what happens"
     ]
   },
   "answers": {
@@ -233,7 +249,8 @@
     "generic_fault": "Catalog entry",
     "generic_reference": "Reference",
     "knowledge_unavailable": "The reference library is not available right now.",
-    "knowledge_none": "No matching reference was found.",
+    "knowledge_none": "The knowledge library has nothing on this, so I will not guess.",
+    "knowledge_task": "Task: answer in at most 3 short sentences using only the passages above. If they do not cover the question, say the knowledge library has nothing on it. Copy numbers only from the passages. Do not diagnose.",
     "knowledge_found": "From the reference library (not a diagnosis): {items}.",
     "stat_min": "lowest {v}",
     "stat_mean": "average {v}",

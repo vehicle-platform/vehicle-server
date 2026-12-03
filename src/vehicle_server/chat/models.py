@@ -100,6 +100,15 @@ class ToolChoiceStats(BaseModel):
     predicted_n: int | None = Field(default=None, strict=True, ge=0)
 
 
+class KnowledgeSource(BaseModel):
+    """One cited passage of the knowledge library behind a knowledge answer."""
+
+    id: str = Field(description="Fault id or `<document>#<section>` of the passage.")
+    title: str
+    snippet: str = Field(description="At most 200 characters of the passage.")
+    score: float = Field(description="Fused retrieval score (higher is more relevant).")
+
+
 class ChatResponse(BaseModel):
     answer: str
     source: Source
@@ -131,6 +140,13 @@ class ChatResponse(BaseModel):
     )
     conversation_id: str | None = Field(
         default=None, description="The stored conversation; null for a temporary chat."
+    )
+    sources: list[KnowledgeSource] = Field(
+        default_factory=list,
+        description=(
+            "Passages of the knowledge library a knowledge answer is based on, best first, at "
+            "most 3; empty for every other answer (additive field)."
+        ),
     )
     chips: list[str] = Field(
         default_factory=list,

@@ -18,6 +18,7 @@ from vehicle_server.chat import (
     explain,
     followup,
     guard,
+    knowledge,
     memorycmd,
     research,
     templates,
@@ -29,6 +30,7 @@ from vehicle_server.chat.llm import REPORTED_MODEL, REPORTED_TIMINGS, Llm
 from vehicle_server.chat.models import (
     ChatRequest,
     ChatResponse,
+    KnowledgeSource,
     LlmTimings,
     ModelUsed,
     Source,
@@ -253,7 +255,11 @@ class ChatService:
         except ToolError as exc:
             log.warning("chat tool step failed: %s", exc)
             return self._finish(self._plain(templates.error(locale), "error"), None, locale, carry)
+        sources: list[KnowledgeSource] = []
+        if plan.tool == "search_knowledge" and isinstance(result, dict):
+            result, sources = knowledge.select(result)  # relevance floor, top 3, short snippets
         response = await self._phrase(request, plan, result, chain, carry, researcher)
+        response.sources = sources
         if turn.assumed is not None:
             response.answer = answers.with_assumed(response.answer, turn.assumed, locale)
         return self._finish(response, plan, locale, carry, runner_rides=turn.rides)
@@ -500,6 +506,8 @@ class ChatService:
         )
         if explaining:
             question_result += f"\n{answers.fixed('explain_task', locale)}"
+        elif plan.tool == "search_knowledge":
+            question_result += f"\n{answers.fixed('knowledge_task', locale)}"
         system_prompt = _system_prompt(locale)
         prefix_tokens = budget.estimate_tokens(system_prompt)
         for provider, ref in chain:

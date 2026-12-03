@@ -132,6 +132,10 @@ def route(
         return plan("get_data_card", {"topic": CARD_TOPICS[card], **base}, card)
     overview = next((r for r in OVERVIEW_RULES if has(r)), None)
     if overview is None:
+        if has("knowledge"):  # a how/what-is question no live-data rule claimed: cited library
+            return plan(
+                "search_knowledge", {"query": message, "locale": locale, "k": 3}, "knowledge"
+            )
         return None
     tool, arguments = OVERVIEW_RULES[overview]
     return plan(tool, {**arguments, **(base if tool == "get_ride_summary" else {})}, overview)

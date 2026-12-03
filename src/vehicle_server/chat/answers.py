@@ -26,7 +26,7 @@ _DECIMALS = {"degC": 1, "V": 2, "km/h": 1, "rpm": 0, "%": 1, "kPa": 1}
 # Phrased by the LLM (then filtered); everything else answers from templates. The ride
 # summary overview is template-first too: the stored values already make a correct sentence
 # (`rider_text.ride_sentence`), while the 1.5B model dropped values and mixed up units.
-LLM_FOCUS = frozenset({"symptom", "compare"})
+LLM_FOCUS = frozenset({"symptom", "compare", "knowledge"})
 MAX_LLM_TOKENS = 120
 MAX_MARKS_SHOWN = 5
 MAX_MARK_NOTE_CHARS = 80
@@ -592,6 +592,9 @@ def uses_llm(plan: Plan, result: Any = None) -> bool:
     matched nothing is a fixed sentence; ride marks are always template-only."""
     if plan.tool == "get_ride_marks":
         return False
+    if plan.tool == "search_knowledge":  # nothing cited: the fixed "nothing found" sentence
+        hits = result.get("hits") if isinstance(result, dict) else None
+        return isinstance(hits, list) and bool(hits)
     if plan.focus == "symptom":
         matched = result.get("matched") if isinstance(result, dict) else None
         return isinstance(matched, list) and any(

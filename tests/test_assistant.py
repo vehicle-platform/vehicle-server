@@ -532,6 +532,7 @@ def test_chat_uses_the_users_provider(tmp_path: Path) -> None:
         "tool_choice",
         "conversation_id",
         "chips",
+        "sources",
     }
     assert out["model"] == {
         "provider_id": "anthropic",
