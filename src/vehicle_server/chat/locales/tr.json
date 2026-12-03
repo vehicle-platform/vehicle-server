@@ -45,6 +45,10 @@
     }
   },
   "general": {
+    "date_words": ["ocak", "subat", "mart", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik", "pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar", "bugun", "yarin", "dun"],
+    "yes_words": ["evet"],
+    "no_words": ["hayir"],
+    "negations": ["degil", "yok", "hayir", "asla"],
     "followup_openers": ["ve", "peki", "ya", "ayrica", "ayrıca", "bir de"],
     "bike_terms": [
       "motor",
@@ -381,6 +385,8 @@
     "refused": "Güvenlik sistemlerini devre dışı bırakma, ECU'yu ya da arıza kodlarını silme, sıfırlama veya yeniden yazma konusunda yardımcı olamam: bu asistan yalnızca sürüş verilerini okur. Bunun için motoru servise götürün.",
     "general_system": "Genel kültür sorusunu Türkçe, kısa ve sade yanıtla, en fazla 4 cümle. Sürücü, motosiklet veya herhangi bir sürüş hakkında hiçbir şey bilmiyorsun; konum, isim veya kimlik bilgisi isteme ve tekrarlama. Emin değilsen bunu söyle.",
     "general_offline": "Bu bir genel kültür sorusu ve yanıtlamak için şu anda kullanılamayan çevrimiçi bir asistan gerekiyor. Motosikletin ve sürüşlerin hakkındaki soruları çevrimdışı yanıtlayabilirim.",
+    "general_offline_system": "Genel kültür sorusunu Türkçe, en fazla 3 kısa cümleyle, araç veya veri kullanmadan yanıtla. Emin değilsen \"bilmiyorum\" de. Soruda geçmeyen bir sayı, tarih veya özel ad yazma. Sürücü, motosiklet veya sürüşler hakkında hiçbir şey bilmezsin ve bir konum, ad veya kimlik bilgisi istemez ya da tekrar etmezsin.",
+    "general_offline_note": "(Çevrimdışı yanıt, hatalı olabilir.)",
     "memory_temporary": "Bu geçici bir sohbet, hiçbir şey kaydedilmez. Bilgi kaydetmek için geçici modu kapat.",
     "memory_user_only": "Bilgi yalnızca giriş yapmış sürücü için kaydedilebilir.",
     "memory_empty_fact": "Neyi hatırlamam gerektiğini yaz, örneğin: motorumda sonradan takılmış egzoz var, bunu hatırla.",

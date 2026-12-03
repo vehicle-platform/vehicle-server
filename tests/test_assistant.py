@@ -272,6 +272,8 @@ def test_default_settings(world: World) -> None:
         "allow_position": False,
         "updated_utc": None,
         "consent_web_research": False,
+        "cloud_general": False,
+        "full_numbers": False,
     }
 
 
@@ -958,6 +960,7 @@ def test_active_provider_follows_the_selection(tmp_path: Path) -> None:
         "model": "local",
         "cloud": False,
         "selected_provider_id": "local",
+        "cloud_general_available": False,
         "fallback_reason": None,
     }
     configure(w, token, model="claude-x")
@@ -967,6 +970,7 @@ def test_active_provider_follows_the_selection(tmp_path: Path) -> None:
         "model": "claude-x",
         "cloud": True,
         "selected_provider_id": "anthropic",
+        "cloud_general_available": False,
         "fallback_reason": None,
     }
 
@@ -1005,3 +1009,20 @@ def test_assistant_endpoints_localize_labels_and_notes(tmp_path: Path) -> None:
         "/assistant/provider/test", headers=bearer(token), params={"locale": "tr"}
     ).json()
     assert probe_tr["ok"] is True and probe_tr["detail"] == "tamam"
+
+
+def test_general_switches_default_off_round_trip_and_reset_when_omitted(world: World) -> None:
+    token, client = world.user(), world.client()
+    on = {"provider": "local", "consent_cloud": False, "allow_position": False}
+    put = client.put(
+        "/assistant/provider",
+        headers=bearer(token),
+        json={**on, "cloud_general": True, "full_numbers": True},
+    )
+    assert put.status_code == 200 and put.json()["cloud_general"] is True
+    got = client.get("/assistant/provider", headers=bearer(token)).json()
+    assert got["cloud_general"] is True and got["full_numbers"] is True
+    # an older client that omits the fields switches both back off (never on by omission)
+    client.put("/assistant/provider", headers=bearer(token), json=on)
+    got = client.get("/assistant/provider", headers=bearer(token)).json()
+    assert got["cloud_general"] is False and got["full_numbers"] is False

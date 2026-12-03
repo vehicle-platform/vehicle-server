@@ -87,14 +87,20 @@ CREATE TABLE IF NOT EXISTS user_llm_settings (
     consent_cloud INTEGER NOT NULL DEFAULT 0,
     allow_position INTEGER NOT NULL DEFAULT 0,
     updated_utc TEXT NOT NULL,
-    consent_web_research INTEGER NOT NULL DEFAULT 0
+    consent_web_research INTEGER NOT NULL DEFAULT 0,
+    cloud_general INTEGER NOT NULL DEFAULT 0,
+    full_numbers INTEGER NOT NULL DEFAULT 0
 );
 """
 
 # Columns added after a table first shipped: (table, column, declaration). Applied inside the
 # write transaction, so concurrent writers never add a column twice; existing rows take the
 # declared default (D-131 item 4: web research is off for every existing user).
-_ADDED_COLUMNS = (("user_llm_settings", "consent_web_research", "INTEGER NOT NULL DEFAULT 0"),)
+_ADDED_COLUMNS = (
+    ("user_llm_settings", "consent_web_research", "INTEGER NOT NULL DEFAULT 0"),
+    ("user_llm_settings", "cloud_general", "INTEGER NOT NULL DEFAULT 0"),
+    ("user_llm_settings", "full_numbers", "INTEGER NOT NULL DEFAULT 0"),
+)
 
 
 def _add_missing_columns(conn: sqlite3.Connection) -> None:

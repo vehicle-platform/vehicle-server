@@ -573,9 +573,18 @@ def create_app(
         redact.REMEMBER.set(set())
         primary, withheld, ref = assistant_api.chat_provider(request.app, settings, caller)
         researcher = assistant_api.chat_researcher(request.app, caller, primary)
+        user_cloud_general, full_numbers = assistant_api.chat_general_prefs(request.app, caller)
         try:
             response = await chat_service.answer(
-                body, token, primary, withheld, ref, carry, researcher=researcher
+                body,
+                token,
+                primary,
+                withheld,
+                ref,
+                carry,
+                researcher=researcher,
+                user_cloud_general=user_cloud_general,
+                full_numbers=full_numbers,
             )
         finally:
             if primary is not None:

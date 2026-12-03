@@ -21,6 +21,7 @@ from vehicle_server.chat import (
     guard,
     knowledge,
     memorycmd,
+    offline_general,
     redact,
     research,
     templates,
@@ -145,6 +146,8 @@ class _Turn:
     rides: list[followup.Ride] | None = None
     preloaded: tuple[Plan, Any] | None = None  # the symptom check already run before the LLM
     assumed: str | None = None  # ride date named in the answer when carried state was used
+    cloud_ok: bool = False  # D-149: master flag AND the user's switch (general questions only)
+    full_numbers: bool = False  # D-149: the user's "full numbers" option
 
     async def list_rides(self) -> list[followup.Ride]:
         if self.rides is None:
@@ -166,6 +169,7 @@ class ChatService:
         history_messages: bool = False,
         explain_prose_min_b: float = explain.DEFAULT_PROSE_MIN_B,
         cloud_general: bool = False,
+        offline_guard: offline_general.GuardConfig | None = None,
     ) -> None:
         """`default` is the server's own model (local llama-server): the fallback of every user.
 
@@ -181,7 +185,8 @@ class ChatService:
         self._cloud_budgets = cloud_budgets
         self._history_messages = history_messages
         self._explain_min_b = explain_prose_min_b
-        self._cloud_general = cloud_general  # D-149 item 2, off until Q-046
+        self._cloud_general = cloud_general  # D-149 item 2 master switch, off until Q-046
+        self._offline = offline_guard  # guarded local answer to a general question; None = off
 
     async def aclose(self) -> None:
         await self._default.aclose()
@@ -197,8 +202,13 @@ class ChatService:
         primary_ref: ModelUsed | None = None,
         carry: Carry | None = None,
         researcher: WebResearcher | None = None,
+        user_cloud_general: bool = False,
+        full_numbers: bool = False,
     ) -> ChatResponse:
-        """`researcher` (the caller's Anthropic provider, web research consent on) may add cited
+        """`user_cloud_general` / `full_numbers`: the caller's own switches (D-149); a general
+        question goes to the cloud only when this and the server flag are both on.
+
+        `researcher` (the caller's Anthropic provider, web research consent on) may add cited
         web background to an explain answer (D-131 item 4); None keeps every request as before.
 
         `primary` is the caller's own provider (tried first, the default is the fallback);
@@ -215,7 +225,14 @@ class ChatService:
         choice_token = REPORTED_CHOICE.set(choice_bucket)
         try:
             response = await self._run(
-                request, runner, chain, withheld, carry or Carry(), researcher
+                request,
+                runner,
+                chain,
+                withheld,
+                carry or Carry(),
+                researcher,
+                cloud_ok=self._cloud_general and user_cloud_general,
+                full_numbers=full_numbers,
             )
         finally:
             REPORTED_CHOICE.reset(choice_token)
@@ -241,12 +258,14 @@ class ChatService:
         withheld: frozenset[str],
         carry: Carry,
         researcher: WebResearcher | None = None,
+        cloud_ok: bool = False,
+        full_numbers: bool = False,
     ) -> ChatResponse:
         locale = request.locale
         command = memorycmd.parse(request.message)
         if command is not None:
             return self._memory_reply(command, carry, locale)
-        turn = _Turn(request, runner, carry)
+        turn = _Turn(request, runner, carry, cloud_ok=cloud_ok, full_numbers=full_numbers)
         try:
             tools = [t for t in await runner.list_tools() if t.name not in withheld]
             chosen = await self._choose(turn, chain, tools)
@@ -266,12 +285,12 @@ class ChatService:
         if (
             plan.tool == "search_knowledge"
             and not sources
-            and self._cloud_general
+            and self._general_wanted(turn)
             and classify.is_general(
                 request.message, {t.name for t in tools}, locale, knowledge_miss=True
             )
         ):
-            return await self._general(request, chain, carry)
+            return await self._general(turn, chain)
         response = await self._phrase(request, plan, result, chain, carry, researcher)
         response.sources = sources
         if turn.assumed is not None:
@@ -299,13 +318,13 @@ class ChatService:
             return self._finish(self._plain(text, "template"), None, locale, carry)
         if (
             resolution is None
-            and self._cloud_general
+            and self._general_wanted(turn)
             and classify.is_general(request.message, names, locale)
         ):
             # a complaint the symptom matcher knows is a bike question, never a cloud one
             turn.preloaded = await self._symptom_step(request, names, turn.runner)
             if turn.preloaded is None:
-                return await self._general(request, chain, carry)
+                return await self._general(turn, chain)
         plan: Plan | None
         if resolution is not None:
             plan = resolution.plan
@@ -342,35 +361,81 @@ class ChatService:
                 return self._finish(none, None, locale, carry)
         return plan
 
-    async def _general(
-        self, request: ChatRequest, chain: list[tuple[Provider, ModelUsed]], carry: Carry
-    ) -> ChatResponse:
-        """A general-knowledge answer from the caller's cloud provider (D-149 item 2).
+    def _general_wanted(self, turn: _Turn) -> bool:
+        """General questions take their own path when the cloud may answer them or the guarded
+        local answer is on; with both off nothing changes for any question."""
+        return turn.cloud_ok or self._offline is not None
 
-        Only the question goes out (no history, memory, state or tool result), through the
-        provider's redaction gate. No usable cloud provider or a failed call: the fixed
-        "not available offline" answer; the local model is never asked a question it answers
-        poorly."""
-        locale = request.locale
+    async def _general(self, turn: _Turn, chain: list[tuple[Provider, ModelUsed]]) -> ChatResponse:
+        """A general-knowledge answer (D-149 item 2): the caller's cloud provider when the user
+        and the server allow it, else (or when it fails) the local model through the guard,
+        else the fixed "not available offline" sentence.
+
+        Only the question goes out (no history, memory, state or tool result), and a cloud
+        request passes the provider's redaction gate."""
+        request, carry, locale = turn.request, turn.carry, turn.request.locale
+        if turn.cloud_ok:
+            reply = await self._general_cloud(turn, chain)
+            if reply is not None:
+                return self._finish(reply, None, locale, carry)
+        if self._offline is not None:
+            reply = await self._general_local(request, self._offline)
+            if reply is not None:
+                return self._finish(reply, None, locale, carry)
+        offline = self._plain(answers.fixed("general_offline", locale), "template")
+        return self._finish(offline, None, locale, carry)
+
+    async def _general_cloud(
+        self, turn: _Turn, chain: list[tuple[Provider, ModelUsed]]
+    ) -> ChatResponse | None:
+        locale = turn.request.locale
         messages = [
             {"role": "system", "content": answers.fixed("general_system", locale)},
-            {"role": "user", "content": request.message},
+            {"role": "user", "content": turn.request.message},
         ]
         for provider, ref in chain:
             if ref.provider_id == "local":
                 continue
+            token = redact.FULL_NUMBERS.set(turn.full_numbers)
             try:
                 text = await provider.phrase(messages, max_tokens=answers.MAX_LLM_TOKENS)
             except ProviderError as exc:
                 log.info("general answer by a cloud provider failed (%s)", exc.kind)
                 continue
+            finally:
+                redact.FULL_NUMBERS.reset(token)
             if text.strip() and len(text) <= MAX_GENERAL_CHARS and answers.general_ok(text, locale):
                 used = ref.model_copy(update={"model": clean_model_name(ref.model)})
-                reply = ChatResponse(answer=text.strip(), source="llm", model=used, elapsed_ms=0)
-                return self._finish(reply, None, locale, carry)
+                return ChatResponse(answer=text.strip(), source="llm", model=used, elapsed_ms=0)
             log.info("general answer rejected by the output filter or length check")
-        offline = self._plain(answers.fixed("general_offline", locale), "template")
-        return self._finish(offline, None, locale, carry)
+        return None
+
+    async def _general_local(
+        self, request: ChatRequest, config: offline_general.GuardConfig
+    ) -> ChatResponse | None:
+        """The local model's best-effort answer, only when it passes the deterministic guard."""
+        locale = request.locale
+        try:
+            text = await self._default.phrase(
+                offline_general.messages(request.message, locale),
+                max_tokens=offline_general.MAX_TOKENS,
+            )
+        except ProviderError as exc:
+            log.info("offline general answer failed (%s)", exc.kind)
+            return None
+        reason = offline_general.check(text, request.message, locale, config)
+        if reason is not None:
+            log.info("offline general answer rejected by the guard (%s)", reason)
+            return None
+        used = self._default_ref.model_copy(
+            update={"model": clean_model_name(self._default_ref.model)}
+        )
+        return ChatResponse(
+            answer=offline_general.with_note(text, locale),
+            source="llm",
+            model=used,
+            elapsed_ms=0,
+        )
 
     async def _symptom_step(
         self, request: ChatRequest, names: set[str], runner: ToolRunner

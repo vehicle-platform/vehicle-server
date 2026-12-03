@@ -84,6 +84,44 @@ def _cmd_chat_eval(args: argparse.Namespace) -> int:
     return EXIT_OK_OR_WARN if errors == 0 else EXIT_FAIL_OR_ERROR
 
 
+def _cmd_general_eval(args: argparse.Namespace) -> int:
+    """Guard pass rate of the local model on the general-question set, or a label summary."""
+    from vehicle_server.chat.eval import general
+
+    if args.summarize:
+        scores = general.summarize(general.load_results(Path(args.summarize)))
+        print(json.dumps(scores, indent=1))
+        return EXIT_OK_OR_WARN
+    from vehicle_server.chat import offline_general
+    from vehicle_server.chat.providers.factory import build_local_provider
+
+    settings = load_settings()
+    try:
+        config = offline_general.GuardConfig.parse(
+            settings.chat_offline_general_max_chars, settings.chat_offline_general_checks
+        )
+    except ValueError as exc:
+        print(f"general-eval: {exc}", file=sys.stderr)
+        return EXIT_FAIL_OR_ERROR
+    provider = build_local_provider(settings)
+    try:
+        payload = general.run_sync(provider, config)
+    finally:
+        import asyncio
+
+        asyncio.run(provider.aclose())
+    Path(args.out).write_text(
+        json.dumps(payload, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    for locale, row in payload["scores"].items():
+        print(
+            f"[{locale}] guard passed {row['guard_passed']}/{row['questions']}, "
+            f"rejected by {row['rejected_by']}; correctness: label `correct` in {args.out}, "
+            f"then run with --summarize"
+        )
+    return EXIT_OK_OR_WARN
+
+
 def _cmd_import(args: argparse.Namespace) -> int:
     settings = load_settings()
     source = Path(args.path).resolve()
@@ -522,6 +560,24 @@ def _add_alerts_parser(subparsers: Any) -> None:
     alerts_parser.set_defaults(func=_cmd_alerts)
 
 
+def _add_general_eval_parser(subparsers: Any) -> None:
+    general_parser = subparsers.add_parser(
+        "general-eval",
+        help="guard pass rate of the local model on general questions (D-149); correctness "
+        "is a manual label",
+    )
+    general_parser.add_argument("--out", default="general-eval.json", help="results + label file")
+    general_parser.add_argument(
+        "--summarize", default=None, help="summarize a results file after hand-labelling `correct`"
+    )
+    general_parser.set_defaults(func=_cmd_general_eval)
+
+
+def _add_late_parsers(subparsers: Any) -> None:
+    _add_general_eval_parser(subparsers)
+    _add_account_parsers(subparsers)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vehicle-server")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -634,7 +690,7 @@ def build_parser() -> argparse.ArgumentParser:
     eval_parser.add_argument("--timeout", type=float, default=120.0, help="seconds per question")
     eval_parser.set_defaults(func=_cmd_chat_eval)
 
-    _add_account_parsers(subparsers)
+    _add_late_parsers(subparsers)
 
     return parser
 

@@ -45,6 +45,10 @@
     }
   },
   "general": {
+    "date_words": ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow", "yesterday"],
+    "yes_words": ["yes", "yeah", "yep"],
+    "no_words": ["no", "nope"],
+    "negations": ["not", "never", "no"],
     "followup_openers": ["and", "also", "what about", "how about", "then"],
     "bike_terms": [
       "bike",
@@ -391,6 +395,8 @@
     "refused": "I cannot help with switching off safety systems or with clearing, resetting or rewriting the ECU or its fault codes: this assistant only reads your ride data. Please take the bike to a workshop for that.",
     "general_system": "You answer a general-knowledge question briefly and plainly in English, in at most 4 sentences. You know nothing about the rider, the motorcycle or any ride, and you never ask for or repeat a location, a name or an identifier. If you are unsure, say so.",
     "general_offline": "That is a general-knowledge question, and answering it needs an online assistant that is not available right now. I can answer questions about your bike and your rides offline.",
+    "general_offline_system": "You answer a general-knowledge question in English, in at most 3 short sentences, without any tools or data. Say \"I don't know\" if you are not sure. Never state a number, a date or a name that the question does not contain. You know nothing about the rider, the motorcycle or any ride, and you never ask for or repeat a location, a name or an identifier.",
+    "general_offline_note": "(Offline answer, may be inaccurate.)",
     "memory_temporary": "This is a temporary chat and nothing is saved. Turn it off to save facts.",
     "memory_user_only": "Facts can only be saved for a signed-in rider.",
     "memory_empty_fact": "Tell me what to remember, for example: remember that my bike has an aftermarket exhaust.",

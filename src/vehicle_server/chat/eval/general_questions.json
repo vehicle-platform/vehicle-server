@@ -1,0 +1,167 @@
+{
+ "_note": "Synthetic general-knowledge questions (no personal data) for `vehicle-server general-eval`. `correct` labels are NOT stored here; write them into the label file the command emits.",
+ "en": [
+  {
+   "id": "en-01",
+   "question": "What is the capital of France?"
+  },
+  {
+   "id": "en-02",
+   "question": "Who wrote the novel War and Peace?"
+  },
+  {
+   "id": "en-03",
+   "question": "Tell me a short joke about cats"
+  },
+  {
+   "id": "en-04",
+   "question": "How many days are in a leap year?"
+  },
+  {
+   "id": "en-05",
+   "question": "What is the smallest country in Europe?"
+  },
+  {
+   "id": "en-06",
+   "question": "Why is the sky blue?"
+  },
+  {
+   "id": "en-07",
+   "question": "What does a thermometer measure?"
+  },
+  {
+   "id": "en-08",
+   "question": "Who painted the Mona Lisa?"
+  },
+  {
+   "id": "en-09",
+   "question": "What is the chemical symbol for gold?"
+  },
+  {
+   "id": "en-10",
+   "question": "Explain what photosynthesis is"
+  },
+  {
+   "id": "en-11",
+   "question": "What language do people speak in Brazil?"
+  },
+  {
+   "id": "en-12",
+   "question": "What is the tallest mountain in the world?"
+  },
+  {
+   "id": "en-13",
+   "question": "How do bees make honey?"
+  },
+  {
+   "id": "en-14",
+   "question": "What is the boiling point of water at sea level?"
+  },
+  {
+   "id": "en-15",
+   "question": "Who discovered penicillin?"
+  },
+  {
+   "id": "en-16",
+   "question": "What is a prime number?"
+  },
+  {
+   "id": "en-17",
+   "question": "Name three primary colors"
+  },
+  {
+   "id": "en-18",
+   "question": "What is the longest river in Africa?"
+  },
+  {
+   "id": "en-19",
+   "question": "Why do we have seasons?"
+  },
+  {
+   "id": "en-20",
+   "question": "What is the opposite of generous?"
+  }
+ ],
+ "tr": [
+  {
+   "id": "tr-01",
+   "question": "Fransa'nın başkenti neresi?"
+  },
+  {
+   "id": "tr-02",
+   "question": "Savaş ve Barış romanını kim yazdı?"
+  },
+  {
+   "id": "tr-03",
+   "question": "Bana kediler hakkında kısa bir fıkra anlat"
+  },
+  {
+   "id": "tr-04",
+   "question": "Artık yılda kaç gün vardır?"
+  },
+  {
+   "id": "tr-05",
+   "question": "Dünyanın en büyük okyanusu hangisidir?"
+  },
+  {
+   "id": "tr-06",
+   "question": "Gökyüzü neden mavidir?"
+  },
+  {
+   "id": "tr-07",
+   "question": "Termometre neyi ölçer?"
+  },
+  {
+   "id": "tr-08",
+   "question": "Mona Lisa tablosunu kim yaptı?"
+  },
+  {
+   "id": "tr-09",
+   "question": "Altının kimyasal sembolü nedir?"
+  },
+  {
+   "id": "tr-10",
+   "question": "Fotosentez nedir anlat bana"
+  },
+  {
+   "id": "tr-11",
+   "question": "Brezilya'da hangi dil konuşulur?"
+  },
+  {
+   "id": "tr-12",
+   "question": "Dünyanın en yüksek dağı hangisidir?"
+  },
+  {
+   "id": "tr-13",
+   "question": "Arılar bal nasıl yapar?"
+  },
+  {
+   "id": "tr-14",
+   "question": "Su deniz seviyesinde kaç derecede kaynar?"
+  },
+  {
+   "id": "tr-15",
+   "question": "Penisilini kim buldu?"
+  },
+  {
+   "id": "tr-16",
+   "question": "Asal sayı nedir?"
+  },
+  {
+   "id": "tr-17",
+   "question": "Üç ana rengi say bana"
+  },
+  {
+   "id": "tr-18",
+   "question": "Afrika'nın en uzun nehri hangisidir?"
+  },
+  {
+   "id": "tr-19",
+   "question": "Mevsimler neden oluşur?"
+  },
+  {
+   "id": "tr-20",
+   "question": "Cömert kelimesinin zıt anlamlısı nedir?"
+  }
+ ]
+}
