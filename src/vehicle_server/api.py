@@ -56,7 +56,7 @@ from vehicle_server.auth import (
     resolve_token,
     username_of,
 )
-from vehicle_server.chat import chat_available
+from vehicle_server.chat import chat_available, redact
 from vehicle_server.chat import session as chat_session
 from vehicle_server.chat.models import ChatRequest, ChatResponse
 from vehicle_server.chat.ratelimit import SlidingWindowLimiter
@@ -569,6 +569,8 @@ def create_app(
             conv, carry = await run_in_threadpool(chat_session.load, store, user, body)
         except chat_session.UnknownConversationError:
             raise HTTPException(status_code=404, detail="unknown conversation") from None
+        redact.IDENTIFIERS.set(frozenset(x for x in (caller, user) if x))
+        redact.REMEMBER.set(set())
         primary, withheld, ref = assistant_api.chat_provider(request.app, settings, caller)
         researcher = assistant_api.chat_researcher(request.app, caller, primary)
         try:

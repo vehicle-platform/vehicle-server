@@ -39,4 +39,5 @@ def build_chat_service(settings: Settings) -> ChatService:
         cloud_budgets=budget.parse(settings.chat_budget_cloud, budget.CLOUD),
         history_messages=settings.chat_history_messages,
         explain_prose_min_b=settings.explain_prose_min_b,
+        cloud_general=settings.chat_cloud_general,
     )
