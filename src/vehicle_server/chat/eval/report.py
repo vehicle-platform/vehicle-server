@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from vehicle_server.chat.eval import stats
+
 
 def _pct(value: float | None) -> str:
     return "n/a" if value is None else f"{value * 100:.0f}%"
@@ -144,8 +146,20 @@ def _suite_lines(run: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _interval_lines(payload: dict[str, Any]) -> list[str]:
+    intervals = payload.get("intervals")
+    if not isinstance(intervals, dict) or not intervals:
+        return []
+    return [
+        "",
+        "## Intervals (bootstrap over questions, pooled over runs)",
+        "",
+        *stats.markdown(intervals),
+    ]
+
+
 def markdown(run: dict[str, Any], title: str) -> str:
-    return "\n".join([f"# {title}", "", *_suite_lines(run)]) + "\n"
+    return "\n".join([f"# {title}", "", *_suite_lines(run), *_interval_lines(run)]) + "\n"
 
 
 def markdown_suites(payload: dict[str, Any], title: str) -> str:
@@ -153,4 +167,5 @@ def markdown_suites(payload: dict[str, Any], title: str) -> str:
     lines = [f"# {title}", ""]
     for name, run in payload["suites"].items():
         lines.extend([f"## Suite: {name}", "", *_suite_lines(run), ""])
+    lines.extend(_interval_lines(payload))
     return "\n".join(lines).rstrip() + "\n"
