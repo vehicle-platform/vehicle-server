@@ -133,6 +133,7 @@ def test_alert_is_stored_and_pushed_then_clears(tmp_path: Path) -> None:
     assert "Measured 120.0 degC" in alert["detail"]
     assert "Ölçülen 120,0 degC" in alert_tr["detail"] and "eşik 110,0 degC" in alert_tr["detail"]
     assert alert["event"] == "alert" and alert["rule_id"] == "ALR-001"
+    assert alert["signal"] == "did.COOLANT_TEMP"
     assert alert["class"] == "P1" and alert["severity"] == "critical" and alert["speak"] is True
     assert alert["value"] == 120.0 and alert["unit"] == "degC" and alert["device_id"] == "dev-a"
     assert alert["ts"].endswith("Z") and isinstance(alert["id"], int)
