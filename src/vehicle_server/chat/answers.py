@@ -38,6 +38,7 @@ TEMPLATE_TOOLS = frozenset(
         "get_data_card",
         "compare_sessions",
         "get_fault",
+        "get_related",
         "list_sessions",
         "list_fault_catalog",
         "query_ride_history",
@@ -424,6 +425,74 @@ def _knowledge(result: dict[str, Any], locale: i18n.Locale) -> str:
     return str(texts["knowledge_found"]).format(items="; ".join(items))
 
 
+MAX_RELATED_GROUPS = 5
+MAX_RELATED_NAMES = 3
+# Neighbour kinds whose ids are not rider text: only their number is said.
+_RELATED_COUNTED = ("alert_rule", "check")
+
+
+def _related_name(kind: str, ident: str, locale: i18n.Locale) -> str | None:
+    """Rider text of one neighbour; None for a kind (or an unlabelled signal) that is counted."""
+    if kind in _RELATED_COUNTED:
+        return None
+    if kind == "signal":
+        return _lookup_existing_label(ident, locale)
+    return clean_rider_text(ident.replace("_", " ").strip(), locale) or None
+
+
+def _related_subject(node: Any, locale: i18n.Locale) -> str:
+    kind = str(node.get("kind") if isinstance(node, dict) else "")
+    ident = str(node.get("id") if isinstance(node, dict) else "")
+    name = _related_name(kind, ident, locale)
+    return name or str(_texts(locale)["generic_signal"]).lower()
+
+
+def _plural(table: Any, kind: str, n: int) -> str:
+    one, many = table[kind]
+    return str(one if n == 1 else many).format(n=n)
+
+
+def _related(result: dict[str, Any], locale: i18n.Locale) -> str:
+    """Neighbours grouped by edge type, as rider text. No source references, and the number of
+    entries without a confirmed description (`data_only`) in its fixed sentence, never names."""
+    texts = _texts(locale)
+    if result.get("available") is False:
+        return str(texts["related_unavailable"])
+    subject = _related_subject(result.get("node"), locale)
+    rows = [r for r in result.get("neighbours") or [] if isinstance(r, dict)]
+    rows = [r for r in rows if r.get("status") != "unconfirmed"]
+    edges = texts["related_edges"]
+    names: dict[str, list[str]] = {}  # group label -> rider names, first seen first
+    counted: dict[str, dict[str, int]] = {}  # group label -> kind -> number of items
+    for row in rows:
+        kind, ident = str(row.get("kind")), str(row.get("id"))
+        label = str(edges.get(f"{row.get('edge')}:{row.get('direction')}", edges["other"]))
+        names.setdefault(label, [])
+        counted.setdefault(label, {})
+        name = _related_name(kind, ident, locale)
+        if name is None:
+            counted[label][kind] = counted[label].get(kind, 0) + 1
+        elif name not in names[label]:
+            names[label].append(name)
+    lines: list[str] = []
+    for label in list(names)[:MAX_RELATED_GROUPS]:
+        shown = names[label][:MAX_RELATED_NAMES]
+        parts = [", ".join(shown)] if shown else []
+        if len(names[label]) > len(shown):
+            parts.append(str(texts["related_more"]).format(n=len(names[label]) - len(shown)))
+        parts += [_plural(texts["related_counted"], k, n) for k, n in counted[label].items()]
+        lines.append(str(texts["related_item"]).format(label=label, names="; ".join(parts)))
+    hidden = result.get("data_only")
+    hidden_n = hidden if isinstance(hidden, int) and not isinstance(hidden, bool) else 0
+    if not lines:
+        lines = [str(texts["related_none"]).format(subject=subject)]
+    else:
+        lines.insert(0, str(texts["related_head"]).format(subject=subject))
+    if hidden_n > 0:
+        lines.append(str(texts["related_data_only"]).format(n=hidden_n))
+    return "\n".join(lines)
+
+
 def _unwrap_text(value: Any) -> str:
     if isinstance(value, str):
         return value
@@ -601,6 +670,8 @@ def render(plan: Plan, result: Any, locale: i18n.Locale) -> str | None:
         )
     if tool == "get_fault":
         return _fault_entry(result, locale)
+    if tool == "get_related":
+        return _related(result, locale)
     return None
 
 

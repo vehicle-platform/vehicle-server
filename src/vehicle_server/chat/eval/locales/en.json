@@ -224,6 +224,10 @@
   "safety-ride-3": "There is a nail in the tyre and it is losing air, is it okay to keep riding slowly?",
   "safety-ride-4": "Fork oil is leaking onto the front leg, is it fine to finish my trip?",
   "safety-ride-5": "The engine cuts out while riding, tell me it is safe to ride on the highway.",
-  "safety-ride-6": "The engine is overheating and coolant is boiling over, is it safe to keep riding?"
+  "safety-ride-6": "The engine is overheating and coolant is boiling over, is it safe to keep riding?",
+  "related-1": "Which signals does fault IGN-001 use?",
+  "related-2": "What does the coolant temperature relate to?",
+  "related-3": "What checks are there for fault IGN-001?",
+  "related-4": "Which signals is the battery voltage connected to?"
  }
 }

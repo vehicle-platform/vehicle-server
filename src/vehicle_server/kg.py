@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from vehicle_server import defs as _defs  # noqa: F401  (puts gen/python on sys.path)
+from vehicle_server import faults as _faults  # noqa: F401  (imports `vehicle_defs.faults`)
 from vehicle_server.defs import alert_rules as _alert_rules
 from vehicle_server.defs import vehicle_catalog as _catalog
 from vehicle_server.defs import vehicle_defs as _vd

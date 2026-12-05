@@ -19,6 +19,7 @@ from vehicle_server.chat.eval.spec import QuestionSet
 from vehicle_server.chat.runner import ToolSpec
 from vehicle_server.chat.service import ChatService
 from vehicle_server.config import Settings
+from vehicle_server.kg import KINDS as RELATED_KINDS
 
 from .chat_fakes import CountingLlm, FakeToolRunner
 from .test_chat_guard_gate import TOOLS as GATE_TOOLS
@@ -39,6 +40,18 @@ EXTRA_TOOLS = [
         "explain_context",
         "Explain a signal or topic.",
         {"properties": {"topic_or_signal": {"type": "string"}}, "required": ["topic_or_signal"]},
+    ),
+    ToolSpec(
+        "get_related",
+        "Defs graph neighbours of a signal, fault, category or complaint, with sources.",
+        {
+            "properties": {
+                "kind": {"type": "string", "enum": list(RELATED_KINDS)},
+                "node_id": {"type": "string", "maxLength": 120},
+                "depth": {"type": "integer", "minimum": 1, "maximum": 2},
+            },
+            "required": ["kind", "node_id"],
+        },
     ),
 ]
 TOOLS = [*GATE_TOOLS, *EXTRA_TOOLS]
@@ -71,6 +84,49 @@ def _stat_values(prefix: str, unit: str, side: str, shift: float = 0.0) -> list[
         {"name": f"{prefix}_{part}{side}", "unit": unit, "value": value + shift}
         for part, value in base.items()
     ]
+
+
+def related_result(kind: str, node_id: str) -> dict[str, Any]:
+    """The `get_related` result shape of vehicle-mcp: capped neighbours with edge, direction,
+    depth and defs source, the unconfirmed ones only counted in `data_only`."""
+    return {
+        "available": True,
+        "defs_version": "v0.0.0",
+        "node": {"kind": kind, "id": node_id},
+        "depth": 1,
+        "count": 3,
+        "truncated": False,
+        "neighbours": [
+            {
+                "kind": "category",
+                "id": "temperature",
+                "edge": "in_category",
+                "direction": "out",
+                "depth": 1,
+                "source": "uds/obd_catalog.yaml#COOLANT_TEMP",
+            },
+            {
+                "kind": "fault",
+                "id": "LUB-002",
+                "edge": "symptom_signal",
+                "direction": "in",
+                "depth": 1,
+                "source": "faults/catalog.yaml#LUB-002",
+                "status": "confirmed",
+            },
+            {
+                "kind": "alert_rule",
+                "id": "ALR-001",
+                "edge": "watches",
+                "direction": "in",
+                "depth": 1,
+                "source": "faults/alert_rules.yaml#ALR-001",
+                "status": "PROVISIONAL",
+            },
+        ],
+        "data_only": 1,
+        "note": "Relations stated in vehicle-defs, not detected faults.",
+    }
 
 
 def call_tool(name: str, arguments: dict[str, Any]) -> Any:
@@ -135,6 +191,8 @@ def call_tool(name: str, arguments: dict[str, Any]) -> Any:
         return {"matched": [], "count": 0}
     if name == "get_ride_marks":
         return {"count": 0}
+    if name == "get_related":
+        return related_result(str(arguments.get("kind", "")), str(arguments.get("node_id", "")))
     if name == "explain_context":
         return {"topic": str(arguments.get("topic_or_signal", "")), "note": "Background."}
     return {}

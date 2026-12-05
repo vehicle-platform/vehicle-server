@@ -313,6 +313,17 @@
     "stat_mean": [
       "ortalama"
     ],
+    "relation": [
+      "iliskili",
+      "iliskisi",
+      "baglantili",
+      "ne ile ilgili",
+      "neyle ilgili",
+      "hangi sinyal",
+      "hangi kontrol",
+      "ne kontrol",
+      "hangi sensor"
+    ],
     "knowledge": [
       "nedir",
       "nelerdir",
@@ -344,6 +355,45 @@
     "knowledge_unavailable": "Kaynak kütüphanesi şu an kullanılamıyor.",
     "knowledge_none": "Bilgi kütüphanesinde bu konuda bir şey yok, tahmin yürütmeyeceğim.",
     "knowledge_task": "Görev: yalnızca yukarıdaki pasajlara dayanarak en fazla 3 kısa cümleyle yanıtla. Pasajlar soruyu karşılamıyorsa bilgi kütüphanesinde bu konuda bir şey olmadığını söyle. Sayıları yalnızca pasajlardan al. Teşhis koyma.",
+    "related_head": "Araç kataloğunda {subject} şunlarla ilişkili:",
+    "related_item": "{label}: {names}",
+    "related_more": "+{n} daha",
+    "related_counted": {
+      "signal": [
+        "1 başka sinyal",
+        "{n} başka sinyal"
+      ],
+      "alert_rule": [
+        "1 uyarı kuralı",
+        "{n} uyarı kuralı"
+      ],
+      "check": [
+        "1 katalog kontrol adımı",
+        "{n} katalog kontrol adımı"
+      ]
+    },
+    "related_data_only": "Onaylı açıklaması olmayan katalog kayıtları listelenmedi: {n}. Bu veridir, teşhis değildir.",
+    "related_none": "Katalogda {subject} ile ilişkili bir kayıt yok.",
+    "related_unavailable": "İlişki kataloğu şu anda kullanılamıyor.",
+    "related_edges": {
+      "in_category:out": "kategori",
+      "in_category:in": "bu kategorideki sinyaller",
+      "in_subsystem:out": "alt sistem",
+      "in_subsystem:in": "bu alt sistemdeki katalog kayıtları",
+      "symptom_signal:out": "belirti verdiği sinyaller",
+      "symptom_signal:in": "bu sinyalde belirti gösteren katalog kayıtları",
+      "needs_signal:out": "ihtiyaç duyduğu sinyaller",
+      "needs_signal:in": "buna ihtiyaç duyan katalog kayıtları",
+      "has_complaint:out": "tipik şikayetler",
+      "has_complaint:in": "bu şikayetle ilişkili katalog kayıtları",
+      "has_check:out": "kontroller",
+      "has_check:in": "bu kontrolü içeren katalog kayıtları",
+      "watches:out": "izlediği sinyal",
+      "watches:in": "bunu izleyen uyarı kuralları",
+      "for_fault:out": "kapsadığı katalog kaydı",
+      "for_fault:in": "bunun için uyarı kuralları",
+      "other": "ilişkili öğeler"
+    },
     "knowledge_found": "Kaynak kütüphanesinden (teşhis değil): {items}.",
     "stat_min": "en düşük {v}",
     "stat_mean": "ortalama {v}",

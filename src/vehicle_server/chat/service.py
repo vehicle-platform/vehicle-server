@@ -25,6 +25,7 @@ from vehicle_server.chat import (
     memorycmd,
     offline_general,
     redact,
+    related,
     research,
     templates,
 )
@@ -317,6 +318,8 @@ class ChatService:
         sources: list[KnowledgeSource] = []
         if plan.tool == "search_knowledge" and isinstance(result, dict):
             result, sources = knowledge.select(result)  # relevance floor, top 3, short snippets
+        elif plan.tool == "get_related" and isinstance(result, dict):
+            result, sources = related.select(result)  # unconfirmed items out, defs refs cited
         if (
             plan.tool == "search_knowledge"
             and not sources
