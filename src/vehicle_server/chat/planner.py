@@ -55,8 +55,39 @@ def _type_ok(schema: dict[str, Any], value: Any) -> bool:
     return isinstance(value, _JSON_TYPES[expected])
 
 
+def _bound_ok(schema: dict[str, Any], value: Any) -> bool:
+    """The declared bounds of one argument: enum, minimum / maximum, maxLength, maxItems and
+    the item type of an array. Read from the same tool schema the T59 grammar is built from
+    (`_grammar_prop`), so a cloud reply is held to what the local grammar enforces. The
+    grammar's own caps (`GRAMMAR_MAX_*`) are loop guards, not part of the contract."""
+    enum = schema.get("enum")
+    if isinstance(enum, list) and enum and value not in enum:
+        return False
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        low, high = schema.get("minimum"), schema.get("maximum")
+        if isinstance(low, (int, float)) and not isinstance(low, bool) and value < low:
+            return False
+        if isinstance(high, (int, float)) and not isinstance(high, bool) and value > high:
+            return False
+    if isinstance(value, str):
+        limit = schema.get("maxLength")
+        if isinstance(limit, int) and not isinstance(limit, bool) and len(value) > limit:
+            return False
+    if isinstance(value, list):
+        limit = schema.get("maxItems")
+        if isinstance(limit, int) and not isinstance(limit, bool) and len(value) > limit:
+            return False
+        items = schema.get("items")
+        if isinstance(items, dict) and not all(
+            _type_ok(items, v) and _bound_ok(items, v) for v in value
+        ):
+            return False
+    return True
+
+
 def sanitize_arguments(spec: ToolSpec, raw: Any, session_id: str | None) -> dict[str, Any]:
-    """Keep only keys of the tool's input schema with the right type; pin the request's session."""
+    """Keep only keys of the tool's input schema with the right type and within its declared
+    bounds (T79; a value outside them rejects the choice); pin the request's session."""
     if not isinstance(raw, dict):
         raise InvalidChoice("arguments is not an object")
     properties = spec.input_schema.get("properties", {})
@@ -65,6 +96,10 @@ def sanitize_arguments(spec: ToolSpec, raw: Any, session_id: str | None) -> dict
         prop = properties.get(key)
         if not isinstance(prop, dict) or value is None or not _type_ok(prop, value):
             continue
+        if not _bound_ok(prop, value):
+            # Out of the declared range: the reply is not what the grammar would allow, so the
+            # whole choice is rejected (template/keyword fallback), not silently trimmed.
+            raise InvalidChoice(f"argument {key} outside its declared bounds")
         if key in SESSION_ARGS and not (isinstance(value, str) and SESSION_ID_RE.match(value)):
             continue
         arguments[key] = value
