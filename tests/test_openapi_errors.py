@@ -65,6 +65,9 @@ EXPECTED: dict[tuple[str, str], set[int]] = {
     ("get", "/sessions/{session_id}/summary"): {401, 404, 422, 503},
     ("get", "/sessions/{session_id}/stats"): {401, 404, 422, 503},
     ("get", "/rides"): {401, 422, 503},
+    ("post", "/app-releases/android"): {400, 401, 403, 409, 413, 422, 503},
+    ("get", "/app-releases/android/latest"): {401, 404, 503},
+    ("get", "/app-releases/android/{version_code}.apk"): {401, 404, 422, 503},
     ("post", "/chat"): {400, 401, 403, 404, 422, 429, 503},
     ("post", "/chat/stream"): {400, 401, 403, 404, 422, 429, 503},
     ("get", "/conversations"): {401, 403, 422, 503},
@@ -108,6 +111,7 @@ class World:
             "device_tokens": entries,
             "reader_ids": readers,
             "max_upload_mb": 1,
+            "max_apk_mb": 1,
         }
         self.client = self.make("main")
         self.zip = zip_fixture(fixtures / FIXTURE, tmp_path / "s.zip").read_bytes()
@@ -293,6 +297,20 @@ def _assistant_429(path: str, method: str = "get") -> Trigger:
     return run
 
 
+def _apk_upload(w: World, who: str, blob: bytes = b"PK\x03\x04x", code: str = "1") -> Any:
+    return w.client.post(
+        "/app-releases/android",
+        headers=bearer(who),
+        data={"version_code": code, "version_name": "1.0"},
+        files={"apk": ("a.apk", io.BytesIO(blob))},
+    )
+
+
+def _apk_conflict(w: World) -> Any:
+    _apk_upload(w, OP, b"PK\x03\x04one", code="77")
+    return _apk_upload(w, OP, b"PK\x03\x04two", code="77")
+
+
 # (method, path, status) -> trigger. 401 and 503 are covered generically below.
 CASES: dict[tuple[str, str, int], Trigger] = {
     ("post", "/auth/register", 400): _bad_json("/auth/register"),
@@ -408,6 +426,22 @@ CASES: dict[tuple[str, str, int], Trigger] = {
     ("get", "/sessions/{session_id}/stats", 404): _get(f"/sessions/{UNKNOWN_SID}/stats"),
     ("get", "/sessions/{session_id}/stats", 422): _get("/sessions/{sid}/stats", start_ms="x"),
     ("get", "/rides", 422): _get("/rides", names="zz"),
+    ("post", "/app-releases/android", 400): lambda w: w.client.post(
+        "/app-releases/android",
+        headers={**bearer(OP), "Content-Type": "multipart/form-data"},
+        content=b"x",
+    ),
+    ("post", "/app-releases/android", 403): lambda w: _apk_upload(w, DEV),
+    ("post", "/app-releases/android", 409): _apk_conflict,
+    ("post", "/app-releases/android", 413): lambda w: _apk_upload(
+        w, OP, b"PK\x03\x04" + b"0" * (1024 * 1024 + 70 * 1024)
+    ),
+    ("post", "/app-releases/android", 422): lambda w: _apk_upload(w, OP, b"not a zip"),
+    ("get", "/app-releases/android/latest", 404): lambda w: w.make("apk-empty").get(
+        "/app-releases/android/latest", headers=bearer(OP)
+    ),
+    ("get", "/app-releases/android/{version_code}.apk", 404): _get("/app-releases/android/9.apk"),
+    ("get", "/app-releases/android/{version_code}.apk", 422): _get("/app-releases/android/abc.apk"),
     ("post", "/chat", 403): lambda w: _chat_scope(w, "op"),
     ("post", "/chat", 404): lambda w: _chat_scope(w, "user"),
     ("post", "/chat", 422): _post("/chat", json={}),
@@ -602,6 +636,7 @@ def _concrete(world: World, path: str) -> str:
         .replace("{notification_id}", "1")
         .replace("{fault_id}", "x")
         .replace("{mark_id}", "x")
+        .replace("{version_code}", "1")
     )
 
 

@@ -1,5 +1,6 @@
 """Command-line entry point: `vehicle-server <command>` (import, serve, report, bringup, list,
-derive, golden, export, marks, mqtt-render, vehicle, user, notify, secret, chat-eval)."""
+derive, golden, export, marks, app-release, mqtt-render, vehicle, user, notify, secret,
+chat-eval)."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from vehicle_server import accounts, bringup, index, notifications, report
+from vehicle_server import accounts, app_releases, bringup, index, notifications, report
 from vehicle_server.config import load_settings
 from vehicle_server.ingest import (
     InvalidSessionError,
@@ -219,6 +220,38 @@ def _cmd_list(_args: argparse.Namespace) -> int:
             f"signals={'yes' if row.has_vehicle_signals else 'no'}  "
             f"derived={'yes' if row.has_derived else 'no'}"
         )
+    return EXIT_OK_OR_WARN
+
+
+def _cmd_app_release(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    if args.app_release_command == "list":
+        for rec in app_releases.list_releases(settings.index_db_path):
+            print(
+                f"{rec['version_code']}  {rec['version_name']}  size={rec['size']}  "
+                f"sha256={rec['sha256']}  uploaded={rec['uploaded_utc']}"
+            )
+        return EXIT_OK_OR_WARN
+    source = Path(args.apk).resolve()
+    if not source.is_file():
+        print(f"error: not a file: {source}", file=sys.stderr)
+        return EXIT_FAIL_OR_ERROR
+    try:
+        meta = app_releases.parse_meta(args.version_code, args.version_name, args.notes)
+        record, created = app_releases.add_release_file(
+            settings.app_releases_dir,
+            settings.index_db_path,
+            settings.max_apk_bytes,
+            source,
+            meta,
+        )
+    except (app_releases.ReleaseInputError, app_releases.ReleaseTooLargeError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_FAIL_OR_ERROR
+    except app_releases.ReleaseConflictError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_CONFLICT
+    print(f"{'added' if created else 'already stored'}: {json.dumps(record, sort_keys=True)}")
     return EXIT_OK_OR_WARN
 
 
@@ -572,6 +605,18 @@ def _add_alerts_parser(subparsers: Any) -> None:
     alerts_parser.set_defaults(func=_cmd_alerts)
 
 
+def _add_app_release_parser(subparsers: Any) -> None:
+    parser = subparsers.add_parser("app-release", help="phone app releases (D-153, PROVISIONAL)")
+    sub = parser.add_subparsers(dest="app_release_command", required=True)
+    add = sub.add_parser("add", help="store an Android APK as a release (no HTTP)")
+    add.add_argument("apk", help="path to the .apk")
+    add.add_argument("--version-code", required=True, help="integer versionCode (> 0)")
+    add.add_argument("--version-name", required=True, help="versionName, 1..64 characters")
+    add.add_argument("--notes", default=None, help="release notes, at most 2000 characters")
+    sub.add_parser("list", help="list stored releases, newest first")
+    parser.set_defaults(func=_cmd_app_release)
+
+
 def _add_general_eval_parser(subparsers: Any) -> None:
     general_parser = subparsers.add_parser(
         "general-eval",
@@ -645,6 +690,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     _add_alerts_parser(subparsers)
     _add_marks_parser(subparsers)
+    _add_app_release_parser(subparsers)
 
     serve_parser = subparsers.add_parser("serve", help="run the HTTP API (uvicorn)")
     serve_parser.add_argument("--host", default="0.0.0.0")

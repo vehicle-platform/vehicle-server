@@ -92,12 +92,27 @@ CREATE INDEX IF NOT EXISTS idx_ride_marks_owner_time ON ride_marks(owner, t_utc)
 """
 
 
+_APP_RELEASES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS app_releases (
+    platform TEXT NOT NULL,
+    version_code INTEGER NOT NULL,
+    version_name TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    notes TEXT,
+    uploaded_utc TEXT NOT NULL,
+    PRIMARY KEY (platform, version_code)
+);
+"""
+
+
 def _migrate(conn: sqlite3.Connection) -> None:
     existing = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}
     for name, decl in _ADDED_COLUMNS.items():
         if name not in existing:
             conn.execute(f"ALTER TABLE sessions ADD COLUMN {name} {decl}")
     conn.executescript(_MARKS_SCHEMA)
+    conn.executescript(_APP_RELEASES_SCHEMA)
 
 
 @contextmanager
