@@ -180,7 +180,7 @@ def test_llm_chosen_plan_is_template_first() -> None:
 def test_no_data_only_phrase_when_nothing_is_hidden() -> None:
     result = {**FAULT_RESULT, "data_only": 0}
     for locale in ("en", "tr"):
-        text = answers.render(Plan("get_related", {}), result, locale)  # type: ignore[arg-type]
+        text = answers.render(Plan("get_related", {}), result, locale)
         assert text is not None and "not listed" not in text and "listelenmedi" not in text
 
 
