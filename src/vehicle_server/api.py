@@ -38,6 +38,7 @@ from vehicle_server import (
     faults,
     gps_track,
     index,
+    kg,
     marks_api,
     mqtt_live,
     notifications_api,
@@ -708,6 +709,22 @@ def create_app(
             "vehicle": faults.VEHICLE,
             "entries": faults.list_entries(subsystem, include_unconfirmed),
         }
+
+    @app.get(
+        "/kg/related",
+        dependencies=[AuthDep],
+        tags=["faults"],
+        responses=error_responses(*AUTHED, 404, 422, handler_422=True),
+    )
+    def kg_related(kind: str, id: str, depth: int = 1, limit: int = kg.DEFAULT_LIMIT) -> dict:
+        """Neighbours of one defs node (T61): read-only, built from defs data only."""
+        if kind not in kg.KINDS:
+            raise HTTPException(status_code=422, detail=f"kind must be one of {list(kg.KINDS)}")
+        try:
+            out = kg.related(kg.graph(), kind, id, depth, limit)
+        except kg.UnknownNode as exc:
+            raise HTTPException(status_code=404, detail=f"unknown node: {exc}") from exc
+        return {"defs_version": defs_version(), "vehicle": faults.VEHICLE, **out}
 
     @app.get(
         "/faults/{fault_id}",
