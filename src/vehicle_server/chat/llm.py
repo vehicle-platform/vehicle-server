@@ -4,7 +4,7 @@ with a base URL and a bearer key, any OpenAI-compatible distributor (D-124)."""
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextvars import ContextVar
 from typing import Any, Protocol
 
@@ -163,7 +163,7 @@ class OpenAiCompatLlm:
 
     async def stream_complete(
         self, messages: list[dict[str, str]], *, max_tokens: int = 300
-    ) -> AsyncIterator[str]:
+    ) -> AsyncGenerator[str, None]:
         """Text deltas of a `"stream": true` completion (T80): SSE `data:` lines, the text in
         `choices[0].delta.content`, ended by `[DONE]`. Same error mapping as `complete`."""
         body: dict[str, Any] = {

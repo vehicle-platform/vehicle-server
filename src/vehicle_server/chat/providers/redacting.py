@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import contextlib
 from collections import Counter
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -63,7 +63,7 @@ class RedactingProvider:
 
     async def phrase_stream(
         self, messages: list[dict[str, str]], max_tokens: int = 1024
-    ) -> AsyncIterator[str]:
+    ) -> AsyncGenerator[str, None]:
         """Same cleaning as `phrase`, then the inner provider's deltas (T80)."""
         clean = self.clean_messages(messages, "phrase")
         async with contextlib.aclosing(stream_phrase(self.inner, clean, max_tokens)) as deltas:

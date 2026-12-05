@@ -686,13 +686,13 @@ class ChatService:
                 question_result if ref.provider_id == "local" else cloud_result,
             )
             REPORTED_MODEL.set(None)
-            text: str | None = None
+            phrased: str | None = None
             try:
-                text = await self._phrase_once(provider, messages, result, locale, explaining)
+                phrased = await self._phrase_once(provider, messages, result, locale, explaining)
             except ProviderError as exc:
                 log.info("phrasing by a provider failed (%s); trying the next", exc)
-            if text is not None and _text_ok(text, result, locale, explaining):
-                answer = text
+            if phrased is not None and _text_ok(phrased, result, locale, explaining):
+                answer = phrased
                 reported = clean_model_name(REPORTED_MODEL.get())
                 used = ref.model_copy(update={"model": reported or clean_model_name(ref.model)})
                 break

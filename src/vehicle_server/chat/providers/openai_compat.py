@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import contextlib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 
 from vehicle_server.chat.llm import Llm
 from vehicle_server.chat.planner import (
@@ -67,7 +67,7 @@ class OpenAICompatibleProvider:
 
     async def phrase_stream(
         self, messages: list[dict[str, str]], max_tokens: int = 1024
-    ) -> AsyncIterator[str]:
+    ) -> AsyncGenerator[str, None]:
         """Text deltas (T80); a client without streaming yields the whole reply once."""
         streamer = getattr(self._llm, "stream_complete", None)
         if streamer is None:
