@@ -3,6 +3,8 @@ with a base URL and a bearer key, any OpenAI-compatible distributor (D-124)."""
 
 from __future__ import annotations
 
+import json
+from collections.abc import AsyncIterator
 from contextvars import ContextVar
 from typing import Any, Protocol
 
@@ -158,6 +160,57 @@ class OpenAiCompatLlm:
         if not isinstance(content, str) or not content.strip():
             raise ProviderError("LLM answered with an empty message", "bad_response")
         return content.strip()
+
+    async def stream_complete(
+        self, messages: list[dict[str, str]], *, max_tokens: int = 300
+    ) -> AsyncIterator[str]:
+        """Text deltas of a `"stream": true` completion (T80): SSE `data:` lines, the text in
+        `choices[0].delta.content`, ended by `[DONE]`. Same error mapping as `complete`."""
+        body: dict[str, Any] = {
+            "model": self._model,
+            "messages": messages,
+            "temperature": 0,
+            "max_tokens": max_tokens,
+            "stream": True,
+        }
+        if self._cache_prompt:
+            body["cache_prompt"] = True
+        seen = False
+        try:
+            async with self._client.stream(
+                "POST", self._base + "/chat/completions", json=body, headers=self._headers
+            ) as response:
+                response.raise_for_status()
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    payload = line[5:].strip()
+                    if payload == "[DONE]":
+                        break
+                    data = json.loads(payload)
+                    model = _reported_model(data)
+                    if model is not None:
+                        REPORTED_MODEL.set(model)
+                    timings = _extract_timings(data)
+                    if timings is not None:
+                        bucket = REPORTED_TIMINGS.get()
+                        if bucket is not None:
+                            bucket.append(timings)
+                    choices = data.get("choices") if isinstance(data, dict) else None
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta", {}).get("content")
+                    if isinstance(delta, str) and delta:
+                        seen = True
+                        yield delta
+        except httpx.HTTPError as exc:
+            raise ProviderError(
+                f"LLM request failed: {type(exc).__name__}", _kind_of(exc)
+            ) from None
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            raise ProviderError("LLM answered with an unexpected body", "bad_response") from None
+        if not seen:
+            raise ProviderError("LLM answered with an empty message", "bad_response")
 
     async def _post_with_mode(
         self, body: dict[str, Any], schema: dict[str, Any] | None

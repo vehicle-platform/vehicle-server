@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
@@ -56,3 +58,17 @@ class WebResearcher(Protocol):
         """The reply's content blocks of one request that may search at most `max_uses` times;
         ProviderError on any failure (refusal, paused turn, upstream error)."""
         ...
+
+
+async def stream_phrase(
+    provider: Provider, messages: list[dict[str, str]], max_tokens: int = 1024
+) -> AsyncIterator[str]:
+    """Text deltas of `provider.phrase`: its own `phrase_stream` when it has one (optional,
+    T80), else the whole reply as one delta. ProviderError on any failure."""
+    streamer = getattr(provider, "phrase_stream", None)
+    if streamer is None:
+        yield await provider.phrase(messages, max_tokens)
+        return
+    async with contextlib.aclosing(streamer(messages, max_tokens)) as deltas:
+        async for delta in deltas:
+            yield delta
