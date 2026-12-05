@@ -24,13 +24,14 @@ def load(
     if user is None:
         return None, Carry(temporary=request.temporary)
     memory = StoreMemory(store, user)
-    carry = Carry(facts=memory.facts(), memory=memory, temporary=request.temporary)
+    carry = Carry(facts=memory.facts(), memory=memory, temporary=request.temporary, user=user)
     if request.conversation_id is None:
         return None, carry
     conv = store.get(user, request.conversation_id)
     if conv is None:
         raise UnknownConversationError(request.conversation_id)
     if not request.temporary:
+        carry.conversation_id = conv.id
         carry.state = ConvState.from_row(store.get_state(conv.id))
         carry.turns = store.recent_pairs(conv.id, RECENT_EXCHANGES)
     return conv, carry

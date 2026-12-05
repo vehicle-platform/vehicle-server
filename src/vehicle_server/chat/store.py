@@ -1,6 +1,7 @@
 """Stored rider conversations (D-128 item 1): `chat.sqlite` under the data directory, 0600.
 
-Tables: `conversations`, `messages`, `conversation_state`, `user_memory`, plus an FTS5 index
+Tables: `conversations`, `messages`, `conversation_state`, `user_memory`, `answer_cache` (T81,
+see `answercache.py`; cleared with the user's conversations and memory), plus an FTS5 index
 over message text (a LIKE search when this SQLite build has no FTS5). Every query is scoped
 to one user (D-122): a user never sees another user's rows. A temporary chat never reaches
 this module. One short-lived connection per call, like `accounts.py`.
@@ -67,6 +68,17 @@ CREATE TABLE IF NOT EXISTS user_memory (
     value TEXT NOT NULL,
     created TEXT NOT NULL,
     updated TEXT NOT NULL,
+    PRIMARY KEY (user, key)
+);
+CREATE TABLE IF NOT EXISTS answer_cache (
+    user TEXT NOT NULL,
+    key TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    model TEXT,
+    conversation_id TEXT REFERENCES conversations (id) ON DELETE CASCADE,
+    created REAL NOT NULL,
+    expires REAL NOT NULL,
+    used REAL NOT NULL,
     PRIMARY KEY (user, key)
 );
 """
@@ -269,6 +281,7 @@ class ChatStore:
         if not self.exists():
             return 0
         with self._write() as conn:
+            conn.execute("DELETE FROM answer_cache WHERE user = ?", (user,))
             return conn.execute("DELETE FROM conversations WHERE user = ?", (user,)).rowcount
 
     # -- messages
@@ -508,18 +521,99 @@ class ChatStore:
         if not self.exists():
             return False
         with self._write() as conn:
-            return (
-                conn.execute(
-                    "DELETE FROM user_memory WHERE user = ? AND key = ?", (user, key)
-                ).rowcount
-                > 0
-            )
+            removed = conn.execute(
+                "DELETE FROM user_memory WHERE user = ? AND key = ?", (user, key)
+            ).rowcount
+            if removed:
+                conn.execute("DELETE FROM answer_cache WHERE user = ?", (user,))
+            return removed > 0
 
     def clear_memory(self, user: str) -> int:
         if not self.exists():
             return 0
         with self._write() as conn:
+            conn.execute("DELETE FROM answer_cache WHERE user = ?", (user,))
             return conn.execute("DELETE FROM user_memory WHERE user = ?", (user,)).rowcount
+
+    # -- answer cache (T81)
+
+    def answer_get(
+        self, user: str, key: str, now: float
+    ) -> tuple[str, dict[str, Any] | None] | None:
+        """The unexpired cached answer and its model reference; refreshes its recency."""
+        if not self.exists():
+            return None
+        with self._write() as conn:
+            row = conn.execute(
+                "SELECT answer, model, expires FROM answer_cache WHERE user = ? AND key = ?",
+                (user, key),
+            ).fetchone()
+            if row is None:
+                return None
+            if row["expires"] <= now:
+                conn.execute("DELETE FROM answer_cache WHERE user = ? AND key = ?", (user, key))
+                return None
+            conn.execute(
+                "UPDATE answer_cache SET used = ? WHERE user = ? AND key = ?", (now, user, key)
+            )
+        return row["answer"], _loads(row["model"])
+
+    def answer_put(
+        self,
+        user: str,
+        key: str,
+        answer: str,
+        model: dict[str, Any] | None,
+        *,
+        now: float,
+        ttl_s: float,
+        max_entries: int,
+        conversation_id: str | None = None,
+    ) -> None:
+        """Stores one answer, drops this user's expired rows, then evicts the least recently
+        used rows beyond `max_entries`."""
+        with self._write() as conn:
+            exists = (
+                conversation_id is not None
+                and conn.execute(
+                    "SELECT 1 FROM conversations WHERE id = ? AND user = ?", (conversation_id, user)
+                ).fetchone()
+                is not None
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO answer_cache "
+                "(user, key, answer, model, conversation_id, created, expires, used) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (
+                    user,
+                    key,
+                    answer,
+                    None if model is None else json.dumps(model),
+                    conversation_id if exists else None,
+                    now,
+                    now + ttl_s,
+                    now,
+                ),
+            )
+            conn.execute("DELETE FROM answer_cache WHERE user = ? AND expires <= ?", (user, now))
+            conn.execute(
+                "DELETE FROM answer_cache WHERE user = ? AND key NOT IN ("
+                "SELECT key FROM answer_cache WHERE user = ? ORDER BY used DESC, rowid DESC "
+                "LIMIT ?)",
+                (user, user, max_entries),
+            )
+
+    def answer_count(self, user: str) -> int:
+        with self._read() as conn:
+            if conn is None:
+                return 0
+            try:
+                row = conn.execute(
+                    "SELECT COUNT(*) AS n FROM answer_cache WHERE user = ?", (user,)
+                ).fetchone()
+            except sqlite3.OperationalError:  # the table is created by the first write
+                return 0
+        return int(row["n"])
 
 
 def _escape(word: str) -> str:

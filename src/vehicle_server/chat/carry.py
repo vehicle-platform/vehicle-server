@@ -19,3 +19,5 @@ class Carry:
     facts: list[str] = field(default_factory=list)
     memory: memorycmd.StoreMemory | None = None  # None: facts cannot be saved
     temporary: bool = False
+    user: str | None = None  # the signed-in user (answer cache owner, T81); None: no caching
+    conversation_id: str | None = None  # the stored conversation this request continues

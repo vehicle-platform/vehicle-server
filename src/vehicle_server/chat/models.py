@@ -141,6 +141,15 @@ class ChatResponse(BaseModel):
     conversation_id: str | None = Field(
         default=None, description="The stored conversation; null for a temporary chat."
     )
+    cached: bool = Field(
+        default=False,
+        description=(
+            "True when the LLM-phrased answer came from the per-user answer cache (T81): the "
+            "tool still ran and the output filter checked the text against its current result; "
+            "only the LLM call was skipped. `source` stays `llm`, `model` names the model that "
+            "phrased the cached text."
+        ),
+    )
     sources: list[KnowledgeSource] = Field(
         default_factory=list,
         description=(
