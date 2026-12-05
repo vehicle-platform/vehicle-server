@@ -54,3 +54,13 @@ _hyp_settings.register_profile(
     "deep", max_examples=1000, deadline=None, suppress_health_check=[HealthCheck.too_slow]
 )
 _hyp_settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "ci"))
+
+
+@pytest.fixture(autouse=True)
+def _fresh_llm_breakers() -> None:
+    """The LLM circuit breakers are process-wide (T82); no test inherits another's state."""
+    try:
+        from vehicle_server.chat.breaker import reset_breakers
+    except ImportError:  # the optional `chat` extra is not installed
+        return
+    reset_breakers()

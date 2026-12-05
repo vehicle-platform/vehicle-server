@@ -91,6 +91,50 @@ def _is_loopback(host: str) -> bool:
 
 
 @dataclass(frozen=True)
+class BreakerConfig:
+    """LLM circuit breaker (T82); see `chat/breaker.py`. `enabled=False` is a pass-through."""
+
+    enabled: bool = True
+    failures: int = 5  # consecutive failed calls that open the breaker
+    window_s: float = 60.0  # error-rate window
+    error_rate: float = 0.5  # open at this failure share of the window (0 = rule off)
+    min_calls: int = 10  # calls in the window before the error rate counts
+    cooldown_s: float = 30.0  # open time before one probe call is let through
+    call_timeout_s: float = 30.0  # hard deadline of one provider call (a whole stream too)
+
+
+def _env_number(name: str, default: float, *, minimum: float, kind: type = float) -> float:
+    raw = os.environ.get(name, "").strip()
+    try:
+        value = kind(raw) if raw else default
+    except ValueError:
+        raise ValueError(f"{name} must be a number") from None
+    if not value >= minimum:
+        raise ValueError(f"{name} must be at least {minimum:g}")
+    return value
+
+
+def _parse_breaker() -> BreakerConfig:
+    d = BreakerConfig()
+    rate = _env_number("VEHICLE_LLM_BREAKER_ERROR_RATE", d.error_rate, minimum=0.0)
+    if rate > 1:
+        raise ValueError("VEHICLE_LLM_BREAKER_ERROR_RATE must be at most 1")
+    return BreakerConfig(
+        enabled=os.environ.get("VEHICLE_LLM_BREAKER_ENABLED") != "0",
+        failures=int(_env_number("VEHICLE_LLM_BREAKER_FAILURES", d.failures, minimum=1, kind=int)),
+        window_s=_env_number("VEHICLE_LLM_BREAKER_WINDOW_S", d.window_s, minimum=1.0),
+        error_rate=rate,
+        min_calls=int(
+            _env_number("VEHICLE_LLM_BREAKER_MIN_CALLS", d.min_calls, minimum=1, kind=int)
+        ),
+        cooldown_s=_env_number("VEHICLE_LLM_BREAKER_COOLDOWN_S", d.cooldown_s, minimum=1.0),
+        call_timeout_s=_env_number(
+            "VEHICLE_LLM_BREAKER_CALL_TIMEOUT_S", d.call_timeout_s, minimum=1.0
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class Settings:
     data_dir: Path
     api_token: str | None
@@ -120,6 +164,7 @@ class Settings:
     llm_timeout_s: float = 20.0
     llm_allow_insecure_http: bool = False
     llm_tool_grammar: ToolGrammarMode = "auto"
+    llm_breaker: BreakerConfig = BreakerConfig()
     mcp_command: str = "vehicle-mcp"
     chat_self_url: str = "http://127.0.0.1:8000"
     chat_rate_per_min: int = 10
@@ -260,6 +305,7 @@ def load_settings() -> Settings:
         llm_timeout_s=float(os.environ.get("VEHICLE_LLM_TIMEOUT_S", Settings.llm_timeout_s)),
         llm_allow_insecure_http=allow_insecure,
         llm_tool_grammar=llm_tool_grammar,
+        llm_breaker=_parse_breaker(),
         mcp_command=os.environ.get("VEHICLE_MCP_COMMAND") or Settings.mcp_command,
         chat_self_url=os.environ.get("VEHICLE_CHAT_SELF_URL") or Settings.chat_self_url,
         chat_rate_per_min=rate,

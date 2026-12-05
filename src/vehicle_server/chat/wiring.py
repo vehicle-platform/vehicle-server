@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from vehicle_server.chat import budget, offline_general
+from vehicle_server.chat.breaker import guard
 from vehicle_server.chat.models import ModelUsed
 from vehicle_server.chat.pool import McpSessionPool
 from vehicle_server.chat.providers.factory import build_local_provider
@@ -17,7 +18,7 @@ POOL_MAX_SESSIONS = 8  # vehicle-mcp processes kept at most
 
 
 def build_chat_service(settings: Settings) -> ChatService:
-    provider = build_local_provider(settings)
+    provider = guard(build_local_provider(settings), "local", settings.llm_breaker)
 
     pool = McpSessionPool(
         lambda token: McpToolRunner(settings.mcp_command, settings.chat_self_url, token),

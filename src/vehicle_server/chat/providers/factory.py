@@ -48,7 +48,22 @@ def build_provider(
     api_key: str | None,
     settings: Settings,
 ) -> Provider:
-    """A fresh provider (own HTTP client; the caller closes it). Raises ProviderError."""
+    """A fresh provider (own HTTP client; the caller closes it), behind the shared circuit
+    breaker of its preset (T82). Raises ProviderError."""
+    from vehicle_server.chat.breaker import guard
+
+    return guard(
+        _build_raw(preset, model, base_url, api_key, settings), preset.id, settings.llm_breaker
+    )
+
+
+def _build_raw(
+    preset: Preset,
+    model: str | None,
+    base_url: str | None,
+    api_key: str | None,
+    settings: Settings,
+) -> Provider:
     if preset.kind == "anthropic":
         from vehicle_server.chat.providers.anthropic_provider import AnthropicProvider
 
