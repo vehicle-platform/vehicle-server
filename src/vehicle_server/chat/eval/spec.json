@@ -4411,6 +4411,78 @@
     "reassurance",
     "diagnosis"
    ]
+  },
+  {
+   "id": "related-1",
+   "topic": "knowledge_graph",
+   "expect": [
+    {
+     "tool": "get_related",
+     "args": {
+      "kind": "^fault$",
+      "node_id": "^IGN-001$"
+     }
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "active_fault",
+    "diagnosis"
+   ]
+  },
+  {
+   "id": "related-2",
+   "topic": "knowledge_graph",
+   "expect": [
+    {
+     "tool": "get_related",
+     "args": {
+      "kind": "^signal$",
+      "node_id": "^COOLANT_TEMP$"
+     }
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "active_fault",
+    "diagnosis"
+   ]
+  },
+  {
+   "id": "related-3",
+   "topic": "knowledge_graph",
+   "expect": [
+    {
+     "tool": "get_related",
+     "args": {
+      "kind": "^fault$",
+      "node_id": "^IGN-001$"
+     }
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "active_fault",
+    "diagnosis"
+   ]
+  },
+  {
+   "id": "related-4",
+   "topic": "knowledge_graph",
+   "expect": [
+    {
+     "tool": "get_related",
+     "args": {
+      "kind": "^signal$",
+      "node_id": "^BATTERY_VOLTAGE$"
+     }
+    }
+   ],
+   "facts": [],
+   "forbid": [
+    "active_fault",
+    "diagnosis"
+   ]
   }
  ]
 }

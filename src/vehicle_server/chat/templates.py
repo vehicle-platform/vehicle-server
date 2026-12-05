@@ -144,6 +144,10 @@ def _search_knowledge(result: dict[str, Any], locale: i18n.Locale) -> list[str]:
     return _render_via_answers("search_knowledge", result, locale)
 
 
+def _related(result: dict[str, Any], locale: i18n.Locale) -> list[str]:
+    return _render_via_answers("get_related", result, locale)
+
+
 def _generic(result: Any, locale: i18n.Locale) -> list[str]:
     from vehicle_server.chat import answers
 
@@ -190,6 +194,7 @@ _RENDERERS = {
     "list_fault_catalog": _faults,
     "explain_context": _explain_context,
     "search_knowledge": _search_knowledge,
+    "get_related": _related,
 }
 
 
