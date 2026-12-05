@@ -217,6 +217,20 @@ Timestamped, position-free rider marks (`src/vehicle_server/marks.py`, `src/vehi
 
 Rider notes are excluded by default (`note` is written only with `--include-notes`, since notes may hold personal text), and neither position nor the `owner` principal appears in the output. Marks outside every stored session window are counted and reported on stderr, not exported. `--from` and `--to` accept inclusive UTC ISO 8601 dates or timestamps (`ride_summary.parse_utc_bound`); invalid dates or an unreadable `VEHICLE_DATA_DIR` exit with code `1`. Warnings on stderr (exit `0`): no `index.sqlite` or no `ride_marks` table yet, sessions whose `device_time_ms` axis cannot be mapped, marks inside more than one overlapping session window (one line per window, as each ride's `GET /rides/{ride_id}/marks` lists it), and no `--owner` (marks of every principal; `mark_id` is unique per owner only).
 
+### App releases (D-153, PROVISIONAL)
+
+Phone app updates come from this server, not from a third-party distributor. Routes live under `/app-releases/android` (`/app` is the static web build, `VEHICLE_WEB_APP_DIR`). Metadata is the `app_releases` table of `index.sqlite` (primary key `(platform, version_code)`); the files are `$VEHICLE_DATA_DIR/app_releases/android/<version_code>.apk`.
+
+| Route | Who | Behaviour |
+|---|---|---|
+| `POST /app-releases/android` | operator token only (user, device and `reader` tokens get `403`) | Multipart: file `apk`, form fields `version_code` (integer 1..2100000000), `version_name` (1..64 characters), optional `notes` (<= 2000 characters). The file must start with the zip magic `PK\x03\x04`; it is streamed to a temp file while the SHA-256 is computed, then moved into place atomically. `201` created, `200` identical re-upload (same code and sha), `409` same code with a different sha, `413` over `VEHICLE_MAX_APK_MB`, `422` invalid input or not a zip, `400` unparseable multipart. |
+| `GET /app-releases/android/latest` | any authenticated principal | The record of the highest `version_code`; `404 {"detail": "no release"}` when none. |
+| `GET /app-releases/android/{version_code}.apk` | any authenticated principal | The APK (`application/vnd.android.package-archive`, `Content-Length`, `X-Content-SHA256`); `404` unknown code. |
+
+The release record: `{"platform": "android", "version_code": 21, "version_name": "2.1", "sha256": "<hex>", "size": 1234, "notes": null, "uploaded_utc": "2026-12-05T10:00:00Z", "download_path": "/app-releases/android/21.apk"}`.
+
+CLI (same validation and storage, no HTTP): `vehicle-server app-release add <apk> --version-code N --version-name X [--notes TEXT]` (exit 2 on a conflicting re-add) and `vehicle-server app-release list`. Environment: `VEHICLE_MAX_APK_MB` (default `150`).
+
 ### Chat answers and rider text
 
 `src/vehicle_server/rider_text.py` loads rider-readable labels, duration units and sentence templates from `src/vehicle_server/locales/<locale>.json` (default `en`, also `tr`), shared by `/chat` templates and notifications: durations in minutes and seconds, distances in km with one decimal, counts as integers. The template of `get_ride_summary` renders in the caller's locale (e.g. "You rode 11.0 km in about 18 min 36 s. You stopped 3 times and idled 2 min 18 s."). Formatting only converts the tool's own values (no new math), so the numbers stay inside the number guard's rounding rule.
@@ -681,6 +695,7 @@ use).
 | `VEHICLE_DEVICE_TOKENS_FILE` | *(none)* | Path of a file of `device_id = token` lines, one token per device (D-077). Read at startup; malformed file = startup error. |
 | `VEHICLE_PUBLIC_HOST` | *(none)* | Compose `remote` profile only: public hostname Caddy serves with TLS. Not read by the server. |
 | `VEHICLE_MAX_UPLOAD_MB` | `100` | Maximum accepted `POST /sessions` upload size. |
+| `VEHICLE_MAX_APK_MB` | `150` | Maximum accepted `POST /app-releases/android` APK size (D-153). |
 | `VEHICLE_CORS_ORIGINS` | *(empty)* | Comma-separated browser origins allowed to call the API (e.g. `http://localhost:5173` for vehicle-analyzer). Empty: no CORS middleware. Methods GET/POST, headers Authorization + Content-Type, no credentials. |
 | `VEHICLE_LIVE_MOCK_SCENARIO` | `normal` | Mock live source shaping for alert demos (D-129): `normal`, `overheat`, `weak-charging`, `dropout`. |
 | `VEHICLE_LIVE_MOCK_DEVICE_ID` | unset | Device id stamped on the mock's batches (unset: visible to the operator only). |

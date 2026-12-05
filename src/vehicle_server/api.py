@@ -31,6 +31,7 @@ from vehicle_server import (
     __version__,
     accounts_api,
     alerts_api,
+    app_releases_api,
     assistant_api,
     bringup,
     conversations_api,
@@ -277,6 +278,7 @@ def create_app(
 
     app.include_router(accounts_api.build_router(require_token, settings))
     app.include_router(notifications_api.build_router(require_token, settings))
+    app.include_router(app_releases_api.build_router(require_token, settings))
     app.include_router(alerts_api.build_router(require_token, settings))
     app.include_router(assistant_api.build_router(require_token, settings))
     app.include_router(conversations_api.build_router(require_token, settings))

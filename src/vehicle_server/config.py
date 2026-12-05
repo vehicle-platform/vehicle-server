@@ -148,6 +148,16 @@ class Settings:
     trusted_proxies: frozenset[str] = frozenset()
     # Flutter web build served read-only at /app (no auth: static files hold no data).
     web_app_dir: Path | None = None
+    # D-153: largest accepted Android release APK (`POST /app-releases/android`).
+    max_apk_mb: int = 150
+
+    @property
+    def max_apk_bytes(self) -> int:
+        return self.max_apk_mb * 1024 * 1024
+
+    @property
+    def app_releases_dir(self) -> Path:
+        return self.data_dir / "app_releases"
 
     @property
     def max_upload_bytes(self) -> int:
@@ -223,6 +233,9 @@ def load_settings() -> Settings:
     auth_rate = int(os.environ.get("VEHICLE_AUTH_RATE_PER_MIN", Settings.auth_rate_per_min))
     if auth_rate < 1:
         raise ValueError("VEHICLE_AUTH_RATE_PER_MIN must be at least 1")
+    max_apk_mb = int(os.environ.get("VEHICLE_MAX_APK_MB", Settings.max_apk_mb))
+    if max_apk_mb < 1:
+        raise ValueError("VEHICLE_MAX_APK_MB must be at least 1")
     web_dir = os.environ.get("VEHICLE_WEB_APP_DIR")
     secret_key_file = os.environ.get("VEHICLE_SECRET_KEY_FILE")
     trusted_proxies = parse_trusted_proxies(os.environ.get("VEHICLE_TRUSTED_PROXIES", ""))
@@ -264,6 +277,7 @@ def load_settings() -> Settings:
         explain_prose_min_b=explain_min_b,
         auth_rate_per_min=auth_rate,
         web_app_dir=Path(web_dir) if web_dir else None,
+        max_apk_mb=max_apk_mb,
         secret_key_file=Path(secret_key_file) if secret_key_file else None,
         trusted_proxies=trusted_proxies,
     )
