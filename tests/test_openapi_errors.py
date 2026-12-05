@@ -84,6 +84,7 @@ EXPECTED: dict[tuple[str, str], set[int]] = {
     ("delete", "/assistant/memory/{key}"): {401, 403, 404, 422, 503},
     ("get", "/faults"): {401, 422, 503},
     ("get", "/faults/{fault_id}"): {401, 404, 422, 503},
+    ("get", "/kg/related"): {401, 404, 422, 503},
     ("post", "/marks"): {400, 401, 409, 422, 503},
     ("get", "/rides/{ride_id}/marks"): {401, 404, 422, 503},
     ("delete", "/marks/{mark_id}"): {401, 404, 422, 503},
@@ -515,6 +516,8 @@ CASES: dict[tuple[str, str, int], Trigger] = {
     ("post", "/chat", 429): _chat_429,
     ("post", "/chat/stream", 429): lambda w: _chat_429(w, "/chat/stream"),
     ("get", "/faults", 422): _get("/faults", subsystem="zz"),
+    ("get", "/kg/related", 404): _get("/kg/related", kind="fault", id="NOPE"),
+    ("get", "/kg/related", 422): _get("/kg/related", kind="zz", id="NOPE"),
     ("get", "/faults/{fault_id}", 404): _get("/faults/NOPE"),
     ("get", "/faults/{fault_id}", 422): _get("/faults/NOPE", include_unconfirmed="zz"),
     ("post", "/marks", 400): lambda w: w.client.post(
