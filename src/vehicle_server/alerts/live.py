@@ -115,6 +115,7 @@ def event_payload(
         "detail": body,
         "value": None if event.value is None else round(event.value, 3),
         "unit": event.unit,
+        "signal": event.signal or None,
         "device_id": device_id,
         "ts": iso_utc(event.ts),
         "speak": event.speak,

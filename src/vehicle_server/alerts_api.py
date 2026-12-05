@@ -5,7 +5,9 @@ a user the devices bound to its vehicles, D-122, a device token its own vehicle'
 Events (`event:` line, JSON `data:` line, `id:` = a per-connection counter):
 
 - `alert`  a rule fired: {event, id (the stored notification id, null if the write failed),
-  rule_id, class (P1|P2), severity (critical|warning), text, detail, value, unit, device_id,
+  rule_id, class (P1|P2), severity (critical|warning), text, detail, value, unit, signal (the
+  defs signal the rule watches, e.g. `did.COOLANT_TEMP`, so a client tints the right readout),
+  device_id,
   ts (UTC ISO-8601, ms), speak (true for a P1 alert while under the per-ride cap), reason: null}
 - `clear`  the same rule ended: same fields, `speak` false, `reason` recovered|gate|ride_end
 
