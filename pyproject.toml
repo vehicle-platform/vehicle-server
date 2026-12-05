@@ -1,6 +1,6 @@
 [project]
 name = "vehicle-server"
-version = "0.7.0"
+version = "0.8.0"
 description = "Ingestion, storage and validation of vehicle-platform ride sessions (D-010)."
 readme = "README.md"
 authors = [{ name = "vehicle-platform" }]
