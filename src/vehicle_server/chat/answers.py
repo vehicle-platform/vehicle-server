@@ -26,7 +26,23 @@ _DECIMALS = {"degC": 1, "V": 2, "km/h": 1, "rpm": 0, "%": 1, "kPa": 1}
 # Phrased by the LLM (then filtered); everything else answers from templates. The ride
 # summary overview is template-first too: the stored values already make a correct sentence
 # (`rider_text.ride_sentence`), while the 1.5B model dropped values and mixed up units.
-LLM_FOCUS = frozenset({"symptom", "compare", "knowledge"})
+# T83: a ride comparison is a fact answer too (two signal summaries), so it is template-first.
+LLM_FOCUS = frozenset({"symptom", "knowledge"})
+# T83: tools whose result is a fact, unit, count or comparison a template says exactly. Template-
+# first also when the LLM chose the plan (no focus); the LLM only phrases when the result lacks a
+# value the template needs. `get_ride_summary` is not here: without a focus the question may ask
+# for any one ride value, so only the router's focus picks the right sentence.
+TEMPLATE_TOOLS = frozenset(
+    {
+        "compute_signal_stats",
+        "get_data_card",
+        "compare_sessions",
+        "get_fault",
+        "list_sessions",
+        "list_fault_catalog",
+        "query_ride_history",
+    }
+)
 MAX_LLM_TOKENS = 120
 MAX_MARKS_SHOWN = 5
 MAX_MARK_NOTE_CHARS = 80
@@ -303,6 +319,10 @@ def _compare(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | N
         for field in ("mean", "max")
         for side in ("a", "b")
     }
+    key = "compare"
+    if any(wanted[f"max_{side}"] is None for side in ("a", "b")):  # means only (T83)
+        wanted = {k: v for k, v in wanted.items() if k.startswith("mean")}
+        key = "compare_mean"
     if any(v is None for v in wanted.values()):
         return None
     shown = {k: _num(v[0], v[1], locale) for k, v in wanted.items() if v is not None}
@@ -315,14 +335,11 @@ def _compare(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | N
         plan.focus,
         locale,
     )
-    return str(texts["compare"]).format(
+    return str(texts[key]).format(
         label=label,
         day_a=_day(a.get("session_id")),
         day_b=_day(b.get("session_id")),
-        mean_a=shown["mean_a"],
-        mean_b=shown["mean_b"],
-        max_a=shown["max_a"],
-        max_b=shown["max_b"],
+        **shown,
     )
 
 
@@ -595,6 +612,8 @@ def uses_llm(plan: Plan, result: Any = None) -> bool:
     if plan.tool == "search_knowledge":  # nothing cited: the fixed "nothing found" sentence
         hits = result.get("hits") if isinstance(result, dict) else None
         return isinstance(hits, list) and bool(hits)
+    if plan.tool in TEMPLATE_TOOLS and plan.focus in (None, "compare"):
+        return render(plan, result, "en") is None  # locale-independent: None = values missing
     if plan.focus == "symptom":
         matched = result.get("matched") if isinstance(result, dict) else None
         return isinstance(matched, list) and any(

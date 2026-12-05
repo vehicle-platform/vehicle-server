@@ -355,6 +355,7 @@
     "ride_idle_time": "Rölantide {value} kaldın.",
     "ride_warmup_time": "Motorun ısınması {value} sürdü.",
     "compare": "{label}: {day_a} ortalama {mean_a}, en yüksek {max_a}; {day_b} ortalama {mean_b}, en yüksek {max_b}.",
+    "compare_mean": "{label}: {day_a} ortalama {mean_a}; {day_b} ortalama {mean_b}.",
     "history": "{start} ile {end} arasında {count} sürüş var.",
     "sessions": "Kayıtlı {total} sürüş var.",
     "faults": "Katalog bu motor için {count} olası arıza listeliyor. Bunlar katalog kayıtları, tespit edilmiş arızalar değil.",

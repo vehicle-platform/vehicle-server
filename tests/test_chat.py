@@ -591,7 +591,7 @@ async def test_openai_compat_llm_request_and_errors() -> None:
 @pytest.mark.anyio
 async def test_service_with_http_mock_llm() -> None:
     """End to end over the real OpenAI-compatible client: schema call, then phrasing call."""
-    replies = [choice("list_sessions", limit=3), "Toplam 1 sürüş kayıtlı."]
+    replies = [choice("get_ride_summary"), "Sürüş özeti hazır."]  # not a template tool (T83)
     bodies: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -603,7 +603,7 @@ async def test_service_with_http_mock_llm() -> None:
     from vehicle_server.chat.models import ChatRequest
 
     response = await service.answer(ChatRequest(message="bana yardımcı ol lütfen"), TOKEN)
-    assert response.source == "llm" and runner.calls == [("list_sessions", {"limit": 3})]
+    assert response.source == "llm" and runner.calls[-1][0] == "get_ride_summary"
     assert "response_format" in bodies[0] and "response_format" not in bodies[1]
     await service.aclose()
 
@@ -611,7 +611,7 @@ async def test_service_with_http_mock_llm() -> None:
 @pytest.mark.anyio
 async def test_model_field_prefers_the_id_the_server_reports() -> None:
     """D-127 item 1: llama-server's own `model` field beats the configured value."""
-    replies = [choice("list_sessions", limit=3), "Toplam 1 sürüş kayıtlı."]
+    replies = [choice("get_ride_summary"), "Sürüş özeti hazır."]  # not a template tool (T83)
 
     def handler(request: httpx.Request) -> httpx.Response:
         content = replies.pop(0)
