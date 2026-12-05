@@ -103,6 +103,17 @@ class BreakerConfig:
     call_timeout_s: float = 30.0  # hard deadline of one provider call (a whole stream too)
 
 
+@dataclass(frozen=True)
+class AnswerCacheConfig:
+    """Per-user cache of LLM-phrased answers (T81); see `chat/answercache.py`."""
+
+    enabled: bool = True
+    ride_ttl_s: float = 86400.0  # answers on a finished ride's stored data
+    live_ttl_s: float = 30.0  # answers on live or changing data (listings, live values)
+    live_stale_s: float = 5.0  # a live value older than this is never cached or served
+    max_entries: int = 200  # per user, least recently used evicted first
+
+
 def _env_number(name: str, default: float, *, minimum: float, kind: type = float) -> float:
     raw = os.environ.get(name, "").strip()
     try:
@@ -131,6 +142,18 @@ def _parse_breaker() -> BreakerConfig:
         call_timeout_s=_env_number(
             "VEHICLE_LLM_BREAKER_CALL_TIMEOUT_S", d.call_timeout_s, minimum=1.0
         ),
+    )
+
+
+def _parse_answer_cache() -> AnswerCacheConfig:
+    d = AnswerCacheConfig()
+    p = "VEHICLE_CHAT_ANSWER_CACHE_"
+    return AnswerCacheConfig(
+        enabled=os.environ.get(p + "ENABLED") != "0",
+        ride_ttl_s=_env_number(p + "RIDE_TTL_S", d.ride_ttl_s, minimum=1.0),
+        live_ttl_s=_env_number(p + "LIVE_TTL_S", d.live_ttl_s, minimum=1.0),
+        live_stale_s=_env_number(p + "LIVE_STALE_S", d.live_stale_s, minimum=0.0),
+        max_entries=int(_env_number(p + "MAX_ENTRIES", d.max_entries, minimum=1, kind=int)),
     )
 
 
@@ -165,6 +188,7 @@ class Settings:
     llm_allow_insecure_http: bool = False
     llm_tool_grammar: ToolGrammarMode = "auto"
     llm_breaker: BreakerConfig = BreakerConfig()
+    chat_answer_cache: AnswerCacheConfig = AnswerCacheConfig()
     mcp_command: str = "vehicle-mcp"
     chat_self_url: str = "http://127.0.0.1:8000"
     chat_rate_per_min: int = 10
@@ -306,6 +330,7 @@ def load_settings() -> Settings:
         llm_allow_insecure_http=allow_insecure,
         llm_tool_grammar=llm_tool_grammar,
         llm_breaker=_parse_breaker(),
+        chat_answer_cache=_parse_answer_cache(),
         mcp_command=os.environ.get("VEHICLE_MCP_COMMAND") or Settings.mcp_command,
         chat_self_url=os.environ.get("VEHICLE_CHAT_SELF_URL") or Settings.chat_self_url,
         chat_rate_per_min=rate,

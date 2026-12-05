@@ -819,6 +819,7 @@ def test_default_chat_response_key_set_is_pinned(tmp_path: Path) -> None:
         "timings",
         "tool_choice",
         "conversation_id",
+        "cached",
         "chips",
         "sources",
     }

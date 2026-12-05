@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import logging
 import time
@@ -28,6 +29,7 @@ from vehicle_server.chat import (
     templates,
 )
 from vehicle_server.chat import state as convstate
+from vehicle_server.chat.answercache import AnswerCache, Slot
 from vehicle_server.chat.carry import Carry
 from vehicle_server.chat.keywords import has_word, normalize
 from vehicle_server.chat.llm import REPORTED_MODEL, REPORTED_TIMINGS, Llm
@@ -179,7 +181,7 @@ def _spoken(stream: StreamState | None) -> bool:
 
 
 class ChatService:
-    def __init__(
+    def __init__(  # noqa: PLR0913 - one keyword per feature switch
         self,
         default: Llm | Provider,
         runner_factory: RunnerFactory,
@@ -191,6 +193,7 @@ class ChatService:
         explain_prose_min_b: float = explain.DEFAULT_PROSE_MIN_B,
         cloud_general: bool = False,
         offline_guard: offline_general.GuardConfig | None = None,
+        answer_cache: AnswerCache | None = None,
     ) -> None:
         """`default` is the server's own model (local llama-server): the fallback of every user.
 
@@ -208,6 +211,7 @@ class ChatService:
         self._explain_min_b = explain_prose_min_b
         self._cloud_general = cloud_general  # D-149 item 2 master switch, off until Q-046
         self._offline = offline_guard  # guarded local answer to a general question; None = off
+        self._answer_cache = answer_cache  # T81: per-user cache of LLM-phrased answers; None = off
 
     async def aclose(self) -> None:
         await self._default.aclose()
@@ -619,7 +623,7 @@ class ChatService:
             )
         return response
 
-    async def _phrase(
+    async def _phrase(  # noqa: C901 - one linear pipeline; the cache steps are helpers
         self,
         request: ChatRequest,
         plan: Plan,
@@ -651,8 +655,13 @@ class ChatService:
                     result=_jsonable(result),
                     elapsed_ms=0,
                 )
+        slot = self._cache_slot(request, plan, result, chain, carry, explaining)
+        cached = await self._cache_hit(slot, call, result, locale)
+        if cached is not None:
+            return cached
         answer: str | None = None
         used: ModelUsed | None = None
+        first_answered = False
         shown: Any = result
         if explaining:  # trimmed to the explain budget, no rider-written text (D-131 item 3)
             shown = explain.compact(result, lambda doc: explain.estimate(doc, format_result))
@@ -693,12 +702,14 @@ class ChatService:
                 log.info("phrasing by a provider failed (%s); trying the next", exc)
             if phrased is not None and _text_ok(phrased, result, locale, explaining):
                 answer = phrased
+                first_answered = provider is chain[0][0]
                 reported = clean_model_name(REPORTED_MODEL.get())
                 used = ref.model_copy(update={"model": reported or clean_model_name(ref.model)})
                 break
             if _spoken(STREAM.get()):
                 break  # the client already has sentences: the template answers, not the next one
             log.info("no usable LLM answer from this provider")
+        await self._cache_put(slot, answer, used, first_answered)
         if answer and explaining:
             answer = explain.with_stop(answer, result, locale)
         fallback = answers.render(plan, result, locale) or templates.render(
@@ -714,6 +725,62 @@ class ChatService:
             tool=call,
             result=_jsonable(result),
             elapsed_ms=0,
+        )
+
+    async def _cache_hit(
+        self, slot: Slot | None, call: ToolCall, result: Any, locale: i18n.Locale
+    ) -> ChatResponse | None:
+        """The cached LLM text as a response, only when it passes the output filter against the
+        current tool result (T81)."""
+        if slot is None or self._answer_cache is None:
+            return None
+        hit = await self._answer_cache.get(slot)
+        if hit is None or not _text_ok(hit[0], result, locale, False):
+            return None
+        return ChatResponse(
+            answer=hit[0],
+            source="llm",
+            model=hit[1],
+            tool=call,
+            result=_jsonable(result),
+            elapsed_ms=0,
+            cached=True,
+        )
+
+    async def _cache_put(
+        self, slot: Slot | None, answer: str | None, used: ModelUsed | None, first: bool
+    ) -> None:
+        """Stores an accepted LLM text; never a template, a replaced text or a fallback
+        provider's text (`first`: the first provider of the chain answered)."""
+        if answer and first and slot is not None and self._answer_cache is not None:
+            await self._answer_cache.put(slot, answer, used)
+
+    def _cache_slot(
+        self,
+        request: ChatRequest,
+        plan: Plan,
+        result: Any,
+        chain: list[tuple[Provider, ModelUsed]],
+        carry: Carry,
+        explaining: bool,
+    ) -> Slot | None:
+        """Where this answer would be cached (T81); None for anyone but a signed-in user, a
+        temporary chat, an explanation, or data the cache must not hold."""
+        cache = self._answer_cache
+        if cache is None or explaining or carry.user is None or carry.temporary or not chain:
+            return None
+        ref = chain[0][1]
+        return cache.slot(
+            user=carry.user,
+            question=request.message,
+            locale=request.locale,
+            model_id=f"{ref.provider_id}|{clean_model_name(ref.model) or ''}",
+            tool=plan.tool,
+            arguments=plan.arguments,
+            result=result,
+            context=[carry.state.to_row(), carry.facts, carry.turns],
+            prompt_version=hashlib.sha256(_system_prompt(request.locale).encode()).hexdigest()[:16],
+            conversation_id=carry.conversation_id,
         )
 
     @staticmethod

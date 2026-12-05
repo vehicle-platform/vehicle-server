@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from vehicle_server.chat import budget, offline_general
+from vehicle_server.chat.answercache import AnswerCache
 from vehicle_server.chat.breaker import guard
 from vehicle_server.chat.models import ModelUsed
 from vehicle_server.chat.pool import McpSessionPool
@@ -10,6 +11,7 @@ from vehicle_server.chat.providers.factory import build_local_provider
 from vehicle_server.chat.providers.presets import PRESETS
 from vehicle_server.chat.runner import McpToolRunner, ToolRunner
 from vehicle_server.chat.service import ChatService
+from vehicle_server.chat.store import ChatStore
 from vehicle_server.chat.toolcache import ToolCache
 from vehicle_server.config import Settings
 
@@ -41,6 +43,7 @@ def build_chat_service(settings: Settings) -> ChatService:
         history_messages=settings.chat_history_messages,
         explain_prose_min_b=settings.explain_prose_min_b,
         cloud_general=settings.chat_cloud_general,
+        answer_cache=AnswerCache(ChatStore(settings.chat_db_path), settings.chat_answer_cache),
         offline_guard=(
             offline_general.GuardConfig.parse(
                 settings.chat_offline_general_max_chars, settings.chat_offline_general_checks
