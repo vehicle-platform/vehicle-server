@@ -23,7 +23,7 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from starlette.datastructures import UploadFile
 from starlette.staticfiles import StaticFiles
 
@@ -541,15 +541,10 @@ def create_app(
             )
         return ride_summary.build_rides(sessions, selected, start, end)
 
-    @app.post(
-        "/chat",
-        dependencies=[AuthDep],
-        tags=["chat"],
-        response_model=ChatResponse,
-        responses=error_responses(*AUTHED, 400, 403, 404, 422, 429),
-    )
-    async def chat(body: ChatRequest, request: Request) -> ChatResponse | JSONResponse:
-        """Rider assistant (D-121): the local LLM only phrases a vehicle-mcp tool result."""
+    async def _prepare_chat(body: ChatRequest, request: Request) -> JSONResponse | dict[str, Any]:
+        """What `/chat` and `/chat/stream` share: the 503 / 429 gates, the conversation load and
+        the provider wiring. A JSONResponse is the early answer; else the `answer()` kwargs plus
+        the store entries `save` needs."""
         if not settings.chat_enabled or chat_service is None:
             return JSONResponse(status_code=503, content={"detail": "chat disabled"})
         token = _bearer_token(request)
@@ -574,23 +569,125 @@ def create_app(
         primary, withheld, ref = assistant_api.chat_provider(request.app, settings, caller)
         researcher = assistant_api.chat_researcher(request.app, caller, primary)
         user_cloud_general, full_numbers = assistant_api.chat_general_prefs(request.app, caller)
+        return {
+            "store": store,
+            "user": user,
+            "conv": conv,
+            "primary": primary,
+            "kwargs": {
+                "request": body,
+                "token": token,
+                "primary": primary,
+                "withheld": withheld,
+                "primary_ref": ref,
+                "carry": carry,
+                "researcher": researcher,
+                "user_cloud_general": user_cloud_general,
+                "full_numbers": full_numbers,
+            },
+        }
+
+    @app.post(
+        "/chat",
+        dependencies=[AuthDep],
+        tags=["chat"],
+        response_model=ChatResponse,
+        responses=error_responses(*AUTHED, 400, 403, 404, 422, 429),
+    )
+    async def chat(body: ChatRequest, request: Request) -> ChatResponse | JSONResponse:
+        """Rider assistant (D-121): the local LLM only phrases a vehicle-mcp tool result."""
+        prep = await _prepare_chat(body, request)
+        if isinstance(prep, JSONResponse):
+            return prep
         try:
-            response = await chat_service.answer(
-                body,
-                token,
-                primary,
-                withheld,
-                ref,
-                carry,
-                researcher=researcher,
-                user_cloud_general=user_cloud_general,
-                full_numbers=full_numbers,
-            )
+            response = await chat_service.answer(**prep["kwargs"])
         finally:
-            if primary is not None:
-                await primary.aclose()
-        await run_in_threadpool(chat_session.save, store, user, conv, body, response)
+            if prep["primary"] is not None:
+                await prep["primary"].aclose()
+        await run_in_threadpool(
+            chat_session.save, prep["store"], prep["user"], prep["conv"], body, response
+        )
         return response
+
+    @app.post(
+        "/chat/stream",
+        dependencies=[AuthDep],
+        tags=["chat"],
+        response_class=StreamingResponse,
+        responses={
+            200: {
+                "description": (
+                    'Server-sent events (T80). `event: sentence`, data `{"text": str}`, once per '
+                    "sentence of the LLM phrasing that passed the output filter (the exact "
+                    "slice, original whitespace kept; speak it at once). Then one `event: done`, "
+                    'data `{"response": <the /chat ChatResponse>, "replaced": bool, '
+                    '"rest": str, "first_sentence_ms": int | null}`: when `replaced` is '
+                    "false the final answer is the emitted sentences followed by `rest`; when "
+                    "true (a later check rejected the text and the template answered) drop "
+                    "what was queued and speak `rest`, the whole answer. A template, memory "
+                    "or general answer emits no sentence. An unexpected failure ends the "
+                    'stream with `event: error`, data `{"detail": "chat failed"}`. '
+                    "Failures before the stream starts (401, 403, 404, 422, 429, 503) are the "
+                    "same JSON errors as `/chat`."
+                ),
+                "content": {"text/event-stream": {"schema": {"type": "string"}}},
+            },
+            **error_responses(*AUTHED, 400, 403, 404, 422, 429),
+        },
+    )
+    async def chat_stream(body: ChatRequest, request: Request) -> Any:
+        """`/chat` streamed sentence by sentence so the phone can start speaking early."""
+        prep = await _prepare_chat(body, request)
+        if isinstance(prep, JSONResponse):
+            return prep
+        queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+
+        async def on_sentence(text: str) -> None:
+            await queue.put(("sentence", {"text": text}))
+
+        async def run() -> None:
+            try:
+                response = await chat_service.answer(**prep["kwargs"], on_sentence=on_sentence)
+                await run_in_threadpool(
+                    chat_session.save, prep["store"], prep["user"], prep["conv"], body, response
+                )
+                outcome = response.stream_outcome
+                await queue.put(
+                    (
+                        "done",
+                        {
+                            "response": response.model_dump(mode="json"),
+                            "replaced": outcome.replaced if outcome else False,
+                            "rest": outcome.rest if outcome else response.answer,
+                            "first_sentence_ms": outcome.first_sentence_ms if outcome else None,
+                        },
+                    )
+                )
+            except Exception:  # noqa: BLE001 - the client only learns that it failed
+                logging.getLogger(__name__).exception("chat stream failed")
+                await queue.put(("error", {"detail": "chat failed"}))
+            finally:
+                if prep["primary"] is not None:
+                    await prep["primary"].aclose()
+                await queue.put(None)
+
+        task = asyncio.create_task(run())  # created here so it inherits the redact context
+
+        async def events() -> Any:
+            try:
+                while (item := await queue.get()) is not None:
+                    name, data = item
+                    payload = json.dumps(data, ensure_ascii=False)
+                    yield f"event: {name}\ndata: {payload}\n\n"
+            finally:
+                if not task.done():
+                    task.cancel()  # the client went away: nothing is saved
+
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @app.get(
         "/faults",

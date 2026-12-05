@@ -154,3 +154,5 @@ class ChatResponse(BaseModel):
     )
     # Internal, never serialized: what the conversation state is updated from.
     new_state: Any = Field(default=None, exclude=True)
+    # Internal (T80): the `StreamOutcome` of a streamed answer, None otherwise.
+    stream_outcome: Any = Field(default=None, exclude=True)

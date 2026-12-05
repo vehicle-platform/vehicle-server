@@ -66,6 +66,7 @@ EXPECTED: dict[tuple[str, str], set[int]] = {
     ("get", "/sessions/{session_id}/stats"): {401, 404, 422, 503},
     ("get", "/rides"): {401, 422, 503},
     ("post", "/chat"): {400, 401, 403, 404, 422, 429, 503},
+    ("post", "/chat/stream"): {400, 401, 403, 404, 422, 429, 503},
     ("get", "/conversations"): {401, 403, 422, 503},
     ("delete", "/conversations"): {401, 403, 503},
     ("get", "/conversations/export"): {401, 403, 503},
@@ -217,18 +218,18 @@ def _alerts_429(w: World):
     return w.client.get("/alerts/stream", headers=bearer(OP))
 
 
-def _chat_429(w: World):
+def _chat_429(w: World, path: str = "/chat"):
     service = ChatService(FakeLlm(LlmError("down"), LlmError("down")), lambda _t: FakeRunner())
     client = w.make("chat", chat=service, chat_enabled=True, chat_rate_per_min=1)
     for _ in range(2):
-        resp = client.post("/chat", headers=bearer(OP), json={"message": "hello"})
+        resp = client.post(path, headers=bearer(OP), json={"message": "hello"})
     return resp
 
 
-def _chat_scope(w: World, who: str) -> Any:
+def _chat_scope(w: World, who: str, path: str = "/chat") -> Any:
     """`/chat` with a conversation id on a chat-enabled app: operator -> 403, user -> 404."""
     service = ChatService(FakeLlm(LlmError("down"), LlmError("down")), lambda _t: FakeRunner())
-    client = w.make("chat-scope-" + who, chat=service, chat_enabled=True)
+    client = w.make("chat-scope-" + who + path.replace("/", "-"), chat=service, chat_enabled=True)
     store: AccountStore = client.app.state.accounts  # type: ignore[attr-defined]
     vid, code = store.create_vehicle("Bike", ("dev-a",))
     token = client.post(
@@ -237,7 +238,7 @@ def _chat_scope(w: World, who: str) -> Any:
     ).json()["token"]
     headers = bearer(OP if who == "op" else token)
     return client.post(
-        "/chat", headers=headers, json={"message": "hello", "conversation_id": "a" * 32}
+        path, headers=headers, json={"message": "hello", "conversation_id": "a" * 32}
     )
 
 
@@ -298,6 +299,7 @@ CASES: dict[tuple[str, str, int], Trigger] = {
     ("post", "/auth/login", 400): _bad_json("/auth/login"),
     ("post", "/vehicles/claim", 400): _bad_json("/vehicles/claim", user=True),
     ("post", "/chat", 400): _bad_json("/chat"),
+    ("post", "/chat/stream", 400): _bad_json("/chat/stream"),
     ("patch", "/conversations/{conversation_id}", 400): _bad_json(
         "/conversations/" + "a" * 32, user=True, method="patch"
     ),
@@ -409,6 +411,9 @@ CASES: dict[tuple[str, str, int], Trigger] = {
     ("post", "/chat", 403): lambda w: _chat_scope(w, "op"),
     ("post", "/chat", 404): lambda w: _chat_scope(w, "user"),
     ("post", "/chat", 422): _post("/chat", json={}),
+    ("post", "/chat/stream", 403): lambda w: _chat_scope(w, "op", "/chat/stream"),
+    ("post", "/chat/stream", 404): lambda w: _chat_scope(w, "user", "/chat/stream"),
+    ("post", "/chat/stream", 422): _post("/chat/stream", json={}),
     ("get", "/conversations", 403): _get("/conversations"),
     ("get", "/conversations", 422): lambda w: w.client.get(
         "/conversations", headers=bearer(w.user), params={"limit": 0}
@@ -474,6 +479,7 @@ CASES: dict[tuple[str, str, int], Trigger] = {
         "/assistant/memory/Bad-Key", headers=bearer(w.user)
     ),
     ("post", "/chat", 429): _chat_429,
+    ("post", "/chat/stream", 429): lambda w: _chat_429(w, "/chat/stream"),
     ("get", "/faults", 422): _get("/faults", subsystem="zz"),
     ("get", "/faults/{fault_id}", 404): _get("/faults/NOPE"),
     ("get", "/faults/{fault_id}", 422): _get("/faults/NOPE", include_unconfirmed="zz"),

@@ -7,12 +7,14 @@ explain mode, web research and the general-question path are covered with no per
 
 from __future__ import annotations
 
+import contextlib
 from collections import Counter
+from collections.abc import AsyncGenerator
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from vehicle_server.chat import redact
-from vehicle_server.chat.providers.base import ModelInfo, Provider, WebResearcher
+from vehicle_server.chat.providers.base import ModelInfo, Provider, WebResearcher, stream_phrase
 
 if TYPE_CHECKING:
     from vehicle_server.chat.planner import Plan
@@ -58,6 +60,15 @@ class RedactingProvider:
 
     async def phrase(self, messages: list[dict[str, str]], max_tokens: int = 1024) -> str:
         return await self.inner.phrase(self.clean_messages(messages, "phrase"), max_tokens)
+
+    async def phrase_stream(
+        self, messages: list[dict[str, str]], max_tokens: int = 1024
+    ) -> AsyncGenerator[str, None]:
+        """Same cleaning as `phrase`, then the inner provider's deltas (T80)."""
+        clean = self.clean_messages(messages, "phrase")
+        async with contextlib.aclosing(stream_phrase(self.inner, clean, max_tokens)) as deltas:
+            async for delta in deltas:
+                yield delta
 
     async def list_models(self) -> list[ModelInfo]:
         return await self.inner.list_models()

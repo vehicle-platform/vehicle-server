@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
+from collections.abc import AsyncGenerator
+
 from vehicle_server.chat.llm import Llm
 from vehicle_server.chat.planner import (
     InvalidChoice,
@@ -61,6 +64,18 @@ class OpenAICompatibleProvider:
 
     async def phrase(self, messages: list[dict[str, str]], max_tokens: int = 1024) -> str:
         return await self._llm.complete(messages, max_tokens=max_tokens)
+
+    async def phrase_stream(
+        self, messages: list[dict[str, str]], max_tokens: int = 1024
+    ) -> AsyncGenerator[str, None]:
+        """Text deltas (T80); a client without streaming yields the whole reply once."""
+        streamer = getattr(self._llm, "stream_complete", None)
+        if streamer is None:
+            yield await self.phrase(messages, max_tokens)
+            return
+        async with contextlib.aclosing(streamer(messages, max_tokens=max_tokens)) as deltas:
+            async for delta in deltas:
+                yield delta
 
     async def list_models(self) -> list[ModelInfo]:
         lister = None if self._static else getattr(self._llm, "list_models", None)

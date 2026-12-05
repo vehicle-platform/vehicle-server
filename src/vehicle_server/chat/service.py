@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import time
@@ -47,10 +48,17 @@ from vehicle_server.chat.planner import (
     choose_tool,
     system_text,
 )
-from vehicle_server.chat.providers.base import Provider, ProviderError, WebResearcher
+from vehicle_server.chat.providers.base import (
+    Provider,
+    ProviderError,
+    WebResearcher,
+    stream_phrase,
+)
 from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
 from vehicle_server.chat.router import CARD_TOPICS, SIGNAL_TOPICS, load_routes
 from vehicle_server.chat.runner import ToolError, ToolRunner, ToolSpec
+from vehicle_server.chat.sentences import SentenceSplitter
+from vehicle_server.chat.streaming import STREAM, SentenceCallback, StreamState
 
 log = logging.getLogger(__name__)
 
@@ -157,6 +165,19 @@ class _Turn:
         return self.rides
 
 
+def _text_ok(text: str, result: Any, locale: i18n.Locale, explaining: bool) -> bool:
+    """The acceptance check of LLM text, for a whole answer and for each streamed sentence."""
+    return (
+        len(text) <= MAX_ANSWER_CHARS
+        and answers.output_ok(text, result, locale)
+        and not (explaining and explain.reassures(text, locale))
+    )
+
+
+def _spoken(stream: StreamState | None) -> bool:
+    return stream is not None and bool(stream.emitted)
+
+
 class ChatService:
     def __init__(
         self,
@@ -204,8 +225,13 @@ class ChatService:
         researcher: WebResearcher | None = None,
         user_cloud_general: bool = False,
         full_numbers: bool = False,
+        on_sentence: SentenceCallback | None = None,
     ) -> ChatResponse:
-        """`user_cloud_general` / `full_numbers`: the caller's own switches (D-149); a general
+        """`on_sentence` (T80): stream the LLM phrasing; each completed sentence is passed to it
+        only after the output filter accepted it, and the final response carries a
+        `stream_outcome` (what to speak after them). None keeps every answer as before.
+
+        `user_cloud_general` / `full_numbers`: the caller's own switches (D-149); a general
         question goes to the cloud only when this and the server flag are both on.
 
         `researcher` (the caller's Anthropic provider, web research consent on) may add cited
@@ -223,6 +249,8 @@ class ChatService:
         timings_token = REPORTED_TIMINGS.set(timings_bucket)
         choice_bucket: dict[str, Any] = {}
         choice_token = REPORTED_CHOICE.set(choice_bucket)
+        stream = StreamState(on_sentence, started) if on_sentence is not None else None
+        stream_token = STREAM.set(stream)
         try:
             response = await self._run(
                 request,
@@ -235,6 +263,7 @@ class ChatService:
                 full_numbers=full_numbers,
             )
         finally:
+            STREAM.reset(stream_token)
             REPORTED_CHOICE.reset(choice_token)
             REPORTED_TIMINGS.reset(timings_token)
             await runner.aclose()
@@ -248,6 +277,8 @@ class ChatService:
             )
         response.tool_choice = build_choice_stats(choice_bucket)
         response.elapsed_ms = int((time.monotonic() - started) * 1000)
+        if stream is not None:
+            response.stream_outcome = stream.outcome(response.answer)
         return response
 
     async def _run(
@@ -655,35 +686,27 @@ class ChatService:
                 question_result if ref.provider_id == "local" else cloud_result,
             )
             REPORTED_MODEL.set(None)
+            phrased: str | None = None
             try:
-                text = await provider.phrase(messages, max_tokens=answers.MAX_LLM_TOKENS)
+                phrased = await self._phrase_once(provider, messages, result, locale, explaining)
             except ProviderError as exc:
                 log.info("phrasing by a provider failed (%s); trying the next", exc)
-                continue
-            if (
-                len(text) <= MAX_ANSWER_CHARS
-                and answers.output_ok(text, result, locale)
-                and not (explaining and explain.reassures(text, locale))
-            ):
-                answer = text
+            if phrased is not None and _text_ok(phrased, result, locale, explaining):
+                answer = phrased
                 reported = clean_model_name(REPORTED_MODEL.get())
                 used = ref.model_copy(update={"model": reported or clean_model_name(ref.model)})
                 break
-            log.info("LLM answer rejected by the output filter or length check")
+            if _spoken(STREAM.get()):
+                break  # the client already has sentences: the template answers, not the next one
+            log.info("no usable LLM answer from this provider")
         if answer and explaining:
             answer = explain.with_stop(answer, result, locale)
         fallback = answers.render(plan, result, locale) or templates.render(
             plan.tool, result, locale
         )
         text_out = answer or fallback
-        if (
-            explaining
-            and researcher is not None
-            and any(p is cast(Provider, researcher) for p, _ in chain)
-        ):
-            web = await research.web_background(researcher, request.message, result, locale)
-            if web is not None:  # the plain explain answer, then the cited web background
-                text_out = f"{text_out}\n\n{web.render(locale)}"
+        if explaining:
+            text_out = await self._with_web(text_out, request, result, chain, researcher, locale)
         return ChatResponse(
             answer=text_out,
             source="llm" if answer else "template",
@@ -692,6 +715,81 @@ class ChatService:
             result=_jsonable(result),
             elapsed_ms=0,
         )
+
+    @staticmethod
+    async def _with_web(
+        text: str,
+        request: ChatRequest,
+        result: Any,
+        chain: list[tuple[Provider, ModelUsed]],
+        researcher: WebResearcher | None,
+        locale: i18n.Locale,
+    ) -> str:
+        """The plain explain answer, then the cited web background when the caller's own
+        provider may research (D-131 item 4)."""
+        if researcher is None or not any(p is cast(Provider, researcher) for p, _ in chain):
+            return text
+        web = await research.web_background(researcher, request.message, result, locale)
+        return text if web is None else f"{text}\n\n{web.render(locale)}"
+
+    async def _phrase_once(
+        self,
+        provider: Provider,
+        messages: list[dict[str, str]],
+        result: Any,
+        locale: i18n.Locale,
+        explaining: bool,
+    ) -> str | None:
+        """One provider's text: streamed through the active `StreamState` (T80), else one call."""
+        stream = STREAM.get()
+        if stream is None:
+            return await provider.phrase(messages, max_tokens=answers.MAX_LLM_TOKENS)
+        return await self._phrase_streaming(stream, provider, messages, result, locale, explaining)
+
+    @staticmethod
+    async def _phrase_streaming(
+        stream: StreamState,
+        provider: Provider,
+        messages: list[dict[str, str]],
+        result: Any,
+        locale: i18n.Locale,
+        explaining: bool,
+    ) -> str | None:
+        """The whole streamed text, emitting each sentence only after the output filter accepted
+        it (T80). None: a sentence failed, so the stream was closed; ProviderError: the stream
+        failed. The caller still checks the whole text exactly as for a non-streamed answer."""
+
+        def sentence_ok(sentence: str) -> bool:
+            return len(stream.prefix) + len(sentence) <= MAX_ANSWER_CHARS and _text_ok(
+                sentence.strip(), result, locale, explaining
+            )
+
+        splitter = SentenceSplitter()
+        parts: list[str] = []
+        async with contextlib.aclosing(
+            stream_phrase(provider, messages, answers.MAX_LLM_TOKENS)
+        ) as deltas:
+            async for delta in deltas:
+                if not parts:
+                    delta = delta.lstrip()  # `phrase` strips the reply, the prefix must match
+                    if not delta:
+                        continue
+                parts.append(delta)
+                for sentence in splitter.feed(delta):
+                    if not sentence_ok(sentence):
+                        return None  # leaving the block closes the provider's stream
+                    await stream.emit(sentence)
+        text = "".join(parts).strip()
+        if not text:
+            raise ProviderError("LLM answered with an empty message", "bad_response")
+        tail = splitter.flush().rstrip()
+        if tail and not _text_ok(text, result, locale, explaining):
+            return text  # the caller rejects the whole text; the tail is never emitted
+        if tail:
+            if not sentence_ok(tail):
+                return None
+            await stream.emit(tail)
+        return text
 
     @staticmethod
     def _explain_template(
