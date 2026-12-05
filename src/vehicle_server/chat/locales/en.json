@@ -368,6 +368,7 @@
     "ride_idle_time": "You spent {value} idling.",
     "ride_warmup_time": "The engine took {value} to warm up.",
     "compare": "{label}: {day_a} average {mean_a}, highest {max_a}; {day_b} average {mean_b}, highest {max_b}.",
+    "compare_mean": "{label}: {day_a} average {mean_a}; {day_b} average {mean_b}.",
     "history": "{count} rides between {start} and {end}.",
     "sessions": "{total} rides are recorded.",
     "faults": "The catalog lists {count} possible faults for this bike. They are catalog entries, not detected faults.",

@@ -60,6 +60,19 @@ _UNITS = {
 }
 
 
+# topic of `get_data_card` -> catalog signal it shows
+_CARD_SIGNALS = {"fuel": "ENGINE_SPEED", "gears": "VEHICLE_SPEED"}
+
+
+def _stat_values(prefix: str, unit: str, side: str, shift: float = 0.0) -> list[dict[str, Any]]:
+    """The `{name, unit, value}` entries of a statistics result, as vehicle-mcp shapes them."""
+    base = {"min": 40.0, "mean": 82.0, "max": 91.0}
+    return [
+        {"name": f"{prefix}_{part}{side}", "unit": unit, "value": value + shift}
+        for part, value in base.items()
+    ]
+
+
 def call_tool(name: str, arguments: dict[str, Any]) -> Any:
     """Result shapes the templates read; values are fixed and carry no session ids."""
     if name == "list_sessions":
@@ -73,17 +86,51 @@ def call_tool(name: str, arguments: dict[str, Any]) -> Any:
         }
     if name == "compute_signal_stats":
         did = str(arguments.get("signal", "")).removeprefix("did.")
-        return {"unit": _UNITS.get(did, ""), "min": 40.0, "mean": 82.0, "max": 91.0, "count": 300}
+        return {
+            "signal": f"did.{did}",
+            "unit": _UNITS.get(did, ""),
+            "min": 40.0,
+            "mean": 82.0,
+            "max": 91.0,
+            "count": 300,
+            "values": _stat_values(did.lower(), _UNITS.get(did, ""), ""),
+        }
     if name == "get_data_card":
-        return {"topic": str(arguments.get("topic", "")), "mean": 82.0, "max": 91.0}
+        did = _CARD_SIGNALS.get(str(arguments.get("topic", "")), "COOLANT_TEMP")
+        return {
+            "topic": str(arguments.get("topic", "")),
+            "mean": 82.0,
+            "max": 91.0,
+            "signals": [
+                {
+                    "signal": f"did.{did}",
+                    "values": _stat_values(did.lower(), _UNITS.get(did, ""), ""),
+                }
+            ],
+        }
     if name == "compare_sessions":
-        return {"mean_a": 82.0, "mean_b": 85.0}
+        did = str(arguments.get("signal", "COOLANT_TEMP")).removeprefix("did.")
+        unit = _UNITS.get(did, "")
+        return {
+            "mean_a": 82.0,
+            "mean_b": 85.0,
+            "signal": f"did.{did}",
+            "session_a": {
+                "session_id": SESSIONS[1]["session_id"],
+                "values": _stat_values(did.lower(), unit, "_a"),
+            },
+            "session_b": {
+                "session_id": SESSIONS[0]["session_id"],
+                "values": _stat_values(did.lower(), unit, "_b", shift=3.0),
+            },
+        }
     if name == "query_ride_history":
         return {"count": 2}
     if name == "list_fault_catalog":
         return {"available": True, "count": 5, "entries": []}
     if name == "get_fault":
-        return {"id": "IGN-001", "root_cause": "Ignition coil.", "advise_stop": False}
+        entry = {"id": "IGN-001", "root_cause": "Ignition coil.", "advise_stop": False}
+        return {**entry, "entry": entry}
     if name == "check_symptom":
         return {"matched": [], "count": 0}
     if name == "get_ride_marks":
