@@ -324,6 +324,22 @@
       "mean",
       "typical"
     ],
+    "relation": [
+      "relate to",
+      "relates to",
+      "related to",
+      "relation of",
+      "connected to",
+      "linked to",
+      "which signals does",
+      "which signals do",
+      "what signals does",
+      "what signals do",
+      "what checks",
+      "which checks",
+      "what to check for",
+      "what is checked for"
+    ],
     "knowledge": [
       "how does",
       "how do i",
@@ -357,6 +373,45 @@
     "knowledge_unavailable": "The reference library is not available right now.",
     "knowledge_none": "The knowledge library has nothing on this, so I will not guess.",
     "knowledge_task": "Task: answer in at most 3 short sentences using only the passages above. If they do not cover the question, say the knowledge library has nothing on it. Copy numbers only from the passages. Do not diagnose.",
+    "related_head": "In the vehicle catalog, {subject} is linked to:",
+    "related_item": "{label}: {names}",
+    "related_more": "+{n} more",
+    "related_counted": {
+      "signal": [
+        "1 other signal",
+        "{n} other signals"
+      ],
+      "alert_rule": [
+        "1 alert rule",
+        "{n} alert rules"
+      ],
+      "check": [
+        "1 catalog check step",
+        "{n} catalog check steps"
+      ]
+    },
+    "related_data_only": "Catalog entries without a confirmed description are not listed: {n}. This is data, not a diagnosis.",
+    "related_none": "The catalog lists nothing linked to {subject}.",
+    "related_unavailable": "The relation catalog is not available right now.",
+    "related_edges": {
+      "in_category:out": "category",
+      "in_category:in": "signals in this category",
+      "in_subsystem:out": "subsystem",
+      "in_subsystem:in": "catalog entries in this subsystem",
+      "symptom_signal:out": "signals it shows up in",
+      "symptom_signal:in": "catalog entries that show up in it",
+      "needs_signal:out": "signals it needs",
+      "needs_signal:in": "catalog entries that need it",
+      "has_complaint:out": "typical complaints",
+      "has_complaint:in": "catalog entries with this complaint",
+      "has_check:out": "checks",
+      "has_check:in": "catalog entries with this check",
+      "watches:out": "signal it watches",
+      "watches:in": "alert rules watching it",
+      "for_fault:out": "catalog entry it covers",
+      "for_fault:in": "alert rules for it",
+      "other": "related items"
+    },
     "knowledge_found": "From the reference library (not a diagnosis): {items}.",
     "stat_min": "lowest {v}",
     "stat_mean": "average {v}",

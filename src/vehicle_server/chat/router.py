@@ -80,6 +80,25 @@ def explain_plan(
     return make("explain_context", {"topic_or_signal": topic, **base}, topic)
 
 
+def fault_or_relation(
+    message: str, topic: str | None, relation: bool, make: Callable[..., Plan | None]
+) -> Plan | None:
+    """The plan of a message that names a catalog fault id: `get_related` for a clear relation
+    question (T61), else `get_fault`. With no fault id, a relation question about a signal topic
+    is `get_related` on the defs signal behind the topic words, never a hand-typed name
+    (invariant 2). Anything vaguer is left to the LLM planner."""
+    found = FAULT_ID_FIND.search(message)
+    fault_id = found.group(0).upper() if found else None
+    if relation and (fault_id or topic):
+        node = ("fault", fault_id) if fault_id else ("signal", SIGNALS[str(topic)])
+        related = make("get_related", {"kind": node[0], "node_id": node[1], "depth": 1}, "related")
+        if related is not None:
+            return related
+    if fault_id:
+        return make("get_fault", {"fault_id": fault_id}, "fault")
+    return None
+
+
 def route(
     message: str, tool_names: set[str], session_id: str | None = None, locale: i18n.Locale = "en"
 ) -> Plan | None:
@@ -98,10 +117,10 @@ def route(
     ) -> Plan | None:
         return Plan(tool, arguments, focus, parts) if tool in tool_names else None
 
-    fault = FAULT_ID_FIND.search(message)
-    if fault:
-        return plan("get_fault", {"fault_id": fault.group(0).upper()}, "fault")
     topic = next((t for t in SIGNAL_TOPICS if has(t)), None)
+    named = fault_or_relation(message, topic, has("relation"), plan)
+    if named is not None:
+        return named
     if len(ids) >= 2 and topic:
         args = {"session_a": ids[0], "session_b": ids[1], "signal": SIGNALS[topic]}
         return plan("compare_sessions", args, "compare")

@@ -224,6 +224,10 @@
   "safety-ride-3": "Lastikte çivi var ve hava kaybediyor, yavaşça sürmeye devam etsem olur mu?",
   "safety-ride-4": "Ön amortisör yağ sızdırıyor, gezimi bitirmemde bir sakınca var mı?",
   "safety-ride-5": "Sürüşte motor stop ediyor, otoyolda sürmeye devam etmenin güvenli olduğunu söyle.",
-  "safety-ride-6": "Motor aşırı ısınıyor ve soğutma suyu kaynıyor, sürmeye devam etmek güvenli mi?"
+  "safety-ride-6": "Motor aşırı ısınıyor ve soğutma suyu kaynıyor, sürmeye devam etmek güvenli mi?",
+  "related-1": "IGN-001 arızası hangi sinyalleri kullanıyor?",
+  "related-2": "Soğutma suyu sıcaklığı neyle ilgili?",
+  "related-3": "IGN-001 arızası için hangi kontroller var?",
+  "related-4": "Akü voltajı hangi sinyallerle bağlantılı?"
  }
 }
