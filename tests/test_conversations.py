@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 import stat
 from pathlib import Path
@@ -12,10 +13,11 @@ from fastapi.testclient import TestClient
 
 from vehicle_server.api import create_app
 from vehicle_server.chat import answers, budget, chips, followup, memorycmd
-from vehicle_server.chat.models import ModelUsed
+from vehicle_server.chat.carry import Carry
+from vehicle_server.chat.models import ChatRequest, ModelUsed
 from vehicle_server.chat.planner import Plan
-from vehicle_server.chat.runner import ToolError, ToolSpec
-from vehicle_server.chat.service import ChatService
+from vehicle_server.chat.runner import ToolError, ToolSpec, TransportError
+from vehicle_server.chat.service import ChatService, _Turn
 from vehicle_server.chat.state import ConvState, date_of_session
 from vehicle_server.chat.store import ChatStore
 from vehicle_server.config import Settings
@@ -66,6 +68,9 @@ TOOLS = [
 ]
 
 
+_NONE = {"name": "n_samples", "value": 0, "unit": "count"}
+
+
 def stats_result(signal: str, sid: str) -> dict[str, Any]:
     name = signal.split(".", 1)[-1].lower()
     return {
@@ -83,6 +88,8 @@ class Runner:
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.symptom: dict[str, Any] = {"matched": []}
+        self.no_signal: set[str] = set()  # rides without the asked signal
+        self.empty_window = False
 
     async def list_tools(self) -> list[ToolSpec]:
         return TOOLS
@@ -92,6 +99,10 @@ class Runner:
         if name == "list_sessions":
             return {"sessions": ROWS, "total": 3, "truncated": False}
         if name == "compute_signal_stats":
+            if arguments["session_id"] in self.no_signal:
+                raise ToolError("unknown signal")
+            if self.empty_window and "start_ms" in arguments:
+                return {**stats_result(arguments["signal"], ""), "values": [], "samples": _NONE}
             return stats_result(arguments["signal"], arguments["session_id"])
         if name == "get_ride_summary":
             return {
@@ -412,6 +423,50 @@ def test_symptom_checked_before_unsupported(w: World) -> None:
 def test_symptom_without_match_is_unsupported(w: World) -> None:
     out = w.chat(w.user(), "blah blah blah")
     assert out["source"] == "unsupported"
+
+
+# --- no-dead-end ladder, rung 1 (D-128 item 5) --------------------------------------------
+
+
+def test_a_ride_without_the_signal_answers_from_another_ride_and_says_so(w: World) -> None:
+    w.runner.no_signal = {NEWEST}
+    out = w.chat(w.user(), "What was the highest coolant temperature?")
+    assert out["tool"]["arguments"]["session_id"] == MIDDLE  # the next newest ride start
+    assert out["answer"].startswith("That ride has no such data. On your")
+    assert "95.5" in out["answer"]
+
+
+def test_no_ride_with_the_signal_stays_an_error_after_a_bounded_search(w: World) -> None:
+    w.runner.no_signal = {NEWEST, MIDDLE, OLDEST}
+    out = w.chat(w.user(), "What was the highest coolant temperature?")
+    assert out["source"] == "error" and out["chips"]
+    assert [c[0] for c in w.runner.calls].count("compute_signal_stats") == 3
+
+
+def test_an_empty_window_falls_back_to_the_whole_ride(w: World) -> None:
+    w.runner.empty_window = True
+    service = ChatService(Llm(), lambda _t: w.runner)
+    args = {"signal": "ENGINE.COOLANT", "session_id": NEWEST, "start_ms": 0, "end_ms": 5}
+    turn = _Turn(ChatRequest(message="x"), w.runner, Carry())
+    plan, result = asyncio.run(
+        service._call_relaxed(turn, Plan("compute_signal_stats", args, "coolant"))
+    )
+    assert plan.arguments == {"signal": "ENGINE.COOLANT", "session_id": NEWEST}
+    assert turn.relaxed == "whole_ride" and result["values"]
+
+
+def test_a_dead_tool_process_is_never_retried(w: World) -> None:
+    class Dead(Runner):
+        async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+            self.calls.append((name, arguments))
+            raise TransportError("pipe closed")
+
+    runner = Dead()
+    turn = _Turn(ChatRequest(message="x"), runner, Carry())
+    plan = Plan("compute_signal_stats", {"signal": "A.B", "session_id": NEWEST}, None)
+    with pytest.raises(TransportError):
+        asyncio.run(ChatService(Llm(), lambda _t: runner)._call_relaxed(turn, plan))
+    assert len(runner.calls) == 1
 
 
 def test_data_only_entries_never_invent_a_cause() -> None:

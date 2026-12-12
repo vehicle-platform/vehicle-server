@@ -446,6 +446,8 @@
       "\\b(?:yes|sure),? (?:it is|it's|you can)\\b"
     ],
     "assumed": "On your {date} ride: {answer}",
+    "other_ride": "That ride has no such data. On your {date} ride: {answer}",
+    "whole_ride": "There is no such data in that part of the ride. Over the whole ride: {answer}",
     "no_other_ride": "There is no other ride before or after that one in the recorded history.",
     "remembered": "Okay, I will remember: {fact}",
     "forgot": "Forgotten: {count} saved fact(s).",

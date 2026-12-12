@@ -87,7 +87,7 @@
     "threshold_suffix": " (eşik {threshold} {unit})"
   },
   "templates": {
-    "unsupported": "Bunu motorun verilerinden cevaplayamıyorum.",
+    "unsupported": "Motorun verileri bunu kapsamıyor. Sürüş özetini, sıcaklıkları, aküyü, hızı, işaretlerini veya arıza kodlarını gösterebilirim. Hangisi?",
     "error": "Motorun verilerine şu an ulaşılamadı.",
     "no_sessions": "Kayıtlı sürüş bulunamadı.",
     "bool_true": "evet",
