@@ -106,6 +106,11 @@ def with_assumed(answer: str, iso_date: str, locale: i18n.Locale) -> str:
     return fixed("assumed", locale, date=ride_label(iso_date, locale), answer=answer)
 
 
+def with_relaxed(answer: str, key: str, iso_date: str, locale: i18n.Locale) -> str:
+    """Says that the asked data is missing and which data answered instead (D-128 item 5)."""
+    return fixed(key, locale, date=ride_label(iso_date, locale) if iso_date else "", answer=answer)
+
+
 def _num(value: float, unit: str | None, locale: i18n.Locale) -> str:
     decimals = _DECIMALS.get(unit or "", 2)
     text = i18n.format_decimal(value, decimals, locale, strip=True)

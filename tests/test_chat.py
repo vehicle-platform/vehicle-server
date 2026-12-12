@@ -300,7 +300,8 @@ def test_unsupported(tmp_path: Path) -> None:
     client, runner = make_client(tmp_path, FakeLlm(choice(None)))
     body = ask(client, "yarın hava nasıl olacak").json()
     assert body["source"] == "unsupported"
-    assert body["answer"] == "Bunu motorun verilerinden cevaplayamıyorum."
+    assert body["answer"] == templates.unsupported("tr")
+    assert body["answer"].endswith("?") and len(body["chips"]) >= 2  # D-128 item 5, rung 4
     assert body["tool"] is None and body["result"] is None
     assert runner.calls == []
 

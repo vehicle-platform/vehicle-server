@@ -59,7 +59,7 @@ from vehicle_server.chat.providers.base import (
 )
 from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
 from vehicle_server.chat.router import CARD_TOPICS, SIGNAL_TOPICS, load_routes
-from vehicle_server.chat.runner import ToolError, ToolRunner, ToolSpec
+from vehicle_server.chat.runner import ToolError, ToolRunner, ToolSpec, TransportError
 from vehicle_server.chat.sentences import SentenceSplitter
 from vehicle_server.chat.streaming import STREAM, SentenceCallback, StreamState
 
@@ -77,6 +77,8 @@ def _system_prompt(locale: i18n.Locale) -> str:
 
 RunnerFactory = Callable[[str], ToolRunner]
 MAX_RIDES_LISTED = 200
+MAX_OTHER_RIDES = 3  # rides tried when the asked one lacks the signal (D-128 item 5)
+_WINDOW_ARGS = ("start_ms", "end_ms")
 
 
 LOCAL_REF = ModelUsed(provider_id="local", label="Local model", model=None)
@@ -147,6 +149,12 @@ def _jsonable(result: Any) -> dict[str, Any] | list[Any] | str | None:
     return str(result)
 
 
+def _no_samples(result: Any) -> bool:
+    """A `compute_signal_stats` result over no sample at all."""
+    samples = result.get("samples") if isinstance(result, dict) else None
+    return isinstance(samples, dict) and samples.get("value") == 0
+
+
 @dataclass
 class _Turn:
     """Per-request scratch: the ride list is fetched at most once."""
@@ -157,6 +165,7 @@ class _Turn:
     rides: list[followup.Ride] | None = None
     preloaded: tuple[Plan, Any] | None = None  # the symptom check already run before the LLM
     assumed: str | None = None  # ride date named in the answer when carried state was used
+    relaxed: str | None = None  # the fixed text that says which other data answered (_relax)
     cloud_ok: bool = False  # D-149: master flag AND the user's switch (general questions only)
     full_numbers: bool = False  # D-149: the user's "full numbers" option
 
@@ -311,7 +320,7 @@ class ChatService:
             if turn.preloaded is not None and plan is turn.preloaded[0]:
                 result = turn.preloaded[1]
             else:
-                result = await runner.call_tool(plan.tool, plan.arguments)
+                plan, result = await self._call_relaxed(turn, plan)
         except ToolError as exc:
             log.warning("chat tool step failed: %s", exc)
             return self._finish(self._plain(templates.error(locale), "error"), None, locale, carry)
@@ -331,9 +340,46 @@ class ChatService:
             return await self._general(turn, chain)
         response = await self._phrase(request, plan, result, chain, carry, researcher)
         response.sources = sources
-        if turn.assumed is not None:
+        if turn.relaxed is not None:
+            date = turn.assumed or ""
+            response.answer = answers.with_relaxed(response.answer, turn.relaxed, date, locale)
+        elif turn.assumed is not None:
             response.answer = answers.with_assumed(response.answer, turn.assumed, locale)
         return self._finish(response, plan, locale, carry, runner_rides=turn.rides)
+
+    async def _call_relaxed(self, turn: _Turn, plan: Plan) -> tuple[Plan, Any]:
+        """The tool result; for one signal of one ride, the first rung of the no-dead-end ladder
+        (D-128 item 5): without data in the asked window the whole ride, then the newest other
+        rides. The answer names what it fell back to. Without any data: the original outcome."""
+        error: ToolError | None = None
+        result: Any = None
+        try:
+            result = await turn.runner.call_tool(plan.tool, plan.arguments)
+        except TransportError:
+            raise
+        except ToolError as exc:
+            error = exc
+        if plan.tool == "compute_signal_stats" and (error is not None or _no_samples(result)):
+            asked = plan.arguments.get("session_id")
+            whole = {k: v for k, v in plan.arguments.items() if k not in _WINDOW_ARGS}
+            tries: list[tuple[str, dict[str, Any], str | None]] = []
+            if whole != plan.arguments:
+                tries.append(("whole_ride", whole, None))
+            others = [r for r in await turn.list_rides() if r[0] != asked][:MAX_OTHER_RIDES]
+            tries += [("other_ride", {**whole, "session_id": s}, c[:10]) for s, c in others]
+            for text, arguments, date in tries:
+                try:
+                    found = await turn.runner.call_tool(plan.tool, arguments)
+                except TransportError:
+                    raise
+                except ToolError:
+                    continue
+                if not _no_samples(found):
+                    turn.relaxed, turn.assumed = text, date or turn.assumed
+                    return replace(plan, arguments=arguments), found
+        if error is not None:
+            raise error
+        return plan, result
 
     async def _choose(
         self, turn: _Turn, chain: list[tuple[Provider, ModelUsed]], tools: list[ToolSpec]

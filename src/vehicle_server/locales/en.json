@@ -87,7 +87,7 @@
     "threshold_suffix": " (threshold {threshold} {unit})"
   },
   "templates": {
-    "unsupported": "I cannot answer that from the bike's data.",
+    "unsupported": "The bike's data does not cover that. I can show your ride summary, temperatures, battery, speed, marks or fault codes. Which one?",
     "error": "The bike's data is not available right now.",
     "no_sessions": "No recorded ride was found.",
     "bool_true": "true",

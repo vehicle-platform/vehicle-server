@@ -431,6 +431,8 @@
       "\\b(?:evet|tabii|elbette),? (?:sürebilirsiniz|devam edebilirsiniz)\\b"
     ],
     "assumed": "{date} tarihli sürüşünde: {answer}",
+    "other_ride": "O sürüşte bu veri yok. {date} tarihli sürüşünde: {answer}",
+    "whole_ride": "Sürüşün o bölümünde bu veri yok. Sürüşün tamamında: {answer}",
     "no_other_ride": "Kayıtlı geçmişte bu sürüşün öncesinde ya da sonrasında başka bir sürüş yok.",
     "remembered": "Tamam, şunu hatırlayacağım: {fact}",
     "forgot": "Unutuldu: {count} kayıtlı bilgi.",
