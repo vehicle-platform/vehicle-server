@@ -114,6 +114,19 @@ class AnswerCacheConfig:
     max_entries: int = 200  # per user, least recently used evicted first
 
 
+@dataclass(frozen=True)
+class EmbedRouterConfig:
+    """Embedding intent router (T53); see `chat/embedroute.py`. Off unless `enabled`."""
+
+    enabled: bool = False
+    url: str = "http://127.0.0.1:8082/v1"  # llama-server --embeddings, OpenAI-compatible
+    model: str = "embed"
+    prefix: str = "query: "  # E5 models want it; set empty for models that do not
+    threshold: float = 0.30  # min cosine to the winning centroid (centred vectors, e5-small)
+    margin: float = 0.05  # minimum lead over the second intent
+    timeout_s: float = 2.0  # per embedding call; a slow server falls through
+
+
 def _env_number(name: str, default: float, *, minimum: float, kind: type = float) -> float:
     raw = os.environ.get(name, "").strip()
     try:
@@ -189,6 +202,7 @@ class Settings:
     llm_tool_grammar: ToolGrammarMode = "auto"
     llm_breaker: BreakerConfig = BreakerConfig()
     chat_answer_cache: AnswerCacheConfig = AnswerCacheConfig()
+    chat_embed_router: EmbedRouterConfig = EmbedRouterConfig()
     mcp_command: str = "vehicle-mcp"
     chat_self_url: str = "http://127.0.0.1:8000"
     chat_rate_per_min: int = 10
@@ -251,6 +265,23 @@ class Settings:
     @property
     def index_db_path(self) -> Path:
         return self.data_dir / "index.sqlite"
+
+
+def _parse_embed_router(allow_insecure: bool) -> EmbedRouterConfig:
+    d = EmbedRouterConfig()
+    enabled = os.environ.get("VEHICLE_CHAT_EMBED_ROUTER") == "1"
+    url = os.environ.get("VEHICLE_EMBED_URL") or d.url
+    if enabled:
+        url = check_llm_url(url, allow_insecure)
+    return EmbedRouterConfig(
+        enabled=enabled,
+        url=url,
+        model=os.environ.get("VEHICLE_EMBED_MODEL") or d.model,
+        prefix=os.environ.get("VEHICLE_EMBED_PREFIX", d.prefix),
+        threshold=_env_number("VEHICLE_EMBED_THRESHOLD", d.threshold, minimum=-1.0),
+        margin=_env_number("VEHICLE_EMBED_MARGIN", d.margin, minimum=0.0),
+        timeout_s=_env_number("VEHICLE_EMBED_TIMEOUT_S", d.timeout_s, minimum=0.05),
+    )
 
 
 def load_settings() -> Settings:
@@ -331,6 +362,7 @@ def load_settings() -> Settings:
         llm_tool_grammar=llm_tool_grammar,
         llm_breaker=_parse_breaker(),
         chat_answer_cache=_parse_answer_cache(),
+        chat_embed_router=_parse_embed_router(allow_insecure),
         mcp_command=os.environ.get("VEHICLE_MCP_COMMAND") or Settings.mcp_command,
         chat_self_url=os.environ.get("VEHICLE_CHAT_SELF_URL") or Settings.chat_self_url,
         chat_rate_per_min=rate,

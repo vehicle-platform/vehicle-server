@@ -5,6 +5,7 @@ from __future__ import annotations
 from vehicle_server.chat import budget, offline_general
 from vehicle_server.chat.answercache import AnswerCache
 from vehicle_server.chat.breaker import guard
+from vehicle_server.chat.embedroute import EmbedRouter, HttpEmbeddingClient
 from vehicle_server.chat.models import ModelUsed
 from vehicle_server.chat.pool import McpSessionPool
 from vehicle_server.chat.providers.factory import build_local_provider
@@ -32,6 +33,18 @@ def build_chat_service(settings: Settings) -> ChatService:
     def runner_factory(token: str) -> ToolRunner:
         return pool.lease(token)
 
+    embed_cfg = settings.chat_embed_router
+    embed_router = (
+        EmbedRouter(
+            HttpEmbeddingClient(
+                embed_cfg.url, embed_cfg.model, embed_cfg.prefix, embed_cfg.timeout_s
+            ),
+            embed_cfg.threshold,
+            embed_cfg.margin,
+        )
+        if embed_cfg.enabled
+        else None
+    )
     local = ModelUsed(provider_id="local", label=PRESETS[0].label, model=settings.llm_model)
     return ChatService(
         provider,
@@ -43,6 +56,7 @@ def build_chat_service(settings: Settings) -> ChatService:
         history_messages=settings.chat_history_messages,
         explain_prose_min_b=settings.explain_prose_min_b,
         cloud_general=settings.chat_cloud_general,
+        embed_router=embed_router,
         answer_cache=AnswerCache(ChatStore(settings.chat_db_path), settings.chat_answer_cache),
         offline_guard=(
             offline_general.GuardConfig.parse(
