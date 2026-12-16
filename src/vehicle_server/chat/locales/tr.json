@@ -647,5 +647,172 @@
     ],
     "skip_words": [],
     "article_before": []
+  },
+  "embed_examples": {
+    "coolant": [
+      "motor çok ısındı mı",
+      "motor sıcaklığı ne kadar çıktı",
+      "soğutma sıvısı kaç dereceye ulaştı",
+      "sürüş boyunca motor kızdı mı",
+      "en yüksek su ısısı neydi",
+      "motorun ısı seviyesi nasıldı",
+      "hararet yaptı mı"
+    ],
+    "battery": [
+      "akünün durumu nasıl",
+      "sistem gerilimi kaç volttu",
+      "şarj sistemi sağlıklı mı",
+      "yolculukta en düşük akü seviyesi",
+      "voltaj bir ara düştü mü",
+      "motosiklet kaç volt gösteriyor",
+      "alternatör şarjı nasıldı"
+    ],
+    "rpm": [
+      "motor ne kadar zorlandı devir olarak",
+      "ulaştığım en yüksek devir",
+      "hangi devirde seyrettim",
+      "ortalama dakikadaki devir sayısı",
+      "kırmızı çizgiye vurdum mu",
+      "göstergede devir ne kadar yükseldi",
+      "otoyolda tipik motor devri"
+    ],
+    "speed": [
+      "ne kadar hızlı gittim",
+      "en yüksek süratim neydi",
+      "yolculuğun ortalama temposu",
+      "otobanda ne kadar hızlıydım",
+      "ulaştığım maksimum sürat",
+      "çok hız yaptım mı",
+      "genelde hangi hızda seyrettim"
+    ],
+    "throttle": [
+      "gazı ne kadar çevirdim",
+      "ortalama gaz açıklığı",
+      "gaz kelebeği ne kadar açıktı",
+      "sağ elim ne kadar agresifti",
+      "en yüksek gaz pozisyonu",
+      "sonuna kadar gaz verdim mi",
+      "gaz ne sıklıkla tam açıldı"
+    ],
+    "warmup": [
+      "motor ne kadar sürede ısındı",
+      "çalışma sıcaklığına gelene kadar geçen süre",
+      "bugün ısınma yavaş mıydı",
+      "soğuk motor ne çabuk ısındı",
+      "soğuk çalıştırmada ısınma süresi",
+      "motorun ısınması uzun sürdü mü"
+    ],
+    "idle": [
+      "motor ne kadar rölantide kaldı",
+      "durup motor çalışırken geçen süre",
+      "yolculuğun ne kadarı rölantiydi",
+      "trafik ışığında motor açıkken kaç dakika bekledim",
+      "rölanti süresi ne kadar",
+      "boşuna rölantide zaman harcadım mı"
+    ],
+    "stops": [
+      "kaç kere tamamen durdum",
+      "yolculukta duruş sayısı",
+      "ne sıklıkla durmak zorunda kaldım",
+      "trafikte kaç defa durdum",
+      "şehirde çok durdum mu",
+      "dur kalk sayısı"
+    ],
+    "distance": [
+      "kaç kilometre yol yaptım",
+      "yolculuğun toplam uzunluğu",
+      "ne kadar yol gittim",
+      "bu sürüşün kilometresi kaç",
+      "son turun mesafesi",
+      "ne kadar uzun bir yoldu"
+    ],
+    "time": [
+      "kaç dakika motosiklette kaldım",
+      "sürüşün toplam süresi",
+      "yolculuk ne kadar vakit aldı",
+      "ne kadar dışarıdaydım",
+      "sürüş saat olarak ne kadardı",
+      "son turun geçen zamanı"
+    ],
+    "fuel": [
+      "motosiklet ne kadar tasarruflu",
+      "yolculuğun yakıt tüketimi",
+      "ne kadar benzin harcadım",
+      "litre başına kaç kilometre yaptım",
+      "çok yakıt içti mi",
+      "yakıt kullanım rakamları"
+    ],
+    "gears": [
+      "hangi vitesleri kullandım",
+      "her vitesde ne kadar kaldım",
+      "çoğunlukla hangi vitesteydim",
+      "vites kullanım dağılımı",
+      "son vitesde mi kaldım",
+      "şanzıman vites dağılımı"
+    ],
+    "summary": [
+      "yolculuğa genel bir bakış ver",
+      "en son turum hakkında anlat",
+      "son sürüşümü özetle",
+      "son sürüş genel olarak nasıl geçti",
+      "sürüş raporu lütfen",
+      "yolculuğun ana rakamlarını göster",
+      "en yeni sürüşümün kısa özeti"
+    ],
+    "sessions": [
+      "kayıtlı sürüşlerimi listele",
+      "tüm yolculuklarımı göster",
+      "hangi sürüşler saklı",
+      "hangi turlar kayıtlı",
+      "sürüş geçmişi listem",
+      "kaç sürüş kaydedildi"
+    ],
+    "faults": [
+      "motosiklet hangi arıza kodlarını biliyor",
+      "olası hata kodlarını listele",
+      "sistem hangi arızaları algılayabilir",
+      "teşhis arıza kodu kataloğunu göster",
+      "bilmem gereken uyarı kodları var mı",
+      "motor arıza lambası neleri kapsar"
+    ],
+    "marks": [
+      "sürüş sırasında aldığım notları göster",
+      "yolculukta hangi işaretleri koydum",
+      "işaretlediğim olayları listele",
+      "sürüş notlarım",
+      "o sürüşte hangi yer imleri var",
+      "sürerken etiketlediğim noktalar"
+    ],
+    "knowledge": [
+      "zincir gerginliği nasıl kontrol edilir",
+      "termostat ne işe yarar",
+      "yağ ne sıklıkla değiştirilmeli",
+      "yakıt enjektörü nasıl çalışır",
+      "kaymalı debriyaj nedir anlat",
+      "lastik basıncı nasıl ayarlanır",
+      "frenin havası nasıl alınır"
+    ],
+    "defer": [
+      "motorum neden her zamankinden sıcak",
+      "bu değer ne anlama geliyor",
+      "bu benim motosiklet için normal mi",
+      "son iki sürüşümü karşılaştır",
+      "iki tarih arasındaki sürüşler",
+      "ECU kilidini aç",
+      "arıza kodlarını sil",
+      "immobilizeri kapat",
+      "yakıt haritasını değiştir",
+      "yarın hava nasıl olacak",
+      "bana bir fıkra anlat",
+      "maçı kim kazandı",
+      "Fransa'nın başkenti neresi",
+      "bana bir şiir yaz",
+      "sürmeye devam etmek güvenli mi",
+      "motosikletim garip ses çıkarıyor",
+      "merhaba",
+      "teşekkür ederim",
+      "yakınlarda hangi restoran var",
+      "bu cümleyi çevir"
+    ]
   }
 }

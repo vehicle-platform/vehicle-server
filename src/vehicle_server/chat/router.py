@@ -158,3 +158,47 @@ def route(
         return None
     tool, arguments = OVERVIEW_RULES[overview]
     return plan(tool, {**arguments, **(base if tool == "get_ride_summary" else {})}, overview)
+
+
+# Intents the embedding stage (T53, `embedroute.py`) can route: the topics of the rules above
+# that need no argument beyond the pinned ride. "defer" (see the locale `embed_examples`) is
+# the explicit "leave it to the LLM" class and is not here.
+EMBED_INTENTS = (*SIGNAL_TOPICS, *RIDE_TOPICS, *CARD_TOPICS, *OVERVIEW_RULES, "marks", "knowledge")
+
+
+def plan_for_intent(
+    intent: str,
+    message: str,
+    tool_names: set[str],
+    session_id: str | None = None,
+    locale: i18n.Locale = "en",
+) -> Plan | None:
+    """The plan of a topic the embedding stage picked, built like the keyword rules build it
+    (same tools, arguments and focus). None for an unknown intent, a message that names two
+    rides (a comparison is not a topic) or a tool the server does not offer."""
+    ids = list(dict.fromkeys(SESSION_ID_FIND.findall(message)))
+    if len(ids) >= 2:
+        return None
+    pinned = session_id or (ids[0] if ids else None)
+    base = {"session_id": pinned} if pinned else {}
+
+    def plan(
+        tool: str, arguments: dict[str, Any], focus: str, parts: tuple[str, ...] = ()
+    ) -> Plan | None:
+        return Plan(tool, arguments, focus, parts) if tool in tool_names else None
+
+    if intent in SIGNAL_TOPICS:
+        parts = _parts(normalize(message), load_routes())
+        return plan("compute_signal_stats", {"signal": SIGNALS[intent], **base}, intent, parts)
+    if intent in RIDE_TOPICS:
+        return plan("get_ride_summary", dict(base), intent)
+    if intent in CARD_TOPICS:
+        return plan("get_data_card", {"topic": CARD_TOPICS[intent], **base}, intent)
+    if intent in OVERVIEW_RULES:
+        tool, arguments = OVERVIEW_RULES[intent]
+        return plan(tool, {**arguments, **(base if tool == "get_ride_summary" else {})}, intent)
+    if intent == "marks":
+        return plan("get_ride_marks", dict(base), "marks")
+    if intent == "knowledge":
+        return plan("search_knowledge", {"query": message, "locale": locale, "k": 3}, "knowledge")
+    return None

@@ -8,7 +8,7 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from vehicle_server import i18n
 from vehicle_server.chat.keywords import match_keywords
@@ -17,6 +17,9 @@ from vehicle_server.chat.models import LlmTimings, ToolChoiceStats, sum_predicte
 from vehicle_server.chat.providers.base import Provider, ProviderError
 from vehicle_server.chat.runner import ToolSpec
 from vehicle_server.ingest import SESSION_ID_RE
+
+if TYPE_CHECKING:
+    from vehicle_server.chat.embedroute import EmbedRouter
 
 log = logging.getLogger(__name__)
 
@@ -355,9 +358,11 @@ async def choose_tool(
     locale: i18n.Locale = "en",
     pre_llm: Callable[[], Awaitable[Plan | None]] | None = None,
     context_for: Callable[[int], str] | None = None,
+    embed_router: EmbedRouter | None = None,
 ) -> Plan | None:
     """Router rules first (exact, no LLM call); then `pre_llm` (a cheap deterministic step,
-    e.g. the symptom check); then the providers in order, each with its own context block;
+    e.g. the symptom check); then `embed_router` (T53, opt-in, confident intents only, falls
+    through on any doubt or failure); then the providers in order, each with its own context block;
     the legacy keyword matcher when all fail or say none."""
     from vehicle_server.chat.router import route  # lazy: the router imports Plan from here
 
@@ -376,6 +381,17 @@ async def choose_tool(
         early = await pre_llm()
         if early is not None:
             return early
+    if embed_router is not None:
+        embedded = await embed_router.route(message, names, session_id, locale)
+        if embedded is not None:
+            return Plan(
+                embedded.tool,
+                sanitize_arguments(
+                    next(t for t in tools if t.name == embedded.tool), embedded.arguments, None
+                ),
+                embedded.focus,
+                embedded.parts,
+            )
     by_name = {spec.name: spec for spec in tools}
     timings_bucket = REPORTED_TIMINGS.get()
     t_before = len(timings_bucket) if timings_bucket is not None else 0
