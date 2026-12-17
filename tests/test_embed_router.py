@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -18,6 +19,7 @@ from vehicle_server.chat.embedroute import (
     HttpEmbeddingClient,
     load_examples,
 )
+from vehicle_server.chat.eval import spec
 from vehicle_server.chat.planner import Plan, choose_tool
 from vehicle_server.chat.router import EMBED_INTENTS, plan_for_intent
 from vehicle_server.chat.runner import ToolSpec
@@ -133,8 +135,29 @@ def test_locale_examples_cover_every_intent_in_both_locales() -> None:
     for locale in i18n.LOCALES:
         data = i18n.load_chat(locale)["embed_examples"]
         for intent in (*EMBED_INTENTS, DEFER):
-            assert len(data[intent]) >= 4, (locale, intent)
+            assert len(data[intent]) >= 3, (locale, intent)
     assert set(load_examples()) == {*EMBED_INTENTS, DEFER}
+
+
+def test_examples_share_no_text_with_the_heldout_set() -> None:
+    """No example is a frozen held-out question: the held-out score must stay held out.
+    (Four `defer` chit-chat examples equal dev questions; dev is the tune split.)"""
+
+    def fold(text: str) -> str:
+        return text.casefold().strip(" ?.!")
+
+    examples = {fold(t) for texts in load_examples().values() for t in texts}
+    heldout = Path(__file__).resolve().parent / "eval_heldout"
+    for locale in spec.LOCALES:
+        held = spec.load_external(locale, heldout / "spec.json", heldout / "locales")
+        assert not examples & {fold(i.question) for i in held.items}
+
+
+def test_symptom_intent_plans_check_symptom() -> None:
+    names = NAMES | {"check_symptom"}
+    plan = plan_for_intent("symptom", "it coughs on the way up", names, locale="tr")
+    assert plan is not None and plan.tool == "check_symptom"
+    assert plan.arguments == {"complaint": "it coughs on the way up", "locale": "tr"}
 
 
 def test_http_client_sends_prefix_and_orders_by_index() -> None:

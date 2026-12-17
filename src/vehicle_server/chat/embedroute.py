@@ -1,12 +1,14 @@
 """Multilingual embedding intent router (T53), between the keyword rules and the LLM.
 
 A small multilingual embedding model (llama-server `--embeddings`, OpenAI-compatible
-`/v1/embeddings`) embeds the question; it is compared by cosine similarity with one centroid per
-intent, built from the en + tr example sentences of the locale files (`embed_examples`, D-125;
-the class `defer` holds what the LLM must keep: why-questions, comparisons, write requests,
-chit-chat). The stage routes only when the best intent is not `defer`, its similarity clears
-`threshold` and it leads the runner-up by `margin`; anything else, and every failure (server
-down, timeout, bad reply), falls through unchanged to the LLM. It never fails a request.
+`/v1/embeddings`; recommended: embeddinggemma-300M, see the README) embeds the question; it is
+compared by cosine similarity with one centroid per intent, built from the en + tr example
+sentences of the locale files (`embed_examples`, D-125; the class `defer` holds what the LLM
+must keep: why-questions, comparisons, write requests, chit-chat; `symptom` routes a described
+complaint to `check_symptom`). The stage routes only when the best intent is not `defer`, its
+similarity clears `threshold` and it leads the runner-up by `margin`; anything else, and every
+failure (server down, timeout, bad reply), falls through unchanged to the LLM. It never fails a
+request.
 
 Opt-in (`VEHICLE_CHAT_EMBED_ROUTER=1`, default off). The centroids are computed lazily on the
 first question and cached in memory; after a failed build the next attempt waits `retry_after_s`.
