@@ -647,5 +647,131 @@
     ],
     "skip_words": [],
     "article_before": []
+  },
+  "intents": {
+    "coolant": [
+      "Motor bugün fazla ısındı mı?",
+      "Son yolculukta motor ne kadar sıcaktı?",
+      "Radyatör kaç dereceye çıktı?",
+      "Trafikte motor kaynattı mı?",
+      "O sürüşte motorun sıcaklığını göster",
+      "Motor ne kadar ısındı?"
+    ],
+    "battery": [
+      "Şarj sistemi düzgün mü?",
+      "Sürüşte elektrik voltajı neydi?",
+      "Akü dolu kaldı mı?",
+      "Alternatör çıkışı nasıl görünüyor?",
+      "Akü bir ara düştü mü?"
+    ],
+    "speed": [
+      "Ne kadar hızlı gidiyordum?",
+      "En yüksek süratim neydi?",
+      "Yolda ortalama tempo ne kadardı?",
+      "Saatte 100 km'yi geçtim mi?",
+      "Otobanda ne kadar hızlı sürdüm?"
+    ],
+    "rpm": [
+      "Motor ne kadar yüksek devire çıktı?",
+      "Kaç devirde tutuyordum?",
+      "Devir sınırına vurdum mu?",
+      "Sürüş boyunca motor devri?",
+      "Motoru ne kadar zorladım?"
+    ],
+    "throttle": [
+      "Ne kadar gaz verdim?",
+      "Gaz kolunu ne kadar çevirdim?",
+      "Gazı sonuna kadar açtım mı?",
+      "Gazı ne kadar kökledim?"
+    ],
+    "distance": [
+      "Kaç kilometre yol yaptım?",
+      "Ne kadar mesafe kat ettim?",
+      "Yolculuğun uzunluğu neydi?",
+      "Rota kaç km sürdü?"
+    ],
+    "time": [
+      "Ne kadar süre sürdüm?",
+      "Yolculuk ne kadar sürdü?",
+      "Sürüş kaç dakikaydı?",
+      "Motorun üstünde ne kadar zaman geçirdim?"
+    ],
+    "stops": [
+      "Kaç kere durdum?",
+      "Ne sıklıkla durmak zorunda kaldım?",
+      "Yolculuktaki duruş sayısı?",
+      "Işıklarda çok durdum mu?"
+    ],
+    "idle": [
+      "Motor ne kadar rölantide bekledi?",
+      "Dururken ne kadar boşta çalıştı?",
+      "Park halindeyken motor uzun süre çalıştı mı?"
+    ],
+    "warmup": [
+      "Motor çalışma sıcaklığına ne kadar sürede geldi?",
+      "Yola çıkmadan önce motoru ısıttım mı?",
+      "Soğuk çalıştırma kaç dakika sürdü?"
+    ],
+    "fuel": [
+      "Ne kadar benzin yaktım?",
+      "Yakıt tüketimim neydi?",
+      "O sürüşte yüz kilometrede kaç litre?",
+      "Çok mu benzin harcıyorum?"
+    ],
+    "gears": [
+      "En çok hangi viteste kaldım?",
+      "Şanzımanı nasıl kullandım?",
+      "Çok vites değiştirdim mi?",
+      "Hangi viteslerde sürdüm?"
+    ],
+    "summary": [
+      "Son yolculuğun genel görünümünü ver",
+      "Sürüşüm nasıl geçti?",
+      "Son sürüşümü özetle",
+      "Dünkü geziyi anlat"
+    ],
+    "sessions": [
+      "Kayıtlı hangi sürüşlerim var?",
+      "Son yolculuklarımı göster",
+      "Kayıtları listele",
+      "Hangi sürüşler yüklendi?"
+    ],
+    "faults": [
+      "Motosiklet hangi sorunları algılayabilir?",
+      "Hangi hata kodlarını biliyorsun?",
+      "Arıza listesini göster",
+      "Katalogda hangi arızalar var?"
+    ],
+    "marks": [
+      "Sürüşte işaretlediğim noktaları göster",
+      "Sürerken neleri etiketledim?",
+      "Yolculuktan kaydettiğim notları listele",
+      "İşaret düğmesine nerede bastım?"
+    ],
+    "symptom": [
+      "Gaz açınca motor titriyor",
+      "Motordan vuruntu sesi geliyor",
+      "Işıklarda dururken stop ediyor",
+      "Yokuşta motor tekliyor",
+      "Egzozdan duman çıkıyor",
+      "Sabahları zor çalışıyor"
+    ],
+    "knowledge": [
+      "Islak debriyaj nasıl çalışır?",
+      "Motor freni nedir?",
+      "Zincir nasıl yağlanmalı?",
+      "Motorlar neden yağa ihtiyaç duyar?",
+      "Yakıt enjeksiyonu ne işe yarar?"
+    ],
+    "none": [
+      "Yarın hava nasıl olacak?",
+      "Bana bir şarkı söyle",
+      "Maçı kim kazandı?",
+      "İyi bir restoran öner",
+      "Bana bir şiir yaz",
+      "Merhaba",
+      "Çok teşekkürler",
+      "En büyük gezegen hangisi?"
+    ]
   }
 }

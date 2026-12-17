@@ -5,6 +5,7 @@ from __future__ import annotations
 from vehicle_server.chat import budget, offline_general
 from vehicle_server.chat.answercache import AnswerCache
 from vehicle_server.chat.breaker import guard
+from vehicle_server.chat.intent import IntentRouter
 from vehicle_server.chat.models import ModelUsed
 from vehicle_server.chat.pool import McpSessionPool
 from vehicle_server.chat.providers.factory import build_local_provider
@@ -51,4 +52,5 @@ def build_chat_service(settings: Settings) -> ChatService:
             if settings.chat_offline_general
             else None
         ),
+        intent=IntentRouter(settings.chat_intent) if settings.chat_intent.enabled else None,
     )

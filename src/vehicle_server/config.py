@@ -114,6 +114,21 @@ class AnswerCacheConfig:
     max_entries: int = 200  # per user, least recently used evicted first
 
 
+@dataclass(frozen=True)
+class IntentConfig:
+    """Embedding intent stage (T53); see `chat/intent.py`. `enabled=False` (the default) leaves
+    the routing path unchanged."""
+
+    enabled: bool = False
+    url: str = "http://127.0.0.1:8082"  # llama-server started with --embedding --pooling mean
+    # Tuned on the dev set only (2026-12-16, embeddinggemma-300M Q8_0); never on the held-out set.
+    threshold: float = 0.55  # minimum cosine similarity of the best intent
+    margin: float = 0.02  # minimum lead of the best intent over the runner-up
+    timeout_s: float = 2.0  # one question's embedding call; a slower server falls through
+    # Task prefix of the default model (embeddinggemma); set it empty for a model without one.
+    prefix: str = "task: classification | query: "
+
+
 def _env_number(name: str, default: float, *, minimum: float, kind: type = float) -> float:
     raw = os.environ.get(name, "").strip()
     try:
@@ -157,6 +172,26 @@ def _parse_answer_cache() -> AnswerCacheConfig:
     )
 
 
+def _parse_intent(allow_insecure: bool) -> IntentConfig:
+    d = IntentConfig()
+    p = "VEHICLE_CHAT_INTENT_"
+    enabled = os.environ.get(p + "ENABLED") == "1"
+    url = os.environ.get(p + "URL") or d.url
+    if enabled:
+        url = check_llm_url(url, allow_insecure)  # same rule as the LLM endpoints
+    threshold = _env_number(p + "THRESHOLD", d.threshold, minimum=-1.0)
+    if threshold > 1:
+        raise ValueError(p + "THRESHOLD must be at most 1")
+    return IntentConfig(
+        enabled=enabled,
+        url=url,
+        threshold=threshold,
+        margin=_env_number(p + "MARGIN", d.margin, minimum=0.0),
+        timeout_s=_env_number(p + "TIMEOUT_S", d.timeout_s, minimum=0.05),
+        prefix=os.environ.get(p + "PREFIX", d.prefix),
+    )
+
+
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path
@@ -189,6 +224,8 @@ class Settings:
     llm_tool_grammar: ToolGrammarMode = "auto"
     llm_breaker: BreakerConfig = BreakerConfig()
     chat_answer_cache: AnswerCacheConfig = AnswerCacheConfig()
+    # T53: embedding intent stage between the keyword router and the LLM (default off).
+    chat_intent: IntentConfig = IntentConfig()
     mcp_command: str = "vehicle-mcp"
     chat_self_url: str = "http://127.0.0.1:8000"
     chat_rate_per_min: int = 10
@@ -331,6 +368,7 @@ def load_settings() -> Settings:
         llm_tool_grammar=llm_tool_grammar,
         llm_breaker=_parse_breaker(),
         chat_answer_cache=_parse_answer_cache(),
+        chat_intent=_parse_intent(allow_insecure),
         mcp_command=os.environ.get("VEHICLE_MCP_COMMAND") or Settings.mcp_command,
         chat_self_url=os.environ.get("VEHICLE_CHAT_SELF_URL") or Settings.chat_self_url,
         chat_rate_per_min=rate,

@@ -681,5 +681,131 @@
       "and"
     ],
     "article_before": ["h", "m"]
+  },
+  "intents": {
+    "coolant": [
+      "Did the engine get too hot today?",
+      "How warm was the motor on my last trip?",
+      "What temperature did the radiator reach?",
+      "Was the bike overheating in the city traffic?",
+      "Show me the engine heat for that ride",
+      "How hot did it run?"
+    ],
+    "battery": [
+      "Is my charging system okay?",
+      "What was the electrical voltage on the ride?",
+      "Did the battery stay charged?",
+      "How is the alternator output looking?",
+      "Was the battery low at any point?"
+    ],
+    "speed": [
+      "How fast was I going?",
+      "What was my top velocity?",
+      "What was the average pace on the road?",
+      "Did I go over 100 km/h?",
+      "How quick did I ride on the highway?"
+    ],
+    "rpm": [
+      "How high did the engine rev?",
+      "What revs was I holding?",
+      "Did I hit the rev limiter?",
+      "Engine revolutions during the ride?",
+      "How hard did I spin the motor?"
+    ],
+    "throttle": [
+      "How much gas did I give it?",
+      "How far did I twist the grip?",
+      "Was I full open on the throttle?",
+      "How hard was I on the accelerator?"
+    ],
+    "distance": [
+      "How many kilometres did I cover?",
+      "How far did I travel?",
+      "What was the trip length?",
+      "How long was the route in km?"
+    ],
+    "time": [
+      "How long was I riding?",
+      "What was the duration of the trip?",
+      "How many minutes was the ride?",
+      "How much time did I spend on the bike?"
+    ],
+    "stops": [
+      "How many times did I stop?",
+      "How often did I have to halt?",
+      "Count of stops on the trip?",
+      "Did I stop a lot at lights?"
+    ],
+    "idle": [
+      "How long did the engine sit idling?",
+      "How much time did it tick over standing still?",
+      "Was the motor running while parked for long?"
+    ],
+    "warmup": [
+      "How long until the engine reached operating temperature?",
+      "Did I let it warm up before riding off?",
+      "How many minutes did the cold start take?"
+    ],
+    "fuel": [
+      "How much petrol did I burn?",
+      "What was my fuel economy?",
+      "Litres per hundred on that ride?",
+      "Am I using a lot of gas?"
+    ],
+    "gears": [
+      "Which gear was I in most?",
+      "How did I use the gearbox?",
+      "Did I shift a lot?",
+      "What gears did I ride in?"
+    ],
+    "summary": [
+      "Give me an overview of the last trip",
+      "How did my ride go?",
+      "Recap my latest ride",
+      "Tell me about yesterday's outing"
+    ],
+    "sessions": [
+      "Which rides do I have stored?",
+      "Show my recent trips",
+      "List the recordings",
+      "What rides have been uploaded?"
+    ],
+    "faults": [
+      "What problems can the bike detect?",
+      "Which error codes do you know?",
+      "Show the fault list",
+      "What failures are in the catalog?"
+    ],
+    "marks": [
+      "Show the points I flagged during the ride",
+      "What did I tag while riding?",
+      "List my saved notes from the trip",
+      "Where did I press the mark button?"
+    ],
+    "symptom": [
+      "The bike shakes when I accelerate",
+      "There is a knocking noise from the engine",
+      "It stalls when I stop at lights",
+      "The engine hesitates on the way up",
+      "Smoke is coming out of the exhaust",
+      "It is hard to start in the morning"
+    ],
+    "knowledge": [
+      "How does a wet clutch work?",
+      "What is engine braking?",
+      "How should the chain be lubricated?",
+      "Why do engines need oil?",
+      "What does fuel injection do?"
+    ],
+    "none": [
+      "What's the weather tomorrow?",
+      "Sing me a song",
+      "Who won the football match?",
+      "Recommend a good restaurant",
+      "Write me a poem",
+      "Hello there",
+      "Thanks a lot",
+      "Which planet is the largest?"
+    ]
   }
 }

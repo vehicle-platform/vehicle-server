@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from vehicle_server.api import create_app
 from vehicle_server.chat.eval import runner
 from vehicle_server.chat.eval.spec import QuestionSet
+from vehicle_server.chat.intent import IntentRouter
 from vehicle_server.chat.runner import ToolSpec
 from vehicle_server.chat.service import ChatService
 from vehicle_server.config import Settings
@@ -198,8 +199,11 @@ def call_tool(name: str, arguments: dict[str, Any]) -> Any:
     return {}
 
 
-def make_client(tmp_path: Path, phrase: str = "") -> httpx.Client:
-    """An httpx client for the app; `phrase` is the free-text draft the fake LLM returns."""
+def make_client(
+    tmp_path: Path, phrase: str = "", intent: IntentRouter | None = None
+) -> httpx.Client:
+    """An httpx client for the app; `phrase` is the free-text draft the fake LLM returns and
+    `intent` the optional embedding stage (T53; None = off, the CI path)."""
     settings = Settings(
         data_dir=tmp_path / "data",
         api_token=TOKEN,
@@ -207,7 +211,9 @@ def make_client(tmp_path: Path, phrase: str = "") -> httpx.Client:
         chat_enabled=True,
         chat_rate_per_min=100000,
     )
-    service = ChatService(CountingLlm(phrase), lambda _token: FakeToolRunner(TOOLS, call_tool))
+    service = ChatService(
+        CountingLlm(phrase), lambda _token: FakeToolRunner(TOOLS, call_tool), intent=intent
+    )
     client = TestClient(create_app(settings, chat_service=service))
 
     def _dispatch(request: httpx.Request) -> httpx.Response:
@@ -222,6 +228,8 @@ def make_client(tmp_path: Path, phrase: str = "") -> httpx.Client:
     return httpx.Client(base_url="http://testserver", transport=httpx.MockTransport(_dispatch))
 
 
-def run_offline(tmp_path: Path, qset: QuestionSet, phrase: str = "") -> dict[str, Any]:
-    with make_client(tmp_path, phrase) as client:
+def run_offline(
+    tmp_path: Path, qset: QuestionSet, phrase: str = "", intent: IntentRouter | None = None
+) -> dict[str, Any]:
+    with make_client(tmp_path, phrase, intent) as client:
         return runner.run(client, qset, TOKEN)

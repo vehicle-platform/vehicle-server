@@ -32,6 +32,7 @@ from vehicle_server.chat import (
 from vehicle_server.chat import state as convstate
 from vehicle_server.chat.answercache import AnswerCache, Slot
 from vehicle_server.chat.carry import Carry
+from vehicle_server.chat.intent import IntentRouter
 from vehicle_server.chat.keywords import has_word, normalize
 from vehicle_server.chat.llm import REPORTED_MODEL, REPORTED_TIMINGS, Llm
 from vehicle_server.chat.models import (
@@ -204,6 +205,7 @@ class ChatService:
         cloud_general: bool = False,
         offline_guard: offline_general.GuardConfig | None = None,
         answer_cache: AnswerCache | None = None,
+        intent: IntentRouter | None = None,
     ) -> None:
         """`default` is the server's own model (local llama-server): the fallback of every user.
 
@@ -222,9 +224,12 @@ class ChatService:
         self._cloud_general = cloud_general  # D-149 item 2 master switch, off until Q-046
         self._offline = offline_guard  # guarded local answer to a general question; None = off
         self._answer_cache = answer_cache  # T81: per-user cache of LLM-phrased answers; None = off
+        self._intent = intent  # T53: embedding intent stage before the LLM; None = off
 
     async def aclose(self) -> None:
         await self._default.aclose()
+        if self._intent is not None:
+            await self._intent.aclose()
         if self._on_close is not None:
             await self._on_close()
 
@@ -433,6 +438,7 @@ class ChatService:
                 locale,
                 pre_llm=pre_llm,
                 context_for=context_for,
+                intent=self._intent.plan if self._intent is not None else None,
             )
         plan = plan or self._topic_card(request, names)
         if plan is None:

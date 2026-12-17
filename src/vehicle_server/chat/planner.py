@@ -42,6 +42,10 @@ class Plan:
     parts: tuple[str, ...] = ()  # statistic parts asked for: max / min / mean
 
 
+# (message, offered tool names, session id, locale) -> plan or None: the embedding stage (T53)
+IntentStep = Callable[[str, set[str], str | None, i18n.Locale], Awaitable[Plan | None]]
+
+
 class InvalidChoice(ValueError):
     """The LLM's reply is not a usable tool choice."""
 
@@ -355,10 +359,12 @@ async def choose_tool(
     locale: i18n.Locale = "en",
     pre_llm: Callable[[], Awaitable[Plan | None]] | None = None,
     context_for: Callable[[int], str] | None = None,
+    intent: IntentStep | None = None,
 ) -> Plan | None:
     """Router rules first (exact, no LLM call); then `pre_llm` (a cheap deterministic step,
-    e.g. the symptom check); then the providers in order, each with its own context block;
-    the legacy keyword matcher when all fail or say none."""
+    e.g. the symptom check); then `intent` (the opt-in embedding stage, T53); then the
+    providers in order, each with its own context block; the legacy keyword matcher when all
+    fail or say none."""
     from vehicle_server.chat.router import route  # lazy: the router imports Plan from here
 
     names = {spec.name for spec in tools}
@@ -377,6 +383,11 @@ async def choose_tool(
         if early is not None:
             return early
     by_name = {spec.name: spec for spec in tools}
+    if intent is not None:
+        found = await intent(message, names, session_id, locale)
+        if found is not None and found.tool in by_name:
+            arguments = sanitize_arguments(by_name[found.tool], found.arguments, None)
+            return Plan(found.tool, arguments, found.focus, found.parts)
     timings_bucket = REPORTED_TIMINGS.get()
     t_before = len(timings_bucket) if timings_bucket is not None else 0
     started = time.monotonic()

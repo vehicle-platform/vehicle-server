@@ -99,6 +99,61 @@ def fault_or_relation(
     return None
 
 
+# Intents of the embedding stage (T53, `chat/intent.py`): every route rule that needs no id,
+# date or second word from the text, plus `none` (questions no tool answers).
+INTENT_NONE = "none"
+INTENTS: tuple[str, ...] = (
+    *SIGNAL_TOPICS,
+    *RIDE_TOPICS,
+    *CARD_TOPICS,
+    *OVERVIEW_RULES,
+    "marks",
+    "symptom",
+    "knowledge",
+    INTENT_NONE,
+)
+
+
+def intent_plan(
+    intent: str,
+    message: str,
+    tool_names: set[str],
+    session_id: str | None = None,
+    locale: i18n.Locale = "en",
+) -> Plan | None:
+    """The plan the router rule `intent` would yield for `message`; None for `none`, an
+    unknown intent or a tool the server does not offer. The arguments are built exactly as
+    in `route` (the same signal names from the defs, never a hand-typed one)."""
+    ids = list(dict.fromkeys(SESSION_ID_FIND.findall(message)))
+    pinned = session_id or (ids[0] if len(ids) == 1 else None)
+    base: dict[str, Any] = {"session_id": pinned} if pinned else {}
+
+    def plan(
+        tool: str, arguments: dict[str, Any], focus: str, parts: tuple[str, ...] = ()
+    ) -> Plan | None:
+        return Plan(tool, arguments, focus, parts) if tool in tool_names else None
+
+    if intent in SIGNAL_TOPICS:
+        parts = _parts(normalize(message), load_routes())
+        return plan("compute_signal_stats", {"signal": SIGNALS[intent], **base}, intent, parts)
+    if intent in RIDE_TOPICS:
+        return plan("get_ride_summary", dict(base), intent)
+    if intent in CARD_TOPICS:
+        return plan("get_data_card", {"topic": CARD_TOPICS[intent], **base}, intent)
+    if intent in OVERVIEW_RULES:
+        tool, arguments = OVERVIEW_RULES[intent]
+        extra = base if tool == "get_ride_summary" else {}
+        return plan(tool, {**arguments, **extra}, intent)
+    if intent == "marks":
+        return plan("get_ride_marks", dict(base), "marks")
+    if intent == "symptom":
+        args = {"complaint": message[:500], "locale": locale, **base}
+        return plan("check_symptom", args, "symptom")
+    if intent == "knowledge":
+        return plan("search_knowledge", {"query": message, "locale": locale, "k": 3}, "knowledge")
+    return None
+
+
 def route(
     message: str, tool_names: set[str], session_id: str | None = None, locale: i18n.Locale = "en"
 ) -> Plan | None:
