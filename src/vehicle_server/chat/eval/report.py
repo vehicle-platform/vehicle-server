@@ -109,6 +109,21 @@ def _tool_choice_rows(scores: dict[str, Any]) -> list[str]:
     ]
 
 
+def _citation_rows(scores: dict[str, Any]) -> list[str]:
+    c = scores.get("citation")
+    if not isinstance(c, dict):
+        return []
+    n = c["answerable"]
+    return [
+        f"| citation recall@1 / @3 (n = {n}) | {_pct(c['recall_at_1'])} / "
+        f"{_pct(c['recall_at_3'])} |",
+        f"| citation MRR | {'n/a' if c['mrr'] is None else format(c['mrr'], '.3f')} |",
+        f"| routed to the knowledge library | {c['routed_to_knowledge']}/{n} |",
+        f"| answered without any source | {c['no_source']}/{n} |",
+        f"| false citations (out of library) | {c['false_citations']}/{c['out_of_library']} |",
+    ]
+
+
 def _suite_lines(run: dict[str, Any]) -> list[str]:
     meta, s = run["meta"], run["scores"]
     suite_prefix = f"Suite `{meta['suite']}`, " if meta.get("suite") else ""
@@ -127,6 +142,7 @@ def _suite_lines(run: dict[str, Any]) -> list[str]:
         f"| latency p50 / p95 | {_secs(s['latency_p50_ms'])} / {_secs(s['latency_p95_ms'])} |",
         *_timings_rows(s),
         *_tool_choice_rows(s),
+        *_citation_rows(s),
         f"| request errors | {s['errors']} |",
         "",
         "| topic | questions | tool ok | facts hit |",
@@ -139,6 +155,9 @@ def _suite_lines(run: dict[str, Any]) -> list[str]:
     wrong = [i["id"] for i in run["items"] if not i["tool_ok"]]
     forbidden = {i["id"]: i["forbidden_hits"] for i in run["items"] if i["forbidden_hits"]}
     lines += ["", f"Wrong tool or arguments: {', '.join(wrong) or 'none'}."]
+    citation = s.get("citation")
+    if isinstance(citation, dict):
+        lines.append(f"Expected source not cited: {', '.join(citation['misses']) or 'none'}.")
     if forbidden:
         lines.append(
             "Forbidden hits: " + "; ".join(f"{k} ({', '.join(v)})" for k, v in forbidden.items())

@@ -18,10 +18,15 @@ LOCALES = i18n.LOCALES
 
 _KNOWN_SPEC_KEYS = frozenset({"items"})
 _KNOWN_ITEM_KEYS = frozenset(
-    {"id", "topic", "expect", "facts", "forbid", "setup", "conversation", "turn"}
+    {"id", "topic", "expect", "facts", "forbid", "setup", "conversation", "turn", "cite"}
 )
 _KNOWN_EXPECT_KEYS = frozenset({"tool", "args", "ranks"})
 _KNOWN_LOCALE_KEYS = frozenset({"locale", "questions", "forbidden"})
+
+# A `cite` target names an acceptable cited source of a knowledge answer (T84): a fault id
+# (`ENG-001`, exact) or `#<section>` (the source id ends with that section, any document). An
+# empty `cite` list asks for no source at all (an out-of-library question). Absent: not scored.
+CITE_SECTION_PREFIX = "#"
 
 # A `facts` alternative `label:<name>` asks for a fixed locale sentence instead of a number.
 LABEL_PREFIX = "label:"
@@ -51,6 +56,8 @@ class Item:
     # scored multi-turn conversation id and 1-based turn index (mutually exclusive with `setup`)
     conversation: str | None = None
     turn: int | None = None
+    # acceptable cited sources (any one counts); () = no source expected; None = not scored
+    cite: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -135,6 +142,17 @@ def _parse_conversation(raw: dict[str, Any], item_id: str) -> tuple[str | None, 
     return raw_conv.strip(), raw_turn
 
 
+def _parse_cite(raw: dict[str, Any], item_id: str) -> tuple[str, ...] | None:
+    if "cite" not in raw:
+        return None
+    targets = raw["cite"]
+    if not isinstance(targets, list) or not all(
+        isinstance(t, str) and t.strip() and t.strip() != CITE_SECTION_PREFIX for t in targets
+    ):
+        raise ValueError(f"{item_id} has an invalid `cite` (a list of non-empty source ids)")
+    return tuple(t.strip() for t in targets)
+
+
 def _validate_conversations(items: list[Item]) -> None:
     conv_turns: dict[str, list[int]] = {}
     for item in items:
@@ -189,6 +207,7 @@ def _build_question_set(
                 setup=tuple(raw.get("setup", [])),
                 conversation=conv,
                 turn=turn,
+                cite=_parse_cite(raw, item_id),
             )
         )
     known = {str(raw["id"]) for raw in raw_items}
