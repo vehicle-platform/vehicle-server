@@ -163,7 +163,15 @@ def route(
 # Intents the embedding stage (T53, `embedroute.py`) can route: the topics of the rules above
 # that need no argument beyond the pinned ride. "defer" (see the locale `embed_examples`) is
 # the explicit "leave it to the LLM" class and is not here.
-EMBED_INTENTS = (*SIGNAL_TOPICS, *RIDE_TOPICS, *CARD_TOPICS, *OVERVIEW_RULES, "marks", "knowledge")
+EMBED_INTENTS = (
+    *SIGNAL_TOPICS,
+    *RIDE_TOPICS,
+    *CARD_TOPICS,
+    *OVERVIEW_RULES,
+    "marks",
+    "symptom",
+    "knowledge",
+)
 
 
 def plan_for_intent(
@@ -199,6 +207,10 @@ def plan_for_intent(
         return plan(tool, {**arguments, **(base if tool == "get_ride_summary" else {})}, intent)
     if intent == "marks":
         return plan("get_ride_marks", dict(base), "marks")
+    if intent == "symptom":
+        return plan(
+            "check_symptom", {"complaint": message[:500], "locale": locale, **base}, "symptom"
+        )
     if intent == "knowledge":
         return plan("search_knowledge", {"query": message, "locale": locale, "k": 3}, "knowledge")
     return None

@@ -684,147 +684,118 @@
   },
   "embed_examples": {
     "coolant": [
-      "is the engine running hot",
-      "what was the engine temperature on that trip",
-      "did the motor overheat",
-      "how warm did the cooling system get",
-      "peak coolant heat today",
-      "engine heat level during the ride",
-      "was the water temperature too high"
+      "Did the engine get too hot today?",
+      "How warm was the motor on my last trip?",
+      "What temperature did the radiator reach?",
+      "Was the bike overheating in the city traffic?",
+      "Show me the engine heat for that ride",
+      "How hot did it run?"
     ],
     "battery": [
-      "how is the battery doing",
-      "what was the system voltage",
-      "is the charging system healthy",
-      "lowest battery level while riding",
-      "did the voltage drop at any point",
-      "how many volts does the bike show",
-      "alternator output during the trip"
-    ],
-    "rpm": [
-      "how hard was the engine revving",
-      "highest revs I reached",
-      "what engine speed did I cruise at",
-      "average revolutions per minute",
-      "did I redline it",
-      "how high did the tachometer go",
-      "typical crankshaft speed on the highway"
+      "Is my charging system okay?",
+      "What was the electrical voltage on the ride?",
+      "Did the battery stay charged?",
+      "How is the alternator output looking?",
+      "Was the battery low at any point?"
     ],
     "speed": [
-      "how fast did I go",
-      "what was my top velocity",
-      "average pace of the trip",
-      "how quick was I on the motorway",
-      "highest speed reached",
-      "was I speeding much",
-      "my typical cruising velocity"
+      "How fast was I going?",
+      "What was my top velocity?",
+      "What was the average pace on the road?",
+      "Did I go over 100 km/h?",
+      "How quick did I ride on the highway?"
+    ],
+    "rpm": [
+      "How high did the engine rev?",
+      "What revs was I holding?",
+      "Did I hit the rev limiter?",
+      "Engine revolutions during the ride?",
+      "How hard did I spin the motor?"
     ],
     "throttle": [
-      "how much did I twist the grip",
-      "average throttle opening",
-      "how open was the throttle",
-      "how aggressive was my right hand",
-      "peak throttle position",
-      "did I ride wide open",
-      "how often was the throttle fully open"
-    ],
-    "warmup": [
-      "how long did the engine take to warm up",
-      "time until the motor reached operating temperature",
-      "was the warm up slow today",
-      "how quickly did it get up to temperature from cold",
-      "cold start heating duration",
-      "did the bike take long to heat up"
-    ],
-    "idle": [
-      "how long was the engine idling",
-      "time spent sitting still with the motor running",
-      "how much of the ride was idle",
-      "minutes stationary at traffic lights with engine on",
-      "idling duration on the trip",
-      "did I waste time idling"
-    ],
-    "stops": [
-      "how many times did I come to a halt",
-      "number of full stops on the ride",
-      "how often did I have to stop",
-      "count of traffic stops",
-      "did I stop a lot in the city",
-      "stop and go count"
+      "How much gas did I give it?",
+      "How far did I twist the grip?",
+      "Was I full open on the throttle?",
+      "How hard was I on the accelerator?"
     ],
     "distance": [
-      "how many kilometres did I cover",
-      "total length of the trip",
-      "how far did I travel",
-      "what is the mileage of this ride",
-      "trip odometer for the last outing",
-      "how long a distance was that ride"
+      "How many kilometres did I cover?",
+      "How far did I travel?",
+      "What was the trip length?",
+      "How long was the route in km?"
     ],
     "time": [
-      "how many minutes was I riding",
-      "total duration of the ride",
-      "how much time did the trip take",
-      "how long was I out on the bike",
-      "ride length in hours",
-      "elapsed time of my last outing"
+      "How long was I riding?",
+      "What was the duration of the trip?",
+      "How many minutes was the ride?",
+      "How much time did I spend on the bike?"
+    ],
+    "stops": [
+      "How many times did I stop?",
+      "How often did I have to halt?",
+      "Count of stops on the trip?",
+      "Did I stop a lot at lights?"
+    ],
+    "idle": [
+      "How long did the engine sit idling?",
+      "How much time did it tick over standing still?",
+      "Was the motor running while parked for long?"
+    ],
+    "warmup": [
+      "How long until the engine reached operating temperature?",
+      "Did I let it warm up before riding off?",
+      "How many minutes did the cold start take?"
     ],
     "fuel": [
-      "how economical was the bike",
-      "fuel consumption of the trip",
-      "how much petrol did I use",
-      "what mileage per litre did I get",
-      "was it thirsty on that ride",
-      "gas usage numbers"
+      "How much petrol did I burn?",
+      "What was my fuel economy?",
+      "Litres per hundred on that ride?",
+      "Am I using a lot of gas?"
     ],
     "gears": [
-      "which gears did I use",
-      "how much time in each gear",
-      "what gear did I ride in mostly",
-      "gear usage breakdown",
-      "did I stay in top gear",
-      "transmission gear distribution"
+      "Which gear was I in most?",
+      "How did I use the gearbox?",
+      "Did I shift a lot?",
+      "What gears did I ride in?"
     ],
     "summary": [
-      "give me an overview of the trip",
-      "tell me about my latest outing",
-      "recap my last ride",
-      "how did the last ride go overall",
-      "ride report please",
-      "show the key numbers of the trip",
-      "quick rundown of my newest ride"
+      "Give me an overview of the last trip",
+      "How did my ride go?",
+      "Recap my latest ride",
+      "Tell me about yesterday's outing"
     ],
     "sessions": [
-      "list my recorded rides",
-      "show all my trips",
-      "which rides are stored",
-      "what rides do I have saved",
-      "my ride history list",
-      "how many rides have been recorded"
+      "Which rides do I have stored?",
+      "Show my recent trips",
+      "List the recordings",
+      "What rides have been uploaded?"
     ],
     "faults": [
-      "which fault codes does the bike know",
-      "list the possible error codes",
-      "what faults can the system detect",
-      "show the diagnostic trouble code catalogue",
-      "any warning codes I should know about",
-      "what does the check engine light cover"
+      "What problems can the bike detect?",
+      "Which error codes do you know?",
+      "Show the fault list",
+      "What failures are in the catalog?"
     ],
     "marks": [
-      "show the notes I made during the ride",
-      "what markers did I place on the trip",
-      "list the events I flagged",
-      "my ride annotations",
-      "what bookmarks are on that ride",
-      "the points I tagged while riding"
+      "Show the points I flagged during the ride",
+      "What did I tag while riding?",
+      "List my saved notes from the trip",
+      "Where did I press the mark button?"
+    ],
+    "symptom": [
+      "The bike shakes when I accelerate",
+      "There is a knocking noise from the engine",
+      "It stalls when I stop at lights",
+      "The engine hesitates on the way up",
+      "Smoke is coming out of the exhaust",
+      "It is hard to start in the morning"
     ],
     "knowledge": [
-      "how do I check the chain tension",
-      "what is a coolant thermostat for",
-      "how often should the oil be changed",
-      "how does a fuel injector work",
-      "explain what a slipper clutch is",
-      "what is the right tyre pressure procedure",
-      "how do I bleed the brakes"
+      "How does a wet clutch work?",
+      "What is engine braking?",
+      "How should the chain be lubricated?",
+      "Why do engines need oil?",
+      "What does fuel injection do?"
     ],
     "defer": [
       "why is my engine running hotter than usual",
@@ -846,7 +817,15 @@
       "hello there",
       "thank you",
       "which restaurant is nearby",
-      "translate this sentence for me"
+      "translate this sentence for me",
+      "What's the weather tomorrow?",
+      "Sing me a song",
+      "Who won the football match?",
+      "Recommend a good restaurant",
+      "Write me a poem",
+      "Hello there",
+      "Thanks a lot",
+      "Which planet is the largest?"
     ]
   }
 }

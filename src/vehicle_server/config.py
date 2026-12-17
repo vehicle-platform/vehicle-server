@@ -121,9 +121,11 @@ class EmbedRouterConfig:
     enabled: bool = False
     url: str = "http://127.0.0.1:8082/v1"  # llama-server --embeddings, OpenAI-compatible
     model: str = "embed"
-    prefix: str = "query: "  # E5 models want it; set empty for models that do not
-    threshold: float = 0.30  # min cosine to the winning centroid (centred vectors, e5-small)
-    margin: float = 0.05  # minimum lead over the second intent
+    # Defaults for embeddinggemma-300M (T53 follow-up, 2026-12-17), tuned on the dev set only.
+    # Its task prefix; E5 models want "query: ", other models may want none.
+    prefix: str = "task: classification | query: "
+    threshold: float = 0.30  # min cosine to the winning centroid (centred vectors)
+    margin: float = 0.0  # minimum lead over the second intent
     timeout_s: float = 2.0  # per embedding call; a slow server falls through
 
 
