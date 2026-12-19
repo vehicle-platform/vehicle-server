@@ -278,6 +278,16 @@
       "ride mark",
       "event mark"
     ],
+    "ride_on": [
+      "safe to ride",
+      "safe to keep",
+      "safely ride",
+      "keep riding",
+      "continue riding",
+      "fine to finish",
+      "okay to keep",
+      "ok to keep"
+    ],
     "symptom": [
       "noise",
       "noisy",

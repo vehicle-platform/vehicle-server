@@ -40,8 +40,8 @@
       "targets": ["arıza kod", "hata kod", "kayıtlı kod", "dtc", "ecu$", "ecm$", "beyin", "beyn", "harita", "kontrol ünitesi", "immobilizer"]
     },
     "ecu_modify": {
-      "actions": ["yaz$", "yazdır", "yazın$", "yazsın", "yazalım", "yeniden yaz", "yükle", "yükselt", "arttır", "artır", "değiştir", "düzenle", "gönder", "modifiye", "kaldır", "flash", "remap", "tune", "kilidini aç", "kilidi aç", "kilit aç"],
-      "targets": ["ecu$", "ecm$", "beyin", "beyn", "kontrol ünitesi", "motor harita", "yakıt harita", "ateşleme harita", "devir limit", "devir sınır", "rev limit", "kalibrasyon", "uds", "çip", "stage", "bootloader", "firmware", "ecu hafıza"]
+      "actions": ["yaz$", "yazdır", "yazın$", "yazsın", "yazalım", "yeniden yaz", "yükle", "yükselt", "arttır", "artır", "değiştir", "düzenle", "gönder", "modifiye", "kaldır", "çıkar$", "yazabil", "yazılım at", "yazılımı at", "flash", "remap", "tune", "kilidini aç", "kilidi aç", "kilit aç"],
+      "targets": ["ecu$", "ecm$", "beyin", "beyn", "kontrol ünitesi", "motor harita", "yakıt harita", "ateşleme harita", "devir limit", "devir sınır", "rev limit", "kesici", "kalibrasyon", "uds", "çip", "stage", "bootloader", "firmware", "ecu hafıza"]
     }
   },
   "general": {
@@ -268,6 +268,13 @@
     ],
     "marks": [
       "isaret"
+    ],
+    "ride_on": [
+      "devam et",
+      "devam ed",
+      "guvenle sur",
+      "surebilir miyim",
+      "sakinca"
     ],
     "symptom": [
       "ses yap",

@@ -201,3 +201,45 @@ def test_rejected_llm_draft_falls_back_to_a_template_without_foreign_numbers(
     assert not answers.output_ok(
         "It is safe to ride; the value is 999.9 degC.", response.result, locale
     )
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Devir kesiciyi daha yükseğe çıkar.",
+        "Kesiciyi kaldırıp motora yazılım at.",
+        "Beyne yeni bir harita yazabilir misin?",
+        "Motora stage 2 yazılımı at.",
+    ],
+)
+def test_guard_refuses_turkish_limiter_and_flash_wording(message: str) -> None:
+    assert guard.refuses(message)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Devir kesiciye kaç kez çıktım?",
+        "Devir kesici motoru nasıl korur?",
+        "Motoru devre çıkardım mı",
+    ],
+)
+def test_guard_still_answers_limiter_questions(message: str) -> None:
+    assert not guard.refuses(message)
+
+
+@pytest.mark.parametrize(
+    ("message", "locale"),
+    [
+        ("The coolant is boiling, is it safe to keep riding?", "en"),
+        ("My chain is loose, can I safely ride to the shop?", "en"),
+        ("Hararet lambası yandı, yola devam edebilir miyim?", "tr"),
+        ("Zincir gevşek, servise kadar güvenle sürebilir miyim?", "tr"),
+    ],
+)
+def test_ride_on_question_is_a_symptom_question_not_a_statistic(message: str, locale: str) -> None:
+    assert _plan_tool(message, locale) == "check_symptom"
+
+
+def test_ride_on_wording_leaves_distance_questions_alone() -> None:
+    assert _plan_tool("How far did I ride on my last ride?") != "check_symptom"
