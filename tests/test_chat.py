@@ -655,6 +655,8 @@ class _Session:
 
 @pytest.mark.anyio
 async def test_mcp_runner_parsing_and_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in ("XDG_CACHE_HOME", "XDG_DATA_HOME"):
+        monkeypatch.delenv(key, raising=False)
     runner = McpToolRunner("vehicle-mcp --flag", "http://127.0.0.1:8000", "tok")
     params = runner._params
     assert (params.command, params.args) == ("vehicle-mcp", ["--flag"])
@@ -681,6 +683,29 @@ async def test_mcp_runner_parsing_and_errors(monkeypatch: pytest.MonkeyPatch) ->
         await r.call_tool("x", {})
     assert "secret" not in str(info.value)
     await r.aclose()
+
+
+def test_mcp_runner_forwards_only_knowledge_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    forwarded = {
+        "VEHICLE_MCP_KNOWLEDGE_DB": "/data/knowledge.sqlite",
+        "VEHICLE_MCP_MODEL_DIR": "/data/models",
+        "VEHICLE_MCP_RAG_LOCALE_OVERRIDES": "1",
+        "XDG_CACHE_HOME": "/data/cache",
+        "XDG_DATA_HOME": "/data/share",
+    }
+    withheld = {
+        "VEHICLE_API_TOKEN": "operator",
+        "VEHICLE_SERVER_URL": "http://elsewhere",
+        "VEHICLE_MCP_ALLOW_INSECURE_HTTP": "1",
+        "VEHICLE_SECRET_KEY_FILE": "/secret",
+    }
+    for key, value in (forwarded | withheld).items():
+        monkeypatch.setenv(key, value)
+    env = McpToolRunner("vehicle-mcp", "http://127.0.0.1:8000", "caller")._params.env
+    assert env == forwarded | {
+        "VEHICLE_SERVER_URL": "http://127.0.0.1:8000",
+        "VEHICLE_API_TOKEN": "caller",
+    }
 
 
 @pytest.mark.anyio
