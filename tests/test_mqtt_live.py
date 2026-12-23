@@ -156,6 +156,31 @@ def test_write_broker_files_mode_and_cli(tmp_path: Path, monkeypatch, capsys) ->
 def test_write_broker_files_needs_a_credential(tmp_path: Path) -> None:
     with pytest.raises(mqtt_auth.MqttAuthError):
         mqtt_auth.write_broker_files(tmp_path, None, ())
+    with pytest.raises(mqtt_auth.MqttAuthError):
+        mqtt_auth.write_broker_files(tmp_path, None, TOKENS[:1], frozenset({"phone-1"}))
+
+
+def test_reader_device_gets_no_broker_login(tmp_path: Path, monkeypatch) -> None:
+    """A `reader` never uploads (auth.py), so it must not be able to publish either."""
+    tokens = tmp_path / "tokens"
+    tokens.write_text("raspi = tok-raspi\nanalyzer = tok-analyzer reader\n")
+    monkeypatch.setenv("VEHICLE_API_TOKEN", "op-token")
+    monkeypatch.setenv("VEHICLE_DEVICE_TOKENS_FILE", str(tokens))
+    with pytest.raises(SystemExit):
+        main(["mqtt-render", "--out", str(tmp_path)])
+    for name in ("passwd.plain", "acl"):
+        text = (tmp_path / name).read_text()
+        assert "raspi" in text and "analyzer" not in text
+
+
+@pytest.mark.parametrize("name", ["mosquitto.conf", "tls.conf"])
+def test_client_id_rule_follows_every_listener(name: str) -> None:
+    """Per-listener option: above the first `listener` it opens a second one on 1883."""
+    path = Path(__file__).parents[1] / "deploy" / "mosquitto" / name
+    options = [ln.split() for ln in path.read_text().splitlines() if ln and ln[0] != "#"]
+    keys = [o[0] for o in options]
+    assert keys.count("listener") == 1
+    assert keys.index("use_username_as_clientid") > keys.index("listener")
 
 
 # --- url -------------------------------------------------------------------------------

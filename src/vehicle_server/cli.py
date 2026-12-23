@@ -169,7 +169,9 @@ def _cmd_mqtt_render(args: argparse.Namespace) -> int:
 
     settings = load_settings()
     try:
-        passwd, acl = write_broker_files(Path(args.out), settings.api_token, settings.device_tokens)
+        passwd, acl = write_broker_files(
+            Path(args.out), settings.api_token, settings.device_tokens, settings.reader_ids
+        )
     except MqttAuthError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_FAIL_OR_ERROR
