@@ -374,6 +374,63 @@ def test_pool_idle_ttl_and_cap() -> None:
     asyncio.run(scenario())
 
 
+class SlowCloseMcp(FakeMcp):
+    async def aclose(self) -> None:
+        await asyncio.sleep(0.01)
+        await super().aclose()
+
+
+async def _use(pool: McpSessionPool, token: str) -> None:
+    lease = pool.lease(token)
+    await lease.call_tool("x", {})
+    await lease.aclose()
+
+
+def test_pool_concurrent_requests_at_the_cap_leave_no_process_behind() -> None:
+    async def scenario() -> None:
+        pool = McpSessionPool(SlowCloseMcp, max_sessions=2)
+        for token in ("a", "b"):
+            await _use(pool, token)
+        await asyncio.gather(_use(pool, "c"), _use(pool, "c"))
+        assert sum(not i.closed for i in FakeMcp.instances) == len(pool) <= 2
+        await pool.aclose()
+        assert all(i.closed for i in FakeMcp.instances)
+
+    asyncio.run(scenario())
+
+
+def test_pool_reap_leaves_a_session_that_came_back_into_use() -> None:
+    async def scenario() -> None:
+        now = [0.0]
+        pool = McpSessionPool(SlowCloseMcp, ttl_s=300, clock=lambda: now[0])
+        for token in ("a", "b"):
+            await _use(pool, token)
+        now[0] += 400
+        reaping = asyncio.create_task(pool.reap())
+        await asyncio.sleep(0)  # the reaper is closing "a"
+        busy = pool.lease("b")
+        await busy.call_tool("x", {})
+        assert await reaping == 1
+        assert FakeMcp.instances[0].closed and not FakeMcp.instances[1].closed
+        await busy.aclose()
+        await pool.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_pool_two_reaps_at_once() -> None:
+    async def scenario() -> None:
+        now = [0.0]
+        pool = McpSessionPool(SlowCloseMcp, ttl_s=300, clock=lambda: now[0])
+        for token in ("a", "b"):
+            await _use(pool, token)
+        now[0] += 400
+        assert sum(await asyncio.gather(pool.reap(), pool.reap())) == 2
+        await pool.aclose()
+
+    asyncio.run(scenario())
+
+
 def test_pool_busy_cap_uses_a_one_shot_session() -> None:
     async def scenario() -> None:
         pool = McpSessionPool(FakeMcp, max_sessions=1)
