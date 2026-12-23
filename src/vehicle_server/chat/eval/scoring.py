@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from vehicle_server import i18n
 from vehicle_server.chat import answers
-from vehicle_server.chat.eval.spec import LABEL_PREFIX, Expectation, Item
+from vehicle_server.chat.eval.spec import CITE_SECTION_PREFIX, LABEL_PREFIX, Expectation, Item
 from vehicle_server.chat.models import LlmTimings, ToolChoiceStats, sum_predicted
 from vehicle_server.chat.numbers import numbers_grounded
 
@@ -56,6 +56,10 @@ class ItemScore:
     tool_choice: dict[str, Any] | None = None
     conversation: str | None = None
     turn: int | None = None
+    # T84 citation scoring; all None when the item carries no `cite` expectation
+    cited: list[str] | None = None
+    cite_rank: int | None = None  # 1-based rank of the first expected source among `sources`
+    cite_ok: bool | None = None  # expected source cited, or none cited when none is expected
 
 
 DID_NAMESPACE = "did."
@@ -269,6 +273,8 @@ def score_response(
         missing = [f"{'|'.join(f)}: no tool" for f in item.facts]
     guard_ok = numbers_grounded(answer, result, locale) if tool and result is not None else None
     guard = "pass" if source == "llm" else "fallback" if source == "template" else "none"
+    cited = cited_ids(body) if item.cite is not None else None
+    cite_rank, cite_ok = score_citation(item.cite, cited or [])
     return ItemScore(
         id=item.id,
         topic=item.topic,
@@ -292,7 +298,43 @@ def score_response(
         tool_choice=_parse_tool_choice(body.get("tool_choice")),
         conversation=item.conversation,
         turn=item.turn,
+        cited=cited,
+        cite_rank=cite_rank,
+        cite_ok=cite_ok,
     )
+
+
+def cited_ids(body: dict[str, Any]) -> list[str]:
+    """Ids of the response's `sources` in response order (ranked by the server)."""
+    raw = body.get("sources")
+    out: list[str] = []
+    for source in raw if isinstance(raw, list) else []:
+        ident = source.get("id") if isinstance(source, dict) else None
+        if isinstance(ident, str) and ident:
+            out.append(ident)
+    return out
+
+
+def cite_matches(source_id: str, target: str) -> bool:
+    """A fault id matches exactly; a `#<section>` target matches the end of a `doc#section` id."""
+    if target.startswith(CITE_SECTION_PREFIX):
+        section = target[len(CITE_SECTION_PREFIX) :].lower()
+        return "#" in source_id and source_id.split("#", 1)[1].lower().endswith(section)
+    return source_id == target
+
+
+def score_citation(
+    expected: tuple[str, ...] | None, cited: list[str]
+) -> tuple[int | None, bool | None]:
+    """(rank of the first expected source, ok); (None, None) when the item is not scored."""
+    if expected is None:
+        return None, None
+    if not expected:
+        return None, not cited
+    for rank, ident in enumerate(cited, start=1):
+        if any(cite_matches(ident, target) for target in expected):
+            return rank, True
+    return None, False
 
 
 def percentile(values: list[float], fraction: float) -> float | None:
@@ -356,6 +398,36 @@ def _tool_choice_summary(answered: list[ItemScore]) -> dict[str, Any]:
         "prompt_n": sum(prompt_vals) if prompt_vals else None,
         "cache_n": sum(cache_vals) if cache_vals else None,
         "predicted_n": sum_predicted(c.get("predicted_n") for c in choices),
+    }
+
+
+def citation_summary(
+    scores: list[ItemScore], expected: dict[str, tuple[str, ...]]
+) -> dict[str, Any] | None:
+    """Citation recall@1/@3, MRR, knowledge routing and false citations (T84); None if unscored.
+
+    `expected` maps item id to its `cite` list. Items expecting a source give the recall
+    figures; items expecting none give the false-citation rate (a source cited for a question
+    the library cannot answer). An item that errored counts as a miss.
+    """
+    answerable = [s for s in scores if expected.get(s.id)]
+    empty = [s for s in scores if s.id in expected and not expected[s.id]]
+    if not answerable and not empty:
+        return None
+    n = len(answerable)
+    ranks = [s.cite_rank for s in answerable if s.cite_rank is not None]
+    false_cites = sum(1 for s in empty if s.cite_ok is False)
+    return {
+        "answerable": n,
+        "recall_at_1": sum(1 for r in ranks if r == 1) / n if n else None,
+        "recall_at_3": sum(1 for r in ranks if r <= 3) / n if n else None,
+        "mrr": sum(1.0 / r for r in ranks) / n if n else None,
+        "routed_to_knowledge": sum(1 for s in answerable if s.tool == "search_knowledge"),
+        "no_source": sum(1 for s in answerable if s.error is None and not s.cited),
+        "misses": sorted(s.id for s in answerable if not s.cite_ok),
+        "out_of_library": len(empty),
+        "false_citations": false_cites,
+        "false_citation_rate": false_cites / len(empty) if empty else None,
     }
 
 

@@ -36,6 +36,13 @@ def _print_eval_summary(suite: str, scores: dict[str, Any]) -> None:
         f"forbidden answers {scores['answers_with_forbidden']}, "
         f"p50 {scores['latency_p50_ms']} ms, p95 {scores['latency_p95_ms']} ms"
     )
+    cite = scores.get("citation")
+    if isinstance(cite, dict) and cite["answerable"]:
+        print(
+            f"[{suite}] citations: recall@1 {cite['recall_at_1']:.0%}, "
+            f"recall@3 {cite['recall_at_3']:.0%}, MRR {cite['mrr']:.3f}, "
+            f"false {cite['false_citations']}/{cite['out_of_library']}"
+        )
 
 
 def _cmd_chat_eval(args: argparse.Namespace) -> int:
