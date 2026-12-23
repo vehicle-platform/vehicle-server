@@ -76,7 +76,7 @@ VPS-ready; there is no VPS yet). Configuration comes from the environment or a `
   by the CLI (no device id) are visible to the operator and readers only. The phone app
   (upload + its own ride history) works with a plain device token; give the analyzer host the
   `reader` word if it must browse every device. Upload limits: `VEHICLE_MAX_UPLOAD_MB` caps the
-  compressed upload (rejected from `Content-Length` before the body is read), and the unpacked
+  compressed upload (rejected from `Content-Length` before the body is read, or cut off at the limit without that header), and the unpacked
   size is capped at 8 times that value, at most 32 members and a compression ratio of 100 (zip
   bombs get `422`). Free-text meta fields (`app_version`, `created_utc`) must be plain
   (`[A-Za-z0-9._+-]`, 64 characters). Ingest builds a session in a staging directory and moves
