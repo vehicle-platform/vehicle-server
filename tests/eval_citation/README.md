@@ -32,7 +32,8 @@ the vehicle-mcp retrieval eval.
   the library", is a miss.
 - `mrr`: mean reciprocal rank of the expected source.
 - `routed_to_knowledge`: answerable items the router sent to `search_knowledge`. Separates a
-  routing miss from a retrieval miss.
+  routing miss from a retrieval miss, except when no passage passes the floor and `/chat` falls back
+  to a general answer: the response then names no tool, so that retrieval miss counts as unrouted.
 - `no_source`: answerable items that came back without any source (floor or routing).
 - `false_citations` / `out_of_library`: out-of-library items that still cited a source.
 - `misses`: ids whose expected source was not cited.
@@ -52,7 +53,9 @@ uv run vehicle-server chat-eval --base-url http://127.0.0.1:8000 \
 
 Run once with the default retrieval settings and once with
 `VEHICLE_MCP_RAG_LOCALE_OVERRIDES=1` on the vehicle-mcp side to compare the opt-in Turkish
-settings end to end.
+settings end to end. Put the variable in the command,
+`VEHICLE_MCP_COMMAND="env VEHICLE_MCP_RAG_LOCALE_OVERRIDES=1 vehicle-mcp"`: exported only for
+vehicle-server it may not reach the subprocess, and both runs would silently measure the defaults.
 
 ## Honest limits
 
