@@ -11,8 +11,9 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import shlex
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -22,6 +23,23 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 log = logging.getLogger(__name__)
 
 TOOL_TIMEOUT_S = 30.0
+
+# The MCP SDK passes only HOME, PATH and a few more to the subprocess, so the knowledge-search
+# settings must be forwarded by name. Everything else (tokens, provider keys, the insecure-HTTP
+# switch) stays behind.
+_FORWARDED_ENV = frozenset(
+    {"VEHICLE_MCP_KNOWLEDGE_DB", "VEHICLE_MCP_MODEL_DIR", "XDG_CACHE_HOME", "XDG_DATA_HOME"}
+)
+_FORWARDED_ENV_PREFIX = "VEHICLE_MCP_RAG_"
+
+
+def knowledge_env(environ: Mapping[str, str]) -> dict[str, str]:
+    """The vehicle-mcp knowledge-search settings found in `environ`."""
+    return {
+        key: value
+        for key, value in environ.items()
+        if key in _FORWARDED_ENV or key.startswith(_FORWARDED_ENV_PREFIX)
+    }
 
 
 class ToolError(RuntimeError):
@@ -66,7 +84,11 @@ class McpToolRunner:
         self._params = StdioServerParameters(
             command=parts[0],
             args=parts[1:],
-            env={"VEHICLE_SERVER_URL": server_url, "VEHICLE_API_TOKEN": token},
+            env={
+                **knowledge_env(os.environ),
+                "VEHICLE_SERVER_URL": server_url,
+                "VEHICLE_API_TOKEN": token,
+            },
         )
         self._stack = contextlib.AsyncExitStack()
         self._session: ClientSession | None = None
