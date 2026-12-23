@@ -270,6 +270,42 @@
     "marks": [
       "isaret"
     ],
+    "general": [
+      "ne olur$",
+      "ne ise yarar$",
+      "nasil etkiler$",
+      "etkisi",
+      "etkileri",
+      "arasindaki fark",
+      "ne yapar$",
+      "nasil calisir$",
+      "zararlari$",
+      "neden olur$"
+    ],
+    "own_bike": [
+      "motorum$",
+      "motorumun$",
+      "motorumda",
+      "motorumdan",
+      "zincirim",
+      "akum$",
+      "akumun",
+      "egzozum",
+      "surusum",
+      "bugun",
+      "dun$",
+      "son surus",
+      "bu surus",
+      "simdi",
+      "su an$",
+      "su anda",
+      "geliyor",
+      "cikiyor",
+      "yapiyor",
+      "duyuyorum",
+      "hissediyorum",
+      "bu ses"
+    ],
     "ride_on": [
       "devam edebilir miyi",
       "devam edeyim mi",

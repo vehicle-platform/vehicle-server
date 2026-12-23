@@ -59,6 +59,15 @@ def _parts(text: str, routes: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
     return tuple(p for p in STAT_PARTS if has_word(text, routes[f"stat_{p}"]))
 
 
+def is_general_question(text: str, routes: dict[str, tuple[str, ...]]) -> bool:
+    """True for "What happens if a chain is too tight?": bikes in general, so the cited library
+    and not this bike's symptoms or readings. Any sign of the rider's own bike, and any "can I
+    keep riding?", keeps the live tools (folded text)."""
+    return has_word(text, routes["general"]) and not (
+        has_word(text, routes["own_bike"]) or has_word(text, routes["ride_on"])
+    )
+
+
 def explain_topic(text: str, routes: dict[str, tuple[str, ...]]) -> str | None:
     """The topic of the reading a why-question is about (folded text), None when it names none."""
     for rule in (*SIGNAL_TOPICS, "warmup", "idle", "stops", "fuel", "gears", "distance", "time"):
@@ -130,6 +139,9 @@ def route(
         return plan("query_ride_history", args, "history")
     if has("marks"):
         return plan("get_ride_marks", dict(base), "marks")
+    general = plan("search_knowledge", {"query": message, "locale": locale, "k": 3}, "knowledge")
+    if general is not None and is_general_question(text, routes):
+        return general
     # "Can I keep riding?" is a symptom question, never a statistic of the topic it names.
     if has("ride_on") or has("symptom"):
         return plan(
@@ -152,11 +164,8 @@ def route(
         return plan("get_data_card", {"topic": CARD_TOPICS[card], **base}, card)
     overview = next((r for r in OVERVIEW_RULES if has(r)), None)
     if overview is None:
-        if has("knowledge"):  # a how/what-is question no live-data rule claimed: cited library
-            return plan(
-                "search_knowledge", {"query": message, "locale": locale, "k": 3}, "knowledge"
-            )
-        return None
+        # a how/what-is question no live-data rule claimed: the cited library
+        return general if has("knowledge") else None
     tool, arguments = OVERVIEW_RULES[overview]
     return plan(tool, {**arguments, **(base if tool == "get_ride_summary" else {})}, overview)
 

@@ -1,0 +1,244 @@
+{
+ "items": [
+  {
+   "id": "k-chain-lube",
+   "split": "tune",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-chain-sprocket",
+   "split": "tune",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-valve-tight",
+   "split": "tune",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-batt-sulfate",
+   "split": "tune",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-batt-cold",
+   "split": "tune",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-alternator",
+   "split": "tune",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-coolant-mix",
+   "split": "tune",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-misfire",
+   "split": "tune",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-rev-limiter",
+   "split": "tune",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-knock",
+   "split": "tune",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-abs-speed",
+   "split": "tune",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-stator",
+   "split": "tune",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-chain-tight",
+   "split": "check",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-tensioner",
+   "split": "check",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-valve-loose",
+   "split": "check",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-batt-agm",
+   "split": "check",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-batt-old",
+   "split": "check",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-overcharge",
+   "split": "check",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-overheat",
+   "split": "check",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-thermostat",
+   "split": "check",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-stall-iac",
+   "split": "check",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-backfire",
+   "split": "check",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-smoke",
+   "split": "check",
+   "route": "knowledge"
+  },
+  {
+   "id": "k-redline",
+   "split": "check",
+   "route": "knowledge"
+  },
+  {
+   "id": "l-chain-noise",
+   "split": "tune",
+   "route": "live"
+  },
+  {
+   "id": "l-chain-why",
+   "split": "tune",
+   "route": "live"
+  },
+  {
+   "id": "l-tick-now",
+   "split": "tune",
+   "route": "live"
+  },
+  {
+   "id": "l-batt-now",
+   "split": "tune",
+   "route": "live"
+  },
+  {
+   "id": "l-batt-ride",
+   "split": "tune",
+   "route": "live"
+  },
+  {
+   "id": "l-rpm-max",
+   "split": "tune",
+   "route": "live"
+  },
+  {
+   "id": "l-cool-max",
+   "split": "tune",
+   "route": "live"
+  },
+  {
+   "id": "l-start",
+   "split": "tune",
+   "route": "live"
+  },
+  {
+   "id": "l-smell",
+   "split": "tune",
+   "route": "live"
+  },
+  {
+   "id": "l-ride-on",
+   "split": "tune",
+   "route": "live"
+  },
+  {
+   "id": "l-speed",
+   "split": "tune",
+   "route": "live"
+  },
+  {
+   "id": "l-stall",
+   "split": "tune",
+   "route": "live"
+  },
+  {
+   "id": "l-vibe",
+   "split": "check",
+   "route": "live"
+  },
+  {
+   "id": "l-smoke",
+   "split": "check",
+   "route": "live"
+  },
+  {
+   "id": "l-weak",
+   "split": "check",
+   "route": "live"
+  },
+  {
+   "id": "l-whine",
+   "split": "check",
+   "route": "live"
+  },
+  {
+   "id": "l-batt-min",
+   "split": "check",
+   "route": "live"
+  },
+  {
+   "id": "l-batt-state",
+   "split": "check",
+   "route": "live"
+  },
+  {
+   "id": "l-rpm-avg",
+   "split": "check",
+   "route": "live"
+  },
+  {
+   "id": "l-cool-now",
+   "split": "check",
+   "route": "live"
+  },
+  {
+   "id": "l-speed-avg",
+   "split": "check",
+   "route": "live"
+  },
+  {
+   "id": "l-jerk",
+   "split": "check",
+   "route": "live"
+  },
+  {
+   "id": "l-ride-on2",
+   "split": "check",
+   "route": "live"
+  },
+  {
+   "id": "l-rough",
+   "split": "check",
+   "route": "live"
+  }
+ ]
+}
