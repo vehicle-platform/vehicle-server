@@ -22,7 +22,9 @@ from vehicle_server.chat.breaker import (
     guard,
 )
 from vehicle_server.chat.providers.base import ModelInfo, Provider, ProviderError
+from vehicle_server.chat.providers.factory import build_provider
 from vehicle_server.chat.providers.openai_compat import OpenAICompatibleProvider
+from vehicle_server.chat.providers.presets import get_preset
 from vehicle_server.chat.service import ChatService
 from vehicle_server.config import BreakerConfig, Settings, load_settings
 
@@ -304,6 +306,25 @@ def test_guard_shares_one_breaker_per_name_and_can_be_disabled() -> None:
     assert breaker_states() == {"cloud": "closed"}
     inner = FakeProvider("x")
     assert guard(inner, "off", BreakerConfig(enabled=False)) is inner
+
+
+def test_a_dead_custom_server_does_not_cut_off_another_users_custom_server(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path, api_token="t", max_upload_mb=1)
+    custom = get_preset("custom")
+    assert custom is not None
+
+    def build(url: str) -> CircuitBreaker:
+        provider = build_provider(custom, "m", url, None, settings)
+        assert isinstance(provider, BreakerProvider)
+        return provider.breaker
+
+    dead = build("http://192.168.1.10:8080/v1")
+    for _ in range(settings.llm_breaker.failures):
+        dead.record(True)
+    assert dead.state == "open"
+    assert build("http://192.168.1.10:8080/v1/ ") is dead  # the same server, written differently
+    assert build("http://192.168.1.20:8080/v1").state == "closed"
+    assert "192.168" not in "".join(breaker_states())  # the names are logged
 
 
 def test_settings_from_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
