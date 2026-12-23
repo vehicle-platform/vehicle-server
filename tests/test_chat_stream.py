@@ -115,6 +115,17 @@ async def test_llm_stream_parses_sse_and_reports_timings() -> None:
 
 
 @_sync
+async def test_llm_stream_error_event_is_not_the_end_of_an_answer() -> None:
+    event = {"error": {"message": "overloaded"}, "choices": [{"delta": {"content": ""}}]}
+    stream = _llm(lambda r: httpx.Response(200, content=_sse(["Stop riding only if"], event)))
+    got: list[str] = []
+    with pytest.raises(ProviderError) as info:
+        async for delta in stream.stream_complete([]):
+            got.append(delta)
+    assert got == ["Stop riding only if"] and info.value.kind == "upstream"
+
+
+@_sync
 async def test_llm_stream_error_mapping() -> None:
     async def run(handler: Any) -> ProviderError:
         with pytest.raises(ProviderError) as info:
