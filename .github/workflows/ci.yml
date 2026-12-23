@@ -57,6 +57,9 @@ jobs:
         run: |
           docker compose config > /dev/null
           VEHICLE_PUBLIC_HOST=example.test docker compose --profile remote config > /dev/null
+          echo 'VEHICLE_CHAT_RATE_PER_MIN=7' > .env
+          docker compose config vehicle-server | grep -q 'VEHICLE_CHAT_RATE_PER_MIN: "7"'
+          rm .env
         env:
           VEHICLE_API_TOKEN: ci-smoke-check-placeholder
 
@@ -69,8 +72,16 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Build the image
-        run: docker build --tag vehicle-server:ci .
+      - name: Build the image (with stand-ins for the local secret files)
+        run: |
+          for f in .env deploy/device-tokens deploy/provider-key deploy/mosquitto/passwd.plain \
+            deploy/mosquitto/acl deploy/mosquitto/certs/privkey.pem; do echo placeholder > "$f"; done
+          docker build --tag vehicle-server:ci .
+
+      - name: No local secret file is in the image
+        run: |
+          docker run --rm --entrypoint sh vehicle-server:ci -c \
+            'test -f .env.example && ! ls .env deploy/device-tokens deploy/provider-key deploy/mosquitto/passwd.plain deploy/mosquitto/acl deploy/mosquitto/certs/privkey.pem 2>/dev/null | grep .'
 
       - name: Smoke test (server CLI, vehicle-mcp entry point and its tool venv)
         run: |

@@ -7,3 +7,18 @@ __pycache__
 data
 
 models/
+
+# Secrets: `COPY . .` must never bake them into an image layer. Compose passes or mounts them.
+.env
+.env.*
+!.env.example
+deploy/device-tokens
+deploy/provider-key
+deploy/mosquitto/passwd.plain
+deploy/mosquitto/acl
+deploy/mosquitto/certs/*
+
+# Local worktrees and caches
+.claude/worktrees
+.mypy_cache
+.hypothesis

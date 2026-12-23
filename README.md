@@ -484,7 +484,9 @@ server image, no published port, model mounted read-only from `VEHICLE_LLM_MODEL
 `VEHICLE_LLM_URL=http://llama:8081/v1`, `VEHICLE_LLM_ALLOW_INSECURE_HTTP=1`. The flag is needed
 because `llama` is not a loopback host; it is acceptable only here, where the traffic never leaves
 the compose-internal network. Set `VEHICLE_WEB_APP_DIR` to the Flutter web build directory to
-serve it at `/app` (mounted read-only). Start with `docker compose --profile chat up -d --build`.
+serve it at `/app` (mounted read-only). `VEHICLE_SECRET_KEY_FILE` is the host path of the master
+key; compose mounts it read-only, and uid 10001 must be able to read it. Every other setting
+below also works from `.env`, which compose passes to the server. Start with `docker compose --profile chat up -d --build`.
 
 ## LLM routing and cloud redaction (D-149)
 
