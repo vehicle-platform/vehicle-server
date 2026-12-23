@@ -249,6 +249,24 @@ def test_zip_of_empty_files_is_422(client, settings, good):
     assert_refused(client, settings, post(client, make_zip({n: b"" for n in good})))
 
 
+@pytest.mark.parametrize(
+    ("fixture", "name"),
+    [
+        ("v4_session", "telemetry.csv"),
+        ("v3_session", "imu.csv"),
+        ("v4_gps_session", "gps.csv"),
+        ("v4_vsig_session", "signals.csv"),
+    ],
+)
+def test_one_empty_csv_is_422(client, settings, fixtures_dir, fixture, name):
+    """What a phone that died before its first flush leaves behind."""
+    files = {p.name: p.read_bytes() for p in (fixtures_dir / fixture).iterdir() if p.is_file()}
+    assert name in files
+    resp = post(client, make_zip({**files, name: b""}))
+    assert_refused(client, settings, resp, (422,))
+    assert "header" in resp.json()["detail"]
+
+
 def test_unsupported_compression_method_is_422(client, settings, good):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_BZIP2) as zf:
