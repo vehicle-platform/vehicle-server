@@ -812,7 +812,9 @@ engine data only (no position), so the D-063 local-only rule for `gps.csv` does 
 C across rides, D server only). Until rt-core exists the Python reference in
 `src/vehicle_server/derived/` computes them offline from a stored session:
 
-- `inputs.py`: one series per input on the node's `device_time_ms`. `did.<NAME>` rows come
+- `inputs.py`: one series per input on the node's `device_time_ms`. A node reset during the
+  ride does not fold the axis: `device_clock.py` moves the later rows forward by the time
+  that passed on the phone's clock. `did.<NAME>` rows come
   from `signals.parquet` (`signal == NAME`, `value` set, at `sample_device_time_ms`; the five
   telemetry DIDs are the fallback when there is no `signals.csv`); `sensor.<name>` maps
   through `SENSORS[name]["phase0"]` (`ble.imuBlock.ax` -> `imu.parquet` `ax_g`, converted to
