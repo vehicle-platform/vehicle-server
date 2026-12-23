@@ -161,6 +161,10 @@ def test_symptom_template() -> None:
     found["matched"][0]["advise_stop"] = True
     text = answers.render(plan, found, "en")
     assert text is not None and "Stop somewhere safe" in text
+    # more causes than the answer lists: the advice of an unlisted one still counts
+    others = [{"id": f"V-{n}", "root_cause": "Loose part", "advise_stop": False} for n in "234"]
+    text = answers.render(plan, {"matched": [*others, *found["matched"]]}, "en")
+    assert text is not None and "V-1" not in text and "Stop somewhere safe" in text
 
 
 def test_compare_template() -> None:
