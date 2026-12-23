@@ -415,9 +415,7 @@ def create_app(
 
         stored = series.SessionSeries(session_dir)
         names = _parse_signal_names(signals, stored.index.names, error_status=422)
-        return series.build_response(
-            session_id, stored.load(names), names, max_points, from_ms, to_ms, stored.index.t0
-        )
+        return stored.response(session_id, names, max_points, from_ms, to_ms)
 
     @app.get(
         "/sessions/{session_id}/track",

@@ -160,6 +160,20 @@ def test_named_series_are_read_alone_and_equal_the_full_answer(
         read.clear()
 
 
+def test_the_name_listing_is_read_once(
+    client: TestClient, session_id: str, settings: Settings, monkeypatch: pytest.MonkeyPatch
+):
+    everything = series.load_all(settings.sessions_dir / session_id)
+    expected = series.build_response(session_id, everything, None, 10, None, None)
+    assert _get(client, session_id, max_points=10).json() == expected
+
+    def no_read(*_args: object) -> None:
+        raise AssertionError("the samples were read again")
+
+    monkeypatch.setattr(series, "load_all", no_read)
+    assert _get(client, session_id, max_points=10).json() == expected
+
+
 def test_a_changed_session_is_read_again(client: TestClient, session_id: str, settings: Settings):
     assert _get(client, session_id, signals="did.ENGINE_SPEED").status_code == 200
     derived = [s["name"] for s in _get(client, session_id).json()["series"]][-1]

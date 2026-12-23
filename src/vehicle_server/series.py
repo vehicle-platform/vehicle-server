@@ -245,10 +245,11 @@ def t0_of(all_series: dict[str, SeriesData]) -> int:
 
 @dataclass(frozen=True)
 class SeriesIndex:
-    """What a call for named series needs from the rest of the session."""
+    """What a call needs from the session without reading its samples again."""
 
     names: frozenset[str]
     t0: int
+    listing: list[dict]  # every series at MIN_MAX_POINTS: how vehicle-mcp asks for the names
 
 
 _INDEX_MAX = 256
@@ -277,7 +278,9 @@ class SessionSeries:
             self.index = known[1]
             return
         self._all = load_all(session_dir)
-        self.index = SeriesIndex(frozenset(self._all), t0_of(self._all))
+        t0 = t0_of(self._all)
+        listing = build_response("", self._all, None, MIN_MAX_POINTS, None, None, t0)["series"]
+        self.index = SeriesIndex(frozenset(self._all), t0, listing)
         with _indexes_lock:
             _indexes[session_dir] = (state, self.index)
             while len(_indexes) > _INDEX_MAX:
@@ -288,6 +291,25 @@ class SessionSeries:
         if self._all is not None:
             return self._all
         return load_all(self._dir, names)
+
+    def response(
+        self,
+        session_id: str,
+        names: list[str] | None,
+        max_points: int,
+        from_ms: int | None,
+        to_ms: int | None,
+    ) -> dict:
+        """The answer of GET /sessions/{id}/series; names must already be validated."""
+        t0 = self.index.t0
+        if names is None and max_points == MIN_MAX_POINTS and from_ms is None and to_ms is None:
+            return {
+                "session_id": session_id,
+                "t0_device_ms": t0,
+                "max_points": max_points,
+                "series": self.index.listing,
+            }
+        return build_response(session_id, self.load(names), names, max_points, from_ms, to_ms, t0)
 
 
 def build_response(
