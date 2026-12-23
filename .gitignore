@@ -16,6 +16,7 @@ __pycache__/
 
 # D-077 deployment secrets
 deploy/device-tokens
+deploy/provider-key
 
 # D-109 rendered Mosquitto credentials and TLS material
 deploy/mosquitto/passwd.plain

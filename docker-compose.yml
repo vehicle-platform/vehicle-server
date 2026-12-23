@@ -17,6 +17,11 @@
 services:
   vehicle-server:
     build: .
+    # Every environment variable of the README can go in .env (`required` needs Compose 2.24+).
+    # The values below win: they are container paths or need a default.
+    env_file:
+      - path: .env
+        required: false
     environment:
       VEHICLE_API_TOKEN: ${VEHICLE_API_TOKEN:-}
       VEHICLE_DEVICE_TOKENS_FILE: ${VEHICLE_DEVICE_TOKENS_FILE:+/run/secrets/device-tokens}
@@ -35,6 +40,8 @@ services:
       # compose-internal network to the `llama` service below (never published to the host).
       VEHICLE_LLM_ALLOW_INSECURE_HTTP: ${VEHICLE_LLM_ALLOW_INSECURE_HTTP:-}
       VEHICLE_WEB_APP_DIR: ${VEHICLE_WEB_APP_DIR:+/web-app}
+      # D-124 master key for the users' provider keys; empty = cloud providers disabled.
+      VEHICLE_SECRET_KEY_FILE: ${VEHICLE_SECRET_KEY_FILE:+/run/secrets/provider-key}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -45,6 +52,8 @@ services:
       # Flutter web build, read-only, served at /app. Set VEHICLE_WEB_APP_DIR to the host
       # directory (the variable inside the container is then /web-app). Without it: /dev/null.
       - ${VEHICLE_WEB_APP_DIR:-/dev/null}:/web-app:ro
+      # Host path of the D-124 master key, read-only, same pattern as the tokens file.
+      - ${VEHICLE_SECRET_KEY_FILE:-/dev/null}:/run/secrets/provider-key:ro
     restart: unless-stopped
 
   # D-109 live transport broker (MQTT 5). Local/edge: plain 1883 on the host loopback for the
