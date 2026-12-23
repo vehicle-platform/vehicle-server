@@ -1,5 +1,5 @@
 """Command-line entry point: `vehicle-server <command>` (import, serve, report, bringup, list,
-derive, golden, export, marks, app-release, mqtt-render, vehicle, user, notify, secret,
+derive, golden, export, ride-log, marks, app-release, mqtt-render, vehicle, user, notify, secret,
 chat-eval)."""
 
 from __future__ import annotations
@@ -591,6 +591,41 @@ def _add_marks_parser(subparsers: Any) -> None:
     marks_parser.set_defaults(func=_cmd_marks)
 
 
+def _cmd_ride_log(args: argparse.Namespace) -> int:
+    from vehicle_server import ride_log
+
+    try:
+        path, report = ride_log.convert(Path(args.file), Path(args.out), force=args.force)
+    except (OSError, ride_log.RideLogError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_FAIL_OR_ERROR
+    if not report["derived_names_known"]:
+        print(
+            "warning: the log was written with other vehicle-defs tables: "
+            "derived signals keep their index and have no name",
+            file=sys.stderr,
+        )
+    lost = {
+        key: report[key]
+        for key in ("bad_blocks", "missing_blocks", "dropped_records", "malformed_records")
+        if report[key]
+    }
+    if lost:
+        print(f"warning: data is missing from the log: {lost}", file=sys.stderr)
+    print(f"{path}: {sum(report['records'].values())} rows, {report['duration_ms']} ms")
+    return EXIT_OK_OR_WARN
+
+
+def _add_ride_log_parser(subparsers: Any) -> None:
+    parser = subparsers.add_parser("ride-log", help="binary ride logs of rt-core (D-154)")
+    sub = parser.add_subparsers(dest="ride_log_command", required=True)
+    convert = sub.add_parser("convert", help="convert one .rlg file to Parquet and a JSON report")
+    convert.add_argument("file", help="session file from the rt-core microSD card")
+    convert.add_argument("--out", required=True, metavar="DIR", help="output directory")
+    convert.add_argument("--force", action="store_true", help="replace existing output files")
+    parser.set_defaults(func=_cmd_ride_log)
+
+
 def _add_alerts_parser(subparsers: Any) -> None:
     alerts_parser = subparsers.add_parser("alerts", help="in-ride alert rules (D-129)")
     alerts_sub = alerts_parser.add_subparsers(dest="alerts_command", required=True)
@@ -633,6 +668,7 @@ def _add_general_eval_parser(subparsers: Any) -> None:
 def _add_late_parsers(subparsers: Any) -> None:
     _add_general_eval_parser(subparsers)
     _add_account_parsers(subparsers)
+    _add_ride_log_parser(subparsers)
 
 
 def _add_eval_suite_options(eval_parser: argparse.ArgumentParser) -> None:
