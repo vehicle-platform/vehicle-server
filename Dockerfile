@@ -37,7 +37,9 @@ RUN uv sync --frozen --no-dev --extra mqtt --extra chat
 
 # Run as an unprivileged user (audit A-12). An existing root-owned data volume needs a one-off
 # `chown -R 10001:10001` (see README Deployment).
-RUN useradd --system --uid 10001 --no-create-home vehicle \
+# The group id is fixed too: host files mounted for the server are readable by group 10001.
+RUN groupadd --gid 10001 vehicle \
+    && useradd --system --uid 10001 --gid 10001 --no-create-home vehicle \
     && mkdir -p /data && chown vehicle:vehicle /data
 ENV VEHICLE_DATA_DIR=/data
 VOLUME ["/data"]

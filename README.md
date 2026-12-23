@@ -58,6 +58,8 @@ VPS-ready; there is no VPS yet). Configuration comes from the environment or a `
   Raspi and the analyzer host each carry their own token and one can be revoked without
   touching the others. The file is read at startup only (restart after editing), a malformed
   line stops startup with a clear error, and compose mounts it read-only into the container.
+  The container runs as 10001: on Linux give it the file with `sudo chgrp 10001 <file>` and
+  `chmod 640 <file>`, a 0600 file of your own user stops startup with `cannot read ...`.
   Either source alone is enough; `503` only when neither is configured, `401` for an unknown
   token. The same resolver (constant-time comparison against every token) serves the HTTP
   header and the `/ws/live` hello. An upload records who sent it: `device_id` (a device id,
@@ -485,7 +487,7 @@ server image, no published port, model mounted read-only from `VEHICLE_LLM_MODEL
 because `llama` is not a loopback host; it is acceptable only here, where the traffic never leaves
 the compose-internal network. Set `VEHICLE_WEB_APP_DIR` to the Flutter web build directory to
 serve it at `/app` (mounted read-only). `VEHICLE_SECRET_KEY_FILE` is the host path of the master
-key; compose mounts it read-only, and uid 10001 must be able to read it. Every other setting
+key; compose mounts it read-only (same `chgrp 10001`, `chmod 640` as the tokens file). Every other setting
 below also works from `.env`, which compose passes to the server. Start with `docker compose --profile chat up -d --build`.
 
 ## LLM routing and cloud redaction (D-149)

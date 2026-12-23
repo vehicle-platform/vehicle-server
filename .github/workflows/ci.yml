@@ -78,6 +78,14 @@ jobs:
             deploy/mosquitto/acl deploy/mosquitto/certs/privkey.pem; do echo placeholder > "$f"; done
           docker build --tag vehicle-server:ci .
 
+      - name: The container user reads a mounted 0640 tokens file of group 10001
+        run: |
+          echo 'phone-1 = ci-placeholder reader' > "$RUNNER_TEMP/tokens"
+          sudo chgrp 10001 "$RUNNER_TEMP/tokens" && chmod 640 "$RUNNER_TEMP/tokens"
+          docker run --rm -v "$RUNNER_TEMP/tokens:/run/secrets/device-tokens:ro" \
+            -e VEHICLE_DEVICE_TOKENS_FILE=/run/secrets/device-tokens vehicle-server:ci \
+            python -c 'from vehicle_server.config import load_settings; assert load_settings().reader_ids == {"phone-1"}'
+
       - name: No local secret file is in the image
         run: |
           docker run --rm --entrypoint sh vehicle-server:ci -c \
