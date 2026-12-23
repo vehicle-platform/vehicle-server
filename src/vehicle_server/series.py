@@ -15,15 +15,22 @@ different filters or windows share one axis; t_ms = sample time - t0.
 Downsampling is min/max bucketing: the window is cut into equal-count buckets and the
 minimum and maximum sample of each bucket are kept in time order. A spike therefore always
 survives, which a plain decimation would lose (anomaly work reads these series).
+
+Knowing the names and t0 takes every series, which is slow for a long ride. They are therefore
+remembered per session (`SessionSeries`), so a call for named series reads only those.
 """
 
 from __future__ import annotations
 
 import bisect
 import math
+import threading
+from collections import OrderedDict
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
+import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
@@ -115,15 +122,17 @@ def build_stats_response(
     names: list[str] | None,
     start_ms: int | None,
     end_ms: int | None,
+    t0: int | None = None,
 ) -> dict:
     """Exact statistics over the full-resolution points in the requested window.
 
     ``start_ms``/``end_ms`` are relative to ``t0_device_ms`` (the same axis as
     ``GET /sessions/{id}/series``). An empty window returns ``count == 0`` and null
     statistics. The standard deviation is the population standard deviation; the
-    percentiles use linear interpolation.
+    percentiles use linear interpolation. ``t0`` is needed when ``all_series`` holds only
+    some of the session's series.
     """
-    t0 = t0_of(all_series)
+    t0 = t0_of(all_series) if t0 is None else t0
     lo = None if start_ms is None else t0 + start_ms
     hi = None if end_ms is None else t0 + end_ms
     series: list[dict] = []
@@ -161,9 +170,10 @@ def build_stats_response(
     }
 
 
-def _derived_series(session_dir: Path) -> list[SeriesData]:
+def _derived_series(session_dir: Path, only: Collection[str] | None = None) -> list[SeriesData]:
     path = derived_path(session_dir)
-    if not path.is_file():
+    wanted = None if only is None else [n[8:] for n in only if n.startswith("derived.")]
+    if wanted == [] or not path.is_file():
         return []
     table = pq.read_table(path, columns=["device_time_ms", "signal", "value", "unit", "valid"])
     table = table.filter(
@@ -172,6 +182,8 @@ def _derived_series(session_dir: Path) -> list[SeriesData]:
             pc.and_(pc.is_valid(table["value"]), pc.is_valid(table["device_time_ms"])),
         )
     )
+    if wanted is not None:
+        table = table.filter(pc.is_in(table["signal"], value_set=pa.array(wanted, pa.string())))
     by_signal: dict[str, list[tuple[int, float, str | None]]] = {}
     for t, signal, v, unit in zip(
         table["device_time_ms"].to_pylist(),
@@ -198,21 +210,27 @@ def _derived_series(session_dir: Path) -> list[SeriesData]:
     return out
 
 
-def load_all(session_dir: Path) -> dict[str, SeriesData]:
-    """Every available series of the session, keyed by name (did, sensor, derived order)."""
+def load_all(session_dir: Path, only: Collection[str] | None = None) -> dict[str, SeriesData]:
+    """Every available series of the session, keyed by name (did, sensor, derived order).
+
+    With `only`, just the series of those names are read (an unavailable name is left out)."""
     inputs = SessionInputs(session_dir)
     found: list[SeriesData] = []
     for did_name, entry in vehicle_catalog.SIGNALS.items():
+        if only is not None and f"did.{did_name}" not in only:
+            continue
         s = inputs.series(f"did.{did_name}")
         if s is not None:
             found.append(SeriesData(f"did.{did_name}", "did", entry.get("unit"), s.times, s.values))
     for sensor_name, entry in vehicle_derived.SENSORS.items():
+        if only is not None and f"sensor.{sensor_name}" not in only:
+            continue
         s = inputs.series(f"sensor.{sensor_name}")
         if s is not None:
             found.append(
                 SeriesData(f"sensor.{sensor_name}", "sensor", entry.get("unit"), s.times, s.values)
             )
-    found.extend(_derived_series(session_dir))
+    found.extend(_derived_series(session_dir, only))
     return {
         d.name: d
         for d in found
@@ -225,6 +243,75 @@ def t0_of(all_series: dict[str, SeriesData]) -> int:
     return min((d.times[0] for d in all_series.values()), default=0)
 
 
+@dataclass(frozen=True)
+class SeriesIndex:
+    """What a call needs from the session without reading its samples again."""
+
+    names: frozenset[str]
+    t0: int
+    listing: list[dict]  # every series at MIN_MAX_POINTS: how vehicle-mcp asks for the names
+
+
+_INDEX_MAX = 256
+_indexes: OrderedDict[Path, tuple[tuple, SeriesIndex]] = OrderedDict()
+_indexes_lock = threading.Lock()
+
+
+def _stored_state(session_dir: Path) -> tuple:
+    """Changes whenever a parquet file of the session is written, added or removed."""
+    files = sorted((session_dir / "parquet").glob("*.parquet"))
+    return tuple((f.name, (st := f.stat()).st_mtime_ns, st.st_size) for f in files)
+
+
+class SessionSeries:
+    """The series of one session: `index` always, the samples on demand."""
+
+    def __init__(self, session_dir: Path):
+        self._dir = session_dir
+        self._all: dict[str, SeriesData] | None = None
+        state = _stored_state(session_dir)
+        with _indexes_lock:
+            known = _indexes.get(session_dir)
+            if known is not None:
+                _indexes.move_to_end(session_dir)
+        if known is not None and known[0] == state:
+            self.index = known[1]
+            return
+        self._all = load_all(session_dir)
+        t0 = t0_of(self._all)
+        listing = build_response("", self._all, None, MIN_MAX_POINTS, None, None, t0)["series"]
+        self.index = SeriesIndex(frozenset(self._all), t0, listing)
+        with _indexes_lock:
+            _indexes[session_dir] = (state, self.index)
+            while len(_indexes) > _INDEX_MAX:
+                _indexes.popitem(last=False)
+
+    def load(self, names: list[str] | None) -> dict[str, SeriesData]:
+        """The named series, or all of them for None."""
+        if self._all is not None:
+            return self._all
+        return load_all(self._dir, names)
+
+    def response(
+        self,
+        session_id: str,
+        names: list[str] | None,
+        max_points: int,
+        from_ms: int | None,
+        to_ms: int | None,
+    ) -> dict:
+        """The answer of GET /sessions/{id}/series; names must already be validated."""
+        t0 = self.index.t0
+        if names is None and max_points == MIN_MAX_POINTS and from_ms is None and to_ms is None:
+            return {
+                "session_id": session_id,
+                "t0_device_ms": t0,
+                "max_points": max_points,
+                "series": self.index.listing,
+            }
+        return build_response(session_id, self.load(names), names, max_points, from_ms, to_ms, t0)
+
+
 def build_response(
     session_id: str,
     all_series: dict[str, SeriesData],
@@ -232,9 +319,11 @@ def build_response(
     max_points: int,
     from_ms: int | None,
     to_ms: int | None,
+    t0: int | None = None,
 ) -> dict:
-    """The response body; names must already be validated against all_series."""
-    t0 = t0_of(all_series)
+    """The response body; names must already be validated against all_series. `t0` is needed
+    when `all_series` holds only some of the session's series."""
+    t0 = t0_of(all_series) if t0 is None else t0
     lo = None if from_ms is None else t0 + from_ms
     hi = None if to_ms is None else t0 + to_ms
     selected = list(all_series) if names is None else names

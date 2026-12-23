@@ -17,6 +17,7 @@ import json
 import logging
 import math
 import tempfile
+from collections.abc import Container
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -161,7 +162,7 @@ SessionDirDep = Annotated[Path, Depends(resolve_session)]
 
 
 def _parse_signal_names(
-    signals: str | None, available: dict, *, error_status: int
+    signals: str | None, available: Container[str], *, error_status: int
 ) -> list[str] | None:
     """Split a comma-separated `signals` query into unique names, all of which must exist."""
     if signals is None:
@@ -412,9 +413,9 @@ def create_app(
         to_ms: int | None = None,
     ) -> dict:
 
-        available = series.load_all(session_dir)
-        names = _parse_signal_names(signals, available, error_status=422)
-        return series.build_response(session_id, available, names, max_points, from_ms, to_ms)
+        stored = series.SessionSeries(session_dir)
+        names = _parse_signal_names(signals, stored.index.names, error_status=422)
+        return stored.response(session_id, names, max_points, from_ms, to_ms)
 
     @app.get(
         "/sessions/{session_id}/track",
@@ -757,9 +758,11 @@ def create_app(
         end_ms: int | None = None,
     ) -> dict:
 
-        available = series.load_all(session_dir)
-        names = _parse_signal_names(signals, available, error_status=404)
-        return series.build_stats_response(session_id, available, names, start_ms, end_ms)
+        stored = series.SessionSeries(session_dir)
+        names = _parse_signal_names(signals, stored.index.names, error_status=404)
+        return series.build_stats_response(
+            session_id, stored.load(names), names, start_ms, end_ms, stored.index.t0
+        )
 
     @app.websocket("/ws/live")
     async def ws_live(websocket: WebSocket) -> None:
