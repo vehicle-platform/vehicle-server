@@ -195,7 +195,11 @@ def _run_single(
                     headers,
                     sleep,
                 )
-                conversation = prior.get("conversation_id") if prior else conversation
+                if prior is None:  # the question would run without its context: not scored
+                    return _error_score(
+                        item.id, item.topic, item.question, 0, f"setup_failed:{step}"
+                    )
+                conversation = prior.get("conversation_id") or conversation
             payload["conversation_id"] = conversation
         else:
             payload["temporary"] = True  # single-turn questions leave no stored history
