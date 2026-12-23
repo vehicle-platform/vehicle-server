@@ -86,7 +86,16 @@ def summarize(items: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def run_sync(provider: Provider, config: offline_general.GuardConfig) -> dict[str, Any]:
-    return asyncio.run(run(provider, config))
+    """Runs the set and closes `provider`, both in one event loop: its open connections belong
+    to the loop that made them."""
+
+    async def measured() -> dict[str, Any]:
+        try:
+            return await run(provider, config)
+        finally:
+            await provider.aclose()
+
+    return asyncio.run(measured())
 
 
 def load_results(path: Path) -> list[dict[str, Any]]:

@@ -117,12 +117,7 @@ def _cmd_general_eval(args: argparse.Namespace) -> int:
         print(f"general-eval: {exc}", file=sys.stderr)
         return EXIT_FAIL_OR_ERROR
     provider = build_local_provider(settings)
-    try:
-        payload = general.run_sync(provider, config)
-    finally:
-        import asyncio
-
-        asyncio.run(provider.aclose())
+    payload = general.run_sync(provider, config)
     Path(args.out).write_text(
         json.dumps(payload, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
     )
