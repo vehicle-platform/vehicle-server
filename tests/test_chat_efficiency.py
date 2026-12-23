@@ -84,6 +84,15 @@ def test_router_arguments() -> None:
     assert plan is not None and set(plan.parts) == {"min", "max"}
 
 
+def test_router_a_motorcycle_name_is_not_a_fault_id() -> None:
+    plan = _route("What was the top speed of my CL-250?")
+    assert plan is not None and (plan.tool, plan.focus) == ("compute_signal_stats", "speed")
+    plan = _route("My CBR-500 shows fault ign-001")
+    assert plan is not None and plan.arguments == {"fault_id": "IGN-001"}
+    plan = _route("What does IGN-999 mean?")  # a catalog prefix: the tool says it is unknown
+    assert plan is not None and plan.arguments == {"fault_id": "IGN-999"}
+
+
 def test_router_none_and_missing_tool() -> None:
     assert _route("What is the weather like today?") is None
     assert router.route("How was my last ride?", {"list_sessions"}) is None
