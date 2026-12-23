@@ -32,9 +32,15 @@ HTTP bulk upload is unchanged. MQTT 5, QoS 1 everywhere.
 - The server keeps the newest value per device and signal (an older `ts` never overwrites a
   newer one) and seeds the cache from the retained `state` after a restart. A device is
   expected to publish `state` retained whenever a value changes, or at least periodically.
+- `state` carries no age, so it never makes a signal look fresh: only values that differ from
+  the cached ones go to `/ws/live` and the alert engine, and none of a retained replay does.
 - `/ws/live` clients get `{"type": "batch", "payload": {"timestamp_us", "signals":
   [{"name": <VSS path>, "value", "timestamp_us"}], "device_id", ...}}`; the heartbeat `source`
   is `mqtt`.
+
+- Validity: a value whose flag (`Vehicle.Motorcycle.Validity.*`, the `<NAME>_VALID` CAN signal) was
+  last received as `false` is forwarded with `is_valid: false`, and the in-ride alerts ignore it.
+  The flag is a signal of its own and stays in force until it is received as `true`.
 
 ## Server configuration
 
