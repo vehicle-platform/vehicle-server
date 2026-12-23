@@ -358,6 +358,40 @@ def test_property_dms_never_survives(d: int, m: int, s: float, h: str) -> None:
     assert "°" not in out, out
 
 
+@settings(max_examples=200, deadline=None)
+@given(lat=lat, lon=lon, places=st.integers(1, 7), sep=st.sampled_from([", ", " ", "; ", " / "]))
+def test_property_decimal_degrees_leave_no_digit(
+    lat: float, lon: float, places: int, sep: str
+) -> None:
+    """The degree sign used to match its last three digits only: "41.0" was left of 41.0082°."""
+    for deg in ("°", " °"):
+        text = f"I was at {lat:.{places}f}{deg}{sep}{lon:.{places}f}{deg} today"
+        for shown in (text, text.replace(".", ",")):
+            out, _ = redact.redact_text(shown)
+            assert not re.search(r"\d", out), (shown, out)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Coolant is at 105 °C, is that normal?",
+        "Su sıcaklığı 105°C oldu, normal mi?",
+        "between 92.5 °C and 221 °F",
+        "20 ° Celsius outside",
+    ],
+)
+def test_a_temperature_is_not_a_coordinate(text: str) -> None:
+    out, counts = redact.redact_text(text)
+    assert out == text and not counts
+
+
+def test_a_direction_letter_is_not_taken_from_a_word() -> None:
+    assert redact.redact_text("the angle 45° here")[0].startswith("the angle ")
+    for text in ("N 41°", "n41° 0'", "lat41.5°", "E28,97°", "105 °C at 41.01° N"):
+        out, counts = redact.redact_text(text)
+        assert counts and not re.search(r"41|28|97", out), (text, out)
+
+
 @settings(max_examples=150, deadline=None)
 @given(lat=lat, lon=lon, zoom=st.integers(1, 20))
 def test_property_map_links_and_geo_uris_never_survive(lat: float, lon: float, zoom: int) -> None:

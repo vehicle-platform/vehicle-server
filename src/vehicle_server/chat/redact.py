@@ -150,8 +150,12 @@ _PLUS_CODE = re.compile(
     r"(?<![\w+])(?:[23456789CFGHJMPQRVWX]{8}\+[23456789CFGHJMPQRVWX]{2,}"
     r"|[23456789CFGHJMPQRVWX]{4,6}\+[23456789CFGHJMPQRVWX]{2,3})(?![\w+])"
 )
+# Degrees, with decimals or minutes and seconds. A temperature (degree sign, then C or F) stays:
+# "is 105 °C normal?" is a question about the bike.
+_TEMPERATURE = r"(?!\s*(?:C|F|Celsius|Fahrenheit)\b)"
 _DMS = re.compile(
-    rf"(?:[NSEW]\s*)?[-+]?\d{{1,3}}\s*{_DEG}\s*(?:\d{{1,2}}(?:[.,]\d+)?\s*['′’]\s*)?"
+    rf"(?:(?<![^\W\d_])[NSEW]\s*)?[-+]?\d{{1,3}}(?:[.,]\d+)?\s*{_DEG}{_TEMPERATURE}\s*"
+    r"(?:\d{1,2}(?:[.,]\d+)?\s*['′’]\s*)?"
     rf"(?:\d{{1,2}}(?:[.,]\d+)?\s*(?:\"|″|”|''|’’)\s*)?(?:[NSEW]\b)?"
     r"|\b\d{1,3}\s*d(?:eg)?\s*\d{1,2}\s*m(?:in)?\s*(?:\d{1,2}(?:[.,]\d+)?\s*s(?:ec)?\s*)?[NSEW]\b",
     re.IGNORECASE,
