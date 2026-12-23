@@ -26,6 +26,7 @@ def anyio_backend() -> str:
 
 
 SIGNAL = "Vehicle.LowVoltageBattery.CurrentVoltage"  # a dbc2vss leaf of the pinned defs
+SPEED = "Vehicle.Speed"
 TOKENS = (("phone-1", "tok-phone"), ("raspi", "tok-raspi"))
 
 
@@ -266,10 +267,57 @@ def test_ingest_health_and_state() -> None:
     assert not ing.handle(t.state_topic("raspi"), b'{"Vehicle.Nope": 1}')
 
 
+def _state(**values: object) -> bytes:
+    return json.dumps({SIGNAL if k == "battery" else SPEED: v for k, v in values.items()}).encode()
+
+
+def test_state_passes_on_only_changed_values() -> None:
+    cache = mqtt_live.LiveCache()
+    hub = LiveHub("mqtt")
+    sub = hub.subscribe()
+    ing = mqtt_live.LiveIngest(cache, hub)
+    assert ing.handle(t.live_topic("raspi", SIGNAL), _j(ts=2000, value=12.4))
+    sub.queue.get_nowait()
+
+    # the battery did not send again, so it must not look like a new sample
+    assert ing.handle(t.state_topic("raspi"), _state(battery=12.4, speed=50))
+    assert [s.name for s in sub.queue.get_nowait().signals] == [SPEED]
+    assert ing.handle(t.state_topic("raspi"), _state(battery=12.4, speed=50))
+    assert sub.queue.empty()
+
+    # a change the rate limit of the publisher skipped still arrives
+    assert ing.handle(t.state_topic("raspi"), _state(battery=12.9, speed=50))
+    assert sub.queue.get_nowait().signals[0].value == 12.9
+
+
+def test_state_never_blocks_a_later_live_value() -> None:
+    cache = mqtt_live.LiveCache()
+    hub = LiveHub("mqtt")
+    sub = hub.subscribe()
+    ing = mqtt_live.LiveIngest(cache, hub)
+    assert ing.handle(t.state_topic("raspi"), _state(battery=12.4))
+    sub.queue.get_nowait()
+    # stamped by a Pi whose clock is far behind the server's
+    assert ing.handle(t.live_topic("raspi", SIGNAL), _j(ts=2000, value=12.6))
+    assert sub.queue.get_nowait().signals[0].value == 12.6
+    assert cache.snapshot("raspi")[SIGNAL] == {"ts": 2000, "value": 12.6}
+
+
+def test_retained_state_seeds_the_cache_only() -> None:
+    cache = mqtt_live.LiveCache()
+    hub = LiveHub("mqtt")
+    sub = hub.subscribe()
+    ing = mqtt_live.LiveIngest(cache, hub)
+    assert ing.handle(t.state_topic("raspi"), _state(battery=12.4), retained=True)
+    assert cache.snapshot("raspi")[SIGNAL]["value"] == 12.4
+    assert sub.queue.empty()  # it may be from yesterday's ride
+
+
 @dataclasses.dataclass
 class FakeMessage:
     topic: str
     payload: bytes
+    retain: bool = False
 
 
 class FakeClient:
@@ -308,20 +356,25 @@ def _factory(clients: list[FakeClient], attempts: list[int] | None = None):
 async def test_subscriber_with_fake_client() -> None:
     client = FakeClient(
         [
+            FakeMessage(t.state_topic("parked"), _state(battery=12.1), retain=True),
             FakeMessage(t.live_topic("raspi", SIGNAL), _j(ts=5, value=13.0)),
             FakeMessage("vehicle/raspi/live/Vehicle.Made.Up", _j(ts=5, value=1)),
         ]
     )
     cache = mqtt_live.LiveCache()
-    ing = mqtt_live.LiveIngest(cache)
+    hub = LiveHub("mqtt")
+    sub = hub.subscribe()
+    ing = mqtt_live.LiveIngest(cache, hub)
     async with mqtt_live.running_mqtt(_factory([client]), ing):
         for _ in range(100):
-            if ing.accepted:
+            if ing.rejected:
                 break
             await asyncio.sleep(0.01)
     assert client.subscribed == [(p, 1) for p in t.SUBSCRIPTIONS]
     assert cache.snapshot("raspi")[SIGNAL]["value"] == 13.0
     assert ing.rejected == 1
+    assert sub.queue.qsize() == 1 and sub.queue.get_nowait().device_id == "raspi"
+    assert cache.snapshot("parked")[SIGNAL]["value"] == 12.1
 
 
 @pytest.mark.anyio

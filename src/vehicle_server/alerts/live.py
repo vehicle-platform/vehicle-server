@@ -7,6 +7,7 @@ leaves of `gen/vss/vss_dbc.json`, and a CAN name is used when the rules referenc
 (the DID and the platform-bus signal carry the same name and physical unit). Nothing is typed
 by hand (invariant 2). A `<NAME>_VALID` companion (mock states, `Vehicle.Motorcycle.Validity.*`
 over MQTT) that says "invalid" drops the sample of `<NAME>`; an unknown companion counts as valid.
+Over MQTT every signal is a message of its own, so the caller keeps the flags between batches.
 """
 
 from __future__ import annotations
@@ -52,15 +53,27 @@ def _flag_says_invalid(value: float | int | str) -> bool:
     return value == 0  # False over MQTT, 0 as a decoded enum
 
 
-def extract_samples(batch: StreamBatchDto, wanted: frozenset[str]) -> dict[str, float]:
-    """The valid numeric samples of a batch, keyed by the rule signal names in `wanted`."""
+def extract_samples(
+    batch: StreamBatchDto, wanted: frozenset[str], invalid: set[str] | None = None
+) -> dict[str, float]:
+    """The valid numeric samples of a batch, keyed by the rule signal names in `wanted`.
+
+    `invalid` holds the rule signals whose companion last said "invalid"; it is updated in
+    place, so the flag of an earlier batch still drops a value that arrives alone.
+    """
     values: dict[str, float] = {}
-    invalid: set[str] = set()
+    if invalid is None:
+        invalid = set()
     for sig in batch.signals:
         name = can_name(sig.name)
         if name.endswith("_VALID"):
+            flagged = f"did.{name[: -len('_VALID')]}"
+            if flagged not in wanted:
+                continue
             if _flag_says_invalid(sig.value):
-                invalid.add(name[: -len("_VALID")])
+                invalid.add(flagged)
+            else:
+                invalid.discard(flagged)
             continue
         key = f"did.{name}"
         if key not in wanted or not sig.is_valid:
@@ -68,9 +81,7 @@ def extract_samples(batch: StreamBatchDto, wanted: frozenset[str]) -> dict[str, 
         if isinstance(sig.value, bool) or not isinstance(sig.value, int | float):
             continue
         values[key] = float(sig.value)
-    for name in invalid:
-        values.pop(f"did.{name}", None)
-    return values
+    return {key: value for key, value in values.items() if key not in invalid}
 
 
 def iso_utc(ts: float) -> str:
