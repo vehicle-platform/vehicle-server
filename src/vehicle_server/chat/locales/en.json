@@ -279,6 +279,38 @@
       "ride mark",
       "event mark"
     ],
+    "general": [
+      "what happens if",
+      "what happens when",
+      "how does a$",
+      "how does an$",
+      "what does a$",
+      "what does an$",
+      "what is a$",
+      "what is an$",
+      "why does a$",
+      "why does an$",
+      "what are the effects",
+      "effect of",
+      "difference between",
+      "explain what",
+      "explain how"
+    ],
+    "own_bike": [
+      "my$",
+      "mine$",
+      "i hear",
+      "i feel",
+      "i notice",
+      "right now",
+      "just now",
+      "today",
+      "yesterday",
+      "last ride",
+      "this ride",
+      "this noise",
+      "this sound"
+    ],
     "ride_on": [
       "safe to ride",
       "safe to keep",
