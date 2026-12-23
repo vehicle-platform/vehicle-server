@@ -37,6 +37,28 @@ GAP_MULTIPLIER = 3
 _UINT32_MAX = 2**32
 _WRAP_NEAR_MAX_MARGIN = 1_000_000
 
+# A smaller step back is not a restart: samples of two IMU blocks may overlap by a few ms.
+_RESTART_STEP_MS = 1000
+
+
+def _restarted(prev_ms: int | None, curr_ms: int | None) -> bool:
+    """True when the node restarted between two device times (uint32 wraparound excluded). Its
+    counters start again then, so the gap between them says nothing about lost data."""
+    if prev_ms is None or curr_ms is None:
+        return False
+    return _RESTART_STEP_MS < prev_ms - curr_ms <= _UINT32_MAX // 2
+
+
+def _recorded_ms(times: list[int]) -> int:
+    """Device time covered by `times`, summed over the boots of the node."""
+    total, start = 0, 0
+    for i in range(1, len(times) + 1):
+        if i == len(times) or _restarted(times[i - 1], times[i]):
+            total += (times[i - 1] - times[start]) % _UINT32_MAX
+            start = i
+    return total
+
+
 # Tester-stat sentinels (schema `testerStats.roundTrip` and the field descriptions):
 # min 65535 = no sample yet; sum/count at 0xFFFFFFFF are saturated, so no average.
 _RTT_MIN_NO_SAMPLE = 0xFFFF
@@ -104,17 +126,18 @@ def _gps_summary(gps_csv: Path, schema: dict[str, Any]) -> dict[str, Any]:
 
     lost_total = 0
     prev_seq = None
+    prev_time: int | None = None
     for row in gps_rows:
-        if prev_seq is not None:
+        time_ms = row.decoded["device_time_ms"] if row.decoded else None
+        if prev_seq is not None and not _restarted(prev_time, time_ms):
             lost_total += (row.seq - prev_seq - 1) % 256
         prev_seq = row.seq
+        prev_time = prev_time if time_ms is None else time_ms
     total_expected = lost_total + len(gps_rows)
 
     effective_rate_hz = None
     if len(decoded_rows) >= 2:
-        duration_ms = (
-            decoded_rows[-1].decoded["device_time_ms"] - decoded_rows[0].decoded["device_time_ms"]
-        ) % _UINT32_MAX
+        duration_ms = _recorded_ms([row.decoded["device_time_ms"] for row in decoded_rows])
         if duration_ms:
             effective_rate_hz = (len(decoded_rows) - 1) / (duration_ms / 1000.0)
 
@@ -387,9 +410,14 @@ def build_report(
     device_time_gaps: list[dict[str, Any]] = []
 
     prev = None
+    last_dt: int | None = None
     for row in rows:
+        row_dt = row.decoded["device_time_ms"] if row.decoded else None
+        restarted = _restarted(last_dt, row_dt)
+        last_dt = last_dt if row_dt is None else row_dt
         if prev is not None:
-            lost_total += (row.seq - prev.seq - 1) % 256
+            if not restarted:
+                lost_total += (row.seq - prev.seq - 1) % 256
             if row.rx_mono_ms < prev.rx_mono_ms:
                 ordering_violations.append(row.row_index)
             elif row.rx_mono_ms - prev.rx_mono_ms > gap_threshold_ms:
@@ -487,17 +515,17 @@ def build_report(
     if imu_csv.exists():
         imu_rows = decode_imu_csv(imu_csv, schema)
         missing_total = 0
-        prev_sample_index = None
+        prev_imu = None
         for imu_row in imu_rows:
-            if prev_sample_index is not None:
-                missing_total += (imu_row.sample_index - prev_sample_index - 1) % 65536
-            prev_sample_index = imu_row.sample_index
+            if prev_imu is not None and not _restarted(
+                prev_imu.device_time_ms, imu_row.device_time_ms
+            ):
+                missing_total += (imu_row.sample_index - prev_imu.sample_index - 1) % 65536
+            prev_imu = imu_row
         scale_mismatch_rows = [r.row_index for r in imu_rows if r.mismatches]
         duration_s = None
         if len(imu_rows) >= 2:
-            duration_s = (
-                (imu_rows[-1].device_time_ms - imu_rows[0].device_time_ms) % _UINT32_MAX
-            ) / 1000.0
+            duration_s = _recorded_ms([row.device_time_ms for row in imu_rows]) / 1000.0
         effective_rate_hz = (len(imu_rows) / duration_s) if duration_s else None
         total_expected = missing_total + len(imu_rows)
 
