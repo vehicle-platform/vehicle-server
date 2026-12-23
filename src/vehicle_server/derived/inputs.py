@@ -234,12 +234,14 @@ class SessionInputs:
         return self._tables[name]
 
     def _device_clock(self) -> DeviceClock:
-        """The resets of the node, from the first table that has device times."""
+        """The resets of the node, from the first table that has receive and device times."""
         if self._clock is None:
             self._clock = DeviceClock()
             for name in ("telemetry", "signals", "imu", "gps"):
                 table = self._table(name)
-                if table is not None and table["device_time_ms"].null_count < table.num_rows:
+                if table is None or "rx_mono_ms" not in table.column_names:
+                    continue
+                if table["device_time_ms"].null_count < table.num_rows:
                     self._clock = DeviceClock.from_rows(
                         table["rx_mono_ms"].to_pylist(), table["device_time_ms"].to_pylist()
                     )
@@ -250,7 +252,7 @@ class SessionInputs:
         """The time of each row of `table` (file order) on the session's axis."""
         device = table["device_time_ms"].to_pylist()
         clock = self._device_clock()
-        if clock.resets:
+        if clock.resets and "rx_mono_ms" in table.column_names:
             return clock.axis(table["rx_mono_ms"].to_pylist(), device)
         known = iter(_unwrap([t for t in device if t is not None]))
         return [None if t is None else next(known) for t in device]
