@@ -5,7 +5,8 @@ Every input name of vehicle_defs.vehicle_derived.SIGNALS[...]["inputs"] is one o
     sensor.<name>   a derived-signal sensor (imu.parquet / gps.parquet / telemetry.parquet)
     const.<name>    a vehicle constant (vehicle_defs.vehicle_constants), not a series
     derived.<name>  another derived signal (produced by the engine, not read here)
-The time axis is the node's device_time_ms (integer ms). A series only holds samples
+The time axis is the node's device_time_ms (integer ms), kept continuous when the node
+restarted during the ride (device_clock.py). A series only holds samples
 with a value: a record whose DID was not valid is absent, so its age grows until the
 engine marks the consumer invalid (stale input), never a held value presented as fresh.
 
@@ -34,6 +35,7 @@ from vehicle_server.decode import (
     csv_column_for_field,
 )
 from vehicle_server.defs import vehicle_catalog, vehicle_cl250, vehicle_constants, vehicle_derived
+from vehicle_server.derived.device_clock import DeviceClock
 
 # Standard gravity (ISO 80000-3): the IMU parquet stores acceleration in g, the derived
 # sensors are defined in m/s2.
@@ -223,12 +225,35 @@ class SessionInputs:
         self._parquet_dir = session_dir / "parquet"
         self._tables: dict[str, object] = {}
         self._cache: dict[str, Series | None] = {}
+        self._clock: DeviceClock | None = None
 
     def _table(self, name: str):
         if name not in self._tables:
             path = self._parquet_dir / f"{name}.parquet"
             self._tables[name] = pq.read_table(path) if path.is_file() else None
         return self._tables[name]
+
+    def _device_clock(self) -> DeviceClock:
+        """The resets of the node, from the first table that has device times."""
+        if self._clock is None:
+            self._clock = DeviceClock()
+            for name in ("telemetry", "signals", "imu", "gps"):
+                table = self._table(name)
+                if table is not None and table["device_time_ms"].null_count < table.num_rows:
+                    self._clock = DeviceClock.from_rows(
+                        table["rx_mono_ms"].to_pylist(), table["device_time_ms"].to_pylist()
+                    )
+                    break
+        return self._clock
+
+    def _axis(self, table) -> list[int | None]:
+        """The time of each row of `table` (file order) on the session's axis."""
+        device = table["device_time_ms"].to_pylist()
+        clock = self._device_clock()
+        if clock.resets:
+            return clock.axis(table["rx_mono_ms"].to_pylist(), device)
+        known = iter(_unwrap([t for t in device if t is not None]))
+        return [None if t is None else next(known) for t in device]
 
     def series(self, input_name: str) -> Series | None:
         """The series of a did.* / sensor.* input; None when absent or empty here."""
@@ -252,7 +277,7 @@ class SessionInputs:
         rows = [
             (t, did, state, age, raw)
             for t, did, state, age, raw in zip(
-                table["device_time_ms"].to_pylist(),
+                self._axis(table),
                 table["did"].to_pylist(),
                 table["state"].to_pylist(),
                 table["age_ms"].to_pylist(),
@@ -261,9 +286,7 @@ class SessionInputs:
             )
             if None not in (t, did, state, age, raw)
         ]
-        # Same uint32 wraparound handling as the value series (file order, then re-keyed).
-        device = _unwrap([r[0] for r in rows])
-        return TesterTable.from_rows([(t, *r[1:]) for t, r in zip(device, rows, strict=True)])
+        return TesterTable.from_rows(rows)
 
     def _did_series(self, name: str) -> Series | None:
         if name not in vehicle_catalog.SIGNALS:
@@ -279,8 +302,16 @@ class SessionInputs:
                 )
             )
             if rows.num_rows:
-                times = rows["sample_device_time_ms"].to_pylist()
-                return _to_series(_unwrap(times), rows["value"].to_pylist())
+                times = [
+                    None if at is None else at - (device - sample) % _UINT32
+                    for at, device, sample in zip(
+                        self._axis(rows),
+                        rows["device_time_ms"].to_pylist(),
+                        rows["sample_device_time_ms"].to_pylist(),
+                        strict=True,
+                    )
+                ]
+                return _to_series(times, rows["value"].to_pylist())
         return self._telemetry_did_series(name)
 
     def _telemetry_did_series(self, name: str) -> Series | None:
@@ -296,18 +327,17 @@ class SessionInputs:
         )
         if not {value, age, valid} <= set(table.column_names):
             return None
-        device = _unwrap([t or 0 for t in table["device_time_ms"].to_pylist()])
         times: list[int | None] = []
         values: list[float | None] = []
         for t, v, a, ok in zip(
-            device,
+            self._axis(table),
             table[value].to_pylist(),
             table[age].to_pylist(),
             table[valid].to_pylist(),
             strict=True,
         ):
             usable = ok is True and v is not None and a is not None
-            times.append(t - a if usable else None)
+            times.append(t - a if usable and t is not None else None)
             values.append(v if usable else None)
         return _to_series(times, values)
 
@@ -323,7 +353,7 @@ class SessionInputs:
             if "fix_type" not in source.column:
                 table = table.filter(pc.equal(table["gnss_fix_ok"], True))
         table = table.filter(pc.is_valid(table["device_time_ms"]))
-        times = _unwrap(table["device_time_ms"].to_pylist())
+        times = self._axis(table)
         values = [
             None if v is None else v * source.factor for v in table[source.column].to_pylist()
         ]
