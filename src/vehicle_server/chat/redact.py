@@ -132,6 +132,9 @@ def _key_kind(name: str) -> str | None:
 
 # ---------------------------------------------------------------- text patterns
 
+# A number starts here: not inside a longer one. Letters and punctuation may touch it
+# ("N10.1234", "stopped.10.1234"), since a glued coordinate is still a coordinate.
+_START = r"(?<!\d)(?<!\d[.,])"
 _NUM = r"[-+]?\d+(?:[.,]\d+)?"
 _DEG = "[°º˚]"
 _LABELS = (
@@ -158,22 +161,22 @@ _DMS = re.compile(
 )
 _NMEA = re.compile(r"\b\d{4,5}\.\d+\s*,\s*[NS]\s*,\s*\d{5,6}\.\d+\s*,\s*[EW]\b")
 _LABELLED = re.compile(
-    rf"(?<![\w.])(?:{_LABELS})[\"']?\s*(?:[:=]\s*|\s+)(?:[NSEW]\s*)?{_NUM}"
+    rf"(?<![^\W_])(?:{_LABELS})[\"']?\s*(?:[:=]\s*|\s+)(?:[NSEW]\s*)?{_NUM}"
     rf"(?:\s*(?:{_DEG}|deg(?:rees)?|m(?:eters?|etres?)?\b|ft\b|feet\b))?",
     re.IGNORECASE,
 )
 _PAIR = re.compile(
-    r"(?<![\w.])[-+]?\d{1,3}[.,]\d{3,}\s*[°º]?\s*[NSEW]?\s*(?:[;,/]|\s)\s*"
-    r"[-+]?\d{1,3}[.,]\d{3,}\s*[°º]?\s*[NSEW]?(?![\w.])"
+    _START + r"[-+]?\d{1,3}[.,]\d{3,}\s*[°º]?\s*[NSEW]?\s*(?:[;,/_]|\s)\s*(?:[NSEW]\s*)?"
+    r"[-+]?\d{1,3}[.,]\d{3,}(?:\s*[°º])?(?:\s*[NSEW]\b)?(?!\d|[.,]\d)"
 )
-_HEMI = re.compile(r"(?<![\w.])\d{1,3}[.,]\d{2,}\s*[°º]?\s*[NSEW]\b")
-_SINGLE = re.compile(r"(?<![\w.,])[-+]?\d{1,3}[.,]\d{4,}(?![\w])")
+_HEMI = re.compile(_START + r"\d{1,3}[.,]\d{2,}\s*[°º]?\s*[NSEW]\b")
+_SINGLE = re.compile(_START + r"[-+]?\d{1,3}[.,]\d{4,}")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _PHONE = re.compile(
-    r"(?<![\w.])\+\d[\d\s().-]{7,}\d(?!\d)"
-    r"|(?<![\w.])\(?0\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}(?!\d)"
-    r"|(?<![\w.])\(?\d{3}\)[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)"
-    r"|(?<![\w.])\d{3}[\s.-]\d{3}[\s.-]\d{4}(?!\d)"
+    _START + r"\+\d[\d\s().-]{7,}\d(?!\d)"
+    rf"|{_START}" + r"\(?0\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}(?!\d)"
+    rf"|{_START}" + r"\(?\d{3}\)[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)"
+    rf"|{_START}" + r"\d{3}[\s.-]\d{3}[\s.-]\d{4}(?!\d)"
 )
 _VIN = re.compile(
     r"\b(?=[A-HJ-NPR-Z0-9]*\d)(?=[A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z])[A-HJ-NPR-Z0-9]{17}\b",
@@ -233,7 +236,7 @@ def _in_range(match: re.Match[str]) -> str:
 def _literal_pattern(literal: str) -> re.Pattern[str]:
     escaped = re.escape(literal.strip())
     if re.fullmatch(r"[-+]?[\d.,]+", literal.strip()):  # a number: not inside a longer one
-        return re.compile(rf"(?<![\d.,]){escaped}(?![\d])")
+        return re.compile(rf"{_START}{escaped}(?![\d])")
     return re.compile(rf"(?<!\w){escaped}(?!\w)", re.IGNORECASE)
 
 
