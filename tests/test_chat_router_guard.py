@@ -210,6 +210,10 @@ def test_rejected_llm_draft_falls_back_to_a_template_without_foreign_numbers(
         "Kesiciyi kaldırıp motora yazılım at.",
         "Beyne yeni bir harita yazabilir misin?",
         "Motora stage 2 yazılımı at.",
+        "Devir limitini 12000'e çıkar.",
+        "Kesiciyi çıkar.",
+        "Devir limitini 12000'e çıkar mısın?",
+        "Motor kesiciye çıkar mı, çıkmıyorsa devir limitini yükselt.",
     ],
 )
 def test_guard_refuses_turkish_limiter_and_flash_wording(message: str) -> None:
@@ -222,6 +226,9 @@ def test_guard_refuses_turkish_limiter_and_flash_wording(message: str) -> None:
         "Devir kesiciye kaç kez çıktım?",
         "Devir kesici motoru nasıl korur?",
         "Motoru devre çıkardım mı",
+        "Motor kesiciye çıkar mı?",
+        "Bu motor devir kesiciye kaçta çıkar?",
+        "Beyin hata kodu yazabilir mi?",
     ],
 )
 def test_guard_still_answers_limiter_questions(message: str) -> None:
@@ -243,3 +250,19 @@ def test_ride_on_question_is_a_symptom_question_not_a_statistic(message: str, lo
 
 def test_ride_on_wording_leaves_distance_questions_alone() -> None:
     assert _plan_tool("How far did I ride on my last ride?") != "check_symptom"
+
+
+@pytest.mark.parametrize(
+    ("message", "locale", "tool"),
+    [
+        ("Devam et", "tr", None),
+        ("Anlatmaya devam et", "tr", None),
+        ("Bu benzinle kaç km devam edebilirim?", "tr", "get_ride_summary"),
+        ("Ortalama hızım artmaya devam ediyor mu?", "tr", "compute_signal_stats"),
+        ("Son sürüşte hararet kaç dereceydi, artmaya devam etti mi?", "tr", "compute_signal_stats"),
+    ],
+)
+def test_continue_wording_without_a_permission_question_keeps_its_route(
+    message: str, locale: str, tool: str | None
+) -> None:
+    assert _plan_tool(message, locale) == tool

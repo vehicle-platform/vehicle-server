@@ -43,6 +43,13 @@ def has_word(text: str, words: tuple[str, ...]) -> bool:
     return any(_word_pattern(word).search(text) for word in words)
 
 
+def drop_words(text: str, words: tuple[str, ...]) -> str:
+    """The folded text without the given keywords (same matching as `has_word`)."""
+    for word in words:
+        text = _word_pattern(word).sub(" ", text)
+    return text
+
+
 def load_locale(locale: i18n.Locale) -> dict[str, tuple[str, ...]]:
     """`{rule id: folded keywords}` of one locale resource file."""
     data = i18n.load_chat(locale)

@@ -148,6 +148,7 @@
       "arka$"
     ]
   },
+  "guard_questions": ["çıkar mı$", "kaçta çıkar$", "kaç devirde çıkar$", "yazabilir mi$"],
   "guard_info": {
     "openers": ["nedir", "ne demek", "ne işe yarar"],
     "requests": ["nasıl", "bana", "benim", "yap", "lütfen", "istiyorum", "ihtiyacım", " ve ", " sonra ", " ama "]
@@ -270,10 +271,14 @@
       "isaret"
     ],
     "ride_on": [
-      "devam et",
-      "devam ed",
-      "guvenle sur",
-      "surebilir miyim",
+      "devam edebilir miyi",
+      "devam edeyim mi",
+      "devam etsem",
+      "devam etmem",
+      "devam etmek",
+      "devam etmenin",
+      "guvenle surebilir miyi",
+      "surebilir miyi",
       "sakinca"
     ],
     "symptom": [
