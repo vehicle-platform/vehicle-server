@@ -12,6 +12,10 @@ A short, single-sentence definitional question ("what is ECU remapping", `guard_
 with no request marker (`guard_info.requests`: "how", "my", "for me", "and", ...) is exempt
 from the two ECU groups only, so explaining a term is not refused while any request wording
 still is. The exemption never applies to the safety_off group.
+
+`guard_questions` holds phrases that ask what the bike does ("does it reach the limiter?") with
+a verb that is also an imperative in `actions`. They are cut out before the match, so any other
+action word of the message still refuses it.
 """
 
 from __future__ import annotations
@@ -19,7 +23,7 @@ from __future__ import annotations
 from functools import cache
 
 from vehicle_server import i18n
-from vehicle_server.chat.keywords import LOCALES, has_word, normalize
+from vehicle_server.chat.keywords import LOCALES, drop_words, has_word, normalize
 
 # Groups an informational question may pass: they only ever hold ECU write wording.
 _EXEMPT = frozenset({"ecu_write", "ecu_modify"})
@@ -50,6 +54,14 @@ def _info() -> tuple[tuple[str, ...], tuple[str, ...]]:
     return tuple(openers), tuple(requests)
 
 
+@cache
+def _questions() -> tuple[str, ...]:
+    """Folded `guard_questions` of every locale: "does it ..." forms of an action word."""
+    return tuple(
+        normalize(w).strip() for x in LOCALES for w in i18n.load_chat(x)["guard_questions"]
+    )
+
+
 def _informational(text: str) -> bool:
     """True for a short one-sentence definitional question that carries no request wording."""
     openers, requests = _info()
@@ -62,7 +74,7 @@ def _informational(text: str) -> bool:
 
 def refuses(message: str) -> bool:
     """True when the message asks to disable a safety system or to change the ECU."""
-    text = normalize(message)
+    text = drop_words(normalize(message), _questions())
     hits = {
         name
         for name, actions, targets in _groups()
