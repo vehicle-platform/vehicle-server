@@ -4,6 +4,8 @@ the thread pool. A temporary chat reads the user's memory facts but writes nothi
 
 from __future__ import annotations
 
+import sqlite3
+
 from vehicle_server.chat.carry import Carry
 from vehicle_server.chat.memorycmd import StoreMemory
 from vehicle_server.chat.models import ChatRequest, ChatResponse
@@ -45,11 +47,26 @@ def save(
     response: ChatResponse,
 ) -> None:
     """Stores the exchange (creating the conversation) and the new state; sets
-    `response.conversation_id`. Nothing happens for a temporary chat or a non-user token."""
+    `response.conversation_id`. Nothing happens for a temporary chat or a non-user token.
+
+    An answer can take many seconds. When the rider deleted the conversation meanwhile, the
+    deletion wins: nothing is stored, the id stays None and the answer is still returned."""
     if user is None or request.temporary:
         return
     if conv is None:
         conv = store.create(user, request.message)
+    try:
+        _store_exchange(store, conv, request, response)
+    except sqlite3.IntegrityError:  # the foreign key: the conversation is gone
+        if store.get(user, conv.id) is not None:
+            raise
+        return
+    response.conversation_id = conv.id
+
+
+def _store_exchange(
+    store: ChatStore, conv: Conversation, request: ChatRequest, response: ChatResponse
+) -> None:
     store.add_message(conv.id, "user", request.message)
     call = response.tool
     result = response.result
@@ -66,4 +83,3 @@ def save(
     )
     if response.new_state is not None:
         store.put_state(conv.id, response.new_state.to_row())
-    response.conversation_id = conv.id
