@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import stat
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -338,6 +339,29 @@ def test_memory_command_phrases() -> None:
     forget = memorycmd.parse("unut egzoz")
     assert forget and forget.kind == "forget" and forget.text == "egzoz"
     assert memorycmd.parse("forget everything").kind == "forget_all"  # type: ignore[union-attr]
+
+
+def test_memory_command_spacing_and_decomposed_letters() -> None:
+    spaced = memorycmd.parse(" remember  that\nmy tank is red")
+    assert spaced and spaced.kind == "remember" and spaced.text == "my tank is red"
+    text = unicodedata.normalize("NFD", "Şunu hatırla: egzozum takıldı")
+    decomposed = memorycmd.parse(text)
+    assert decomposed and decomposed.text == "egzozum takıldı"
+
+
+@pytest.mark.parametrize(
+    ("needle", "found"),
+    [
+        ("sister", True),
+        ("my sister.", True),
+        ("sis", True),
+        ("it", False),
+        ("ride kit", False),
+        ("...", False),
+    ],
+)
+def test_forget_matches_words_not_letters_inside_them(needle: str, found: bool) -> None:
+    assert memorycmd.matches("I ride with my sister", needle) is found
 
 
 # --- ride order and follow-ups -----------------------------------------------------------
