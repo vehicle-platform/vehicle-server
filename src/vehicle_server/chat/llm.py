@@ -92,7 +92,8 @@ class OpenAiCompatLlm:
     """`POST {base_url}/chat/completions`; `schema` asks for JSON-schema constrained output.
 
     An endpoint that rejects `json_schema` is retried with `json_object`, then without any
-    `response_format`; the lowest mode that worked is remembered. The caller validates the JSON.
+    `response_format`; the first mode that worked is remembered. A request rejected in every
+    mode (too long for the context, say) changes nothing. The caller validates the JSON.
     """
 
     def __init__(
@@ -165,7 +166,8 @@ class OpenAiCompatLlm:
         self, messages: list[dict[str, str]], *, max_tokens: int = 300
     ) -> AsyncGenerator[str, None]:
         """Text deltas of a `"stream": true` completion (T80): SSE `data:` lines, the text in
-        `choices[0].delta.content`, ended by `[DONE]`. Same error mapping as `complete`."""
+        `choices[0].delta.content`, ended by `[DONE]`. Same error mapping as `complete`; an
+        `error` event in the stream is a failure too, never the end of a complete answer."""
         body: dict[str, Any] = {
             "model": self._model,
             "messages": messages,
@@ -188,6 +190,8 @@ class OpenAiCompatLlm:
                     if payload == "[DONE]":
                         break
                     data = json.loads(payload)
+                    if isinstance(data, dict) and data.get("error"):
+                        raise ProviderError("LLM stream ended with an error", "upstream")
                     model = _reported_model(data)
                     if model is not None:
                         REPORTED_MODEL.set(model)
@@ -217,12 +221,15 @@ class OpenAiCompatLlm:
     ) -> httpx.Response:
         if schema is None:
             return await self._post(body)
+        mode = self._mode
         while True:
-            fmt = _response_format(_MODES[self._mode], schema)
+            fmt = _response_format(_MODES[mode], schema)
             response = await self._post(body if fmt is None else {**body, "response_format": fmt})
-            if response.status_code in _REJECTED and self._mode < len(_MODES) - 1:
-                self._mode += 1
+            if response.status_code in _REJECTED and mode < len(_MODES) - 1:
+                mode += 1
                 continue
+            if response.is_success:
+                self._mode = mode
             return response
 
     async def list_models(self) -> list[ModelInfo]:
