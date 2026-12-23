@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Collection
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from vehicle_server import series
 from vehicle_server.api import create_app
 from vehicle_server.config import Settings
 from vehicle_server.defs import vehicle_catalog
+from vehicle_server.derived import derived_path
 from vehicle_server.ingest import ingest_path
 
 from .conftest import copy_fixture
@@ -130,6 +132,41 @@ def test_series_t0_is_stable_between_filtered_and_unfiltered(client: TestClient,
     assert one["t0_device_ms"] == full["t0_device_ms"]
     full_engine = next(s for s in full["series"] if s["name"] == "did.ENGINE_SPEED")
     assert one["series"][0]["t_ms"] == full_engine["t_ms"]
+
+
+def test_named_series_are_read_alone_and_equal_the_full_answer(
+    client: TestClient, session_id: str, monkeypatch: pytest.MonkeyPatch
+):
+    read: list[object] = []
+    original = series.load_all
+
+    def recording(session_dir: Path, only: Collection[str] | None = None):
+        read.append(only)
+        return original(session_dir, only)
+
+    monkeypatch.setattr(series, "load_all", recording)
+    full = _get(client, session_id).json()
+    kinds = {s["kind"] for s in full["series"]}
+    assert kinds == {"did", "sensor", "derived"}
+    stats = client.get(f"/sessions/{session_id}/stats", headers=AUTH).json()
+    read.clear()
+    for i, entry in enumerate(full["series"]):
+        name = entry["name"]
+        one = _get(client, session_id, signals=name).json()
+        assert one == {**full, "series": [entry]}
+        answer = client.get(f"/sessions/{session_id}/stats", headers=AUTH, params={"signals": name})
+        assert answer.json() == {**stats, "series": [stats["series"][i]]}
+        assert read == [[name], [name]]
+        read.clear()
+
+
+def test_a_changed_session_is_read_again(client: TestClient, session_id: str, settings: Settings):
+    assert _get(client, session_id, signals="did.ENGINE_SPEED").status_code == 200
+    derived = [s["name"] for s in _get(client, session_id).json()["series"]][-1]
+    assert derived.startswith("derived.")
+    derived_path(settings.sessions_dir / session_id).unlink()
+    assert _get(client, session_id, signals=derived).status_code == 422
+    assert _get(client, session_id, signals="did.ENGINE_SPEED").status_code == 200
 
 
 def test_series_window_is_applied_before_downsampling(client: TestClient, session_id: str):
