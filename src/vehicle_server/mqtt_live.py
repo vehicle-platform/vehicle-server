@@ -50,6 +50,13 @@ class LiveCache:
         per_device[name] = (ts_ms, value)
         return True
 
+    def is_valid(self, device_id: str, name: str) -> bool:
+        """False while the signal's validity flag says so. The flag is a signal of its own, so
+        it arrives in another message than the value; a signal without a flag is valid."""
+        companion = topics.validity_companions().get(name)
+        flag = self.signals.get(device_id, {}).get(companion) if companion else None
+        return flag is None or flag[1] is not False
+
     def snapshot(self, device_id: str) -> dict[str, dict[str, Any]]:
         return {
             name: {"ts": ts, "value": value}
@@ -123,10 +130,15 @@ class LiveIngest:
         return True
 
     def _store(self, device_id: str, values: dict[str, Any], ts_ms: int) -> None:
+        stored = [n for n, v in values.items() if self.cache.set_signal(device_id, n, ts_ms, v)]
         fresh = [
-            DecodedSignalDto(name=name, value=value, timestamp_us=ts_ms * 1000)
-            for name, value in values.items()
-            if self.cache.set_signal(device_id, name, ts_ms, value)
+            DecodedSignalDto(
+                name=name,
+                value=values[name],
+                timestamp_us=ts_ms * 1000,
+                is_valid=self.cache.is_valid(device_id, name),
+            )
+            for name in stored
         ]
         if fresh and self.hub is not None:
             self.hub.publish(

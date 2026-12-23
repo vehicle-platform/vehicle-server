@@ -36,6 +36,10 @@ HTTP bulk upload is unchanged. MQTT 5, QoS 1 everywhere.
   [{"name": <VSS path>, "value", "timestamp_us"}], "device_id", ...}}`; the heartbeat `source`
   is `mqtt`.
 
+- Validity: a value whose flag (`Vehicle.Motorcycle.Validity.*`, the `<NAME>_VALID` CAN signal) was
+  last received as `false` is forwarded with `is_valid: false`, and the in-ride alerts ignore it.
+  The flag is a signal of its own and stays in force until it is received as `true`.
+
 ## Server configuration
 
 `VEHICLE_MQTT_URL` (`mqtt://host:1883` or `mqtts://host:8883`) turns the subscriber on, it is
