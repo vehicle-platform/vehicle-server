@@ -113,6 +113,7 @@ uv run vehicle-server derive --all                # ... of every stored session
 uv run vehicle-server export <session_id>         # write <session>/parquet/<session_id>.mf4
 uv run vehicle-server export <session_id> --include-position  # include GPS position columns (off by default, D-076)
 uv run vehicle-server marks export --out <file.jsonl> [--owner <principal>] [--from <date>] [--to <date>] [--include-notes]  # export ride marks for training (proposed, D-133)
+uv run vehicle-server ride-log convert <file.rlg> --out <dir> [--force]  # rt-core microSD ride log -> Parquet + JSON report (D-154)
 uv run vehicle-server serve [--host] [--port] [--reload]
 uv run vehicle-server mqtt-render [--out deploy/mosquitto]  # Mosquitto passwd.plain + acl from the tokens (D-109)
 uv run vehicle-server secret init --file <path>   # create a 0600 Fernet master key for user LLM keys (D-124)
@@ -728,6 +729,15 @@ use).
 | `VEHICLE_CHAT_RATE_PER_MIN` | `10` | `/chat` requests per token per 60 s (sliding window, in memory). |
 | `VEHICLE_AUTH_RATE_PER_MIN` | `5` | D-122: login/register attempts per username per 60 s (per client address 4x, per vehicle id 2x). |
 | `VEHICLE_WEB_APP_DIR` | *(none)* | Directory of the Flutter web build; served without auth at `/app` (static files hold no data). |
+
+## rt-core ride logs (D-154, PROVISIONAL)
+
+`vehicle-server ride-log convert` (`src/vehicle_server/ride_log.py`) turns one binary `.rlg` session file from the rt-core microSD card into `<stem>.parquet` (long format: one row per DID sample, derived value, ride summary and ride boundary) and `<stem>.report.json`. The layout and the reader come from vehicle-defs (`vehicle_defs.ride_log`).
+
+- **Not a stored session.** The log has no UTC time and no phone session id, so the output goes to the given directory and never into the index. `time_ms` counts from the rt-core boot.
+- **Names.** Derived signals are stored by their position in the firmware's defs table. If the table id of the log differs from the pinned defs, they keep the index (`code`) and get no name. The id compares counts only, so also compare `firmware_version` in the report.
+- **Damage.** A bad block is skipped. The report counts bad, missing and unused blocks, dropped, unknown and malformed records; the command warns when data is missing.
+- `value` is null unless the state is `valid` and the value is finite.
 
 ## BLE schema
 
