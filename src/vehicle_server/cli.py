@@ -64,6 +64,11 @@ def _cmd_chat_eval(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"chat-eval: {exc}", file=sys.stderr)
         return EXIT_FAIL_OR_ERROR
+    known = {name for s in suites for i in s.items for name in (i.id, i.conversation)}
+    unknown = sorted((only or frozenset()) - known)
+    if unknown:
+        print(f"chat-eval: unknown question id(s) in --only: {', '.join(unknown)}", file=sys.stderr)
+        return EXIT_FAIL_OR_ERROR
     from vehicle_server.chat.eval import stats
 
     repeats: list[dict[str, Any]] = []
@@ -79,10 +84,9 @@ def _cmd_chat_eval(args: argparse.Namespace) -> int:
         name: stats.summarize([r[name] for r in runs_by_suite]) for name in runs_by_suite[0]
     }
     payload["intervals"] = intervals
-    errors = 0
+    errors = sum(int(run["scores"]["errors"]) for runs in runs_by_suite for run in runs.values())
     for name, suite_run in stats.suite_runs(payload).items():
         _print_eval_summary(name, suite_run["scores"])
-        errors += int(suite_run["scores"]["errors"])
         low, high = intervals[name]["metrics"]["tool_accuracy"]["ci95"]
         print(f"[{name}] tool accuracy 95% CI {low:.0%}-{high:.0%} over {len(repeats)} run(s)")
     if len(suites) == 1:
@@ -94,6 +98,8 @@ def _cmd_chat_eval(args: argparse.Namespace) -> int:
     )
     if args.summary_md and md_text is not None:
         Path(args.summary_md).write_text(md_text, encoding="utf-8")
+    if errors:
+        print(f"chat-eval: {errors} request error(s) over {len(repeats)} run(s)", file=sys.stderr)
     return EXIT_OK_OR_WARN if errors == 0 else EXIT_FAIL_OR_ERROR
 
 
