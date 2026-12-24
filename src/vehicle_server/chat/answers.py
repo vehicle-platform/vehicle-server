@@ -298,10 +298,25 @@ def _card(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None
     return " ".join(lines) or None
 
 
+def _fuel_use(result: dict[str, Any], locale: i18n.Locale) -> str | None:
+    """Litres used and the consumption of the ride. Missing in the stored summary: said so,
+    never answered with the fuel trim."""
+    values = values_by_name(result)
+    found = [values[n] for n in ("ride_fuel_used", "ride_fuel_consumption") if n in values]
+    texts = [_num(value, unit, locale).replace("/100km", "/100 km") for value, unit in found]
+    if len(texts) == 2:
+        return fixed("fuel_use_both", locale, used=texts[0], per=texts[1])
+    if texts:
+        return fixed("fuel_use_one", locale, used=texts[0])
+    return fixed("fuel_use_missing", locale) if result.get("signals") else None
+
+
 def _ride(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None:
     if plan.focus == "summary":
         values = {name: v[0] for name, v in values_by_name(result).items()}
         return rider_text.ride_sentence(values, locale)
+    if plan.focus == "fuel_use":
+        return _fuel_use(result, locale)
     key = {
         "distance": "ride_distance",
         "time": "ride_time",

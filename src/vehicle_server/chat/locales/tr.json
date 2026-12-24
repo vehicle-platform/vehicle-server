@@ -153,6 +153,7 @@
     "requests": ["nasıl", "bana", "benim", "yap", "lütfen", "istiyorum", "ihtiyacım", " ve ", " sonra ", " ama "]
   },
   "routes": {
+    "tank": ["depoda", "depom", "yakıt seviye", "benzin seviye", "yakıt kaldı", "benzin kaldı", "benzinim var", "yakıtım var"],
     "explain": [
       "neden",
       "niye",
@@ -238,6 +239,7 @@
       "surede",
       "ne kadar suren"
     ],
+    "fuel_use": ["yakıt tüket", "benzin tüket", "tüketim", "ne kadar yakıt", "ne kadar benzin", "kaç litre", "yakıt harca", "benzin harca", "yakıt yak", "benzin yak"],
     "fuel": [
       "yakit",
       "benzin"
@@ -270,6 +272,12 @@
       "isaret"
     ],
     "symptom": [
+      "tüketimi arttı",
+      "tüketimim arttı",
+      "tüketimi yükseldi",
+      "çok yakıt yak",
+      "çok benzin yak",
+      "fazla yakıyor",
       "ses yap",
       "gurultu",
       "takirti",
@@ -399,6 +407,9 @@
     "stat_mean": "ortalama {v}",
     "stat_max": "en yüksek {v}",
     "stats": "{label}: {pieces}.",
+    "fuel_use_both": "{used} yakıt kullandın, ortalama {per}.",
+    "fuel_use_one": "Yakıt: {used}.",
+    "fuel_use_missing": "Bu sürüşün yakıt tüketimi kayıtlı değil: motor yakıt akışını bildirmedi.",
     "ride_distance": "{value} sürdün.",
     "ride_time": "Sürüşün {value} sürdü.",
     "ride_stop_count": "{value} kez durdun.",
