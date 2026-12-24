@@ -11,6 +11,7 @@ import pytest
 from vehicle_server.chat import answers, period
 from vehicle_server.chat.models import ChatRequest
 from vehicle_server.chat.planner import Plan
+from vehicle_server.chat.router import route
 from vehicle_server.chat.service import ChatService
 
 from .test_conversations import NEWEST, OLDEST, Llm, Runner
@@ -127,3 +128,16 @@ def test_two_years_are_named_with_their_year() -> None:
     result = _history([1.0], "2025-12-01")
     text = answers.render(Plan("query_ride_history", {}, "period_distance"), result, "en")
     assert text is not None and text.startswith("From 1 Dec 2025 to 24 Dec 2026 ")
+
+
+@pytest.mark.parametrize(
+    ("question", "focus"),
+    [
+        ("How many times did I ride this week?", "sessions"),
+        ("Bu hafta kaç kez sürdüm?", "sessions"),
+        ("Geçen ay ne kadar yol yaptım?", "distance"),
+    ],
+)
+def test_other_wordings_of_a_count_and_a_distance(question: str, focus: str) -> None:
+    plan = route(question, {"list_sessions", "get_ride_summary", "query_ride_history"})
+    assert plan is not None and plan.focus == focus

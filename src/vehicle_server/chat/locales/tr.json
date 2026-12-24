@@ -224,7 +224,7 @@
       "kac kez dur",
       "kac defa dur"
     ],
-    "distance": [
+    "distance": ["ne kadar yol", "kaç kilometre yol", 
       "kilometre",
       " km",
       "mesafe",
@@ -253,7 +253,7 @@
       "nasildi",
       "istatistik"
     ],
-    "sessions": [
+    "sessions": ["kaç kez sür", "kaç kere sür", "kaç defa sür", 
       "oturum",
       "surus listesi",
       "gecmis",
