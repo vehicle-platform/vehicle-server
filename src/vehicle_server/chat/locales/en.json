@@ -236,6 +236,7 @@
       "how much time",
       "ride take"
     ],
+    "fuel_use": ["fuel consumption", "fuel economy", "consumption", "mpg", "how much fuel", "how much petrol", "how much gas", "litres per", "liters per", "fuel did i use", "petrol did i use"],
     "fuel": [
       "fuel",
       "petrol",
@@ -279,6 +280,12 @@
       "event mark"
     ],
     "symptom": [
+      "consumption went up",
+      "consumption has gone up",
+      "consumption increased",
+      "consumption is too high",
+      "uses more fuel",
+      "uses too much fuel",
       "noise",
       "noisy",
       "rattl",
@@ -417,6 +424,9 @@
     "stat_mean": "average {v}",
     "stat_max": "highest {v}",
     "stats": "{label}: {pieces}.",
+    "fuel_use_both": "You used {used} of fuel, {per} on average.",
+    "fuel_use_one": "Fuel: {used}.",
+    "fuel_use_missing": "The fuel consumption of this ride is not stored: the bike did not report its fuel rate.",
     "ride_distance": "You rode {value}.",
     "ride_time": "Your ride took {value}.",
     "ride_stop_count": "You stopped {value} times.",

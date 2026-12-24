@@ -137,8 +137,10 @@ def route(
     explained = explain_plan(text, routes, base, plan)
     if explained is not None:
         return explained
-    if has("warmup"):
-        return plan("get_ride_summary", dict(base), "warmup")
+    # Before the topics: "fuel_use" is the litres of the ride, the `fuel` card the fuel trim.
+    stored = next((rule for rule in ("warmup", "fuel_use") if has(rule)), None)
+    if stored:
+        return plan("get_ride_summary", dict(base), stored)
     if topic:
         return plan(
             "compute_signal_stats", {"signal": SIGNALS[topic], **base}, topic, _parts(text, routes)
