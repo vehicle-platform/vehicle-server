@@ -51,3 +51,22 @@ def test_values_are_grouped_and_labelled(locale: i18n.Locale) -> None:
     assert text.count("; ") == 2 and "90 °C" in text  # one group per signal
     assert "minimum" not in text and "degC" not in text
     assert text.count(" °C/min") == 2
+
+
+def test_gears_have_no_unit_and_no_average() -> None:
+    values = [_value("gear_min", 1.0, "enum"), _value("gear_mean", 4.86, "enum")]
+    ratio = [_value("gearbox_ratio_measured_max", 6.32, "ratio")]
+    signals = [
+        {"signal": "derived.gear", "values": [*values, _value("gear_max", 6.0, "enum")]},
+        {"signal": "derived.gearbox_ratio_measured", "label": "gearbox ratio", "values": ratio},
+    ]
+    text = answers.render(Plan("get_data_card", {}, "gears"), {"signals": signals}, "en")
+    assert text == "Gears: lowest 1, highest 6. Gearbox ratio: highest 6.32."
+
+
+def test_the_stop_advice_is_its_own_sentence() -> None:
+    entry = {"id": "IGN-001", "root_cause": "The sensor gives no signal", "advise_stop": True}
+    text = answers.render(Plan("get_fault", {}), {"entry": entry}, "en")
+    assert text == (
+        "IGN-001: The sensor gives no signal. Stop somewhere safe and have the bike inspected."
+    )

@@ -29,6 +29,8 @@ _UNITS = {
     "rpm": " rpm",
     "%": " %",
     "kPa": " kPa",
+    "enum": "",
+    "ratio": "",
 }
 _DECIMALS = {"degC": 1, "V": 2, "km/h": 1, "rpm": 0, "%": 1, "kPa": 1}
 # Phrased by the LLM (then filtered); everything else answers from templates. The ride
@@ -169,7 +171,7 @@ def _pieces(
     pieces = []
     for part in order:
         entry = values.get(f"{prefix}_{part}")
-        if entry is not None:
+        if entry is not None and not (part == "mean" and entry[1] == "enum"):  # no mean gear
             pieces.append(texts[f"stat_{part}"].format(v=_num(entry[0], entry[1], locale)))
     return ", ".join(pieces) or None
 
@@ -226,7 +228,8 @@ def _rider_label(
         if mapped is not None:
             return mapped
     if isinstance(raw_label, str) and not _is_raw_identifier(raw_label):
-        return raw_label.strip()
+        text = raw_label.strip()
+        return text[:1].upper() + text[1:]
     return str(texts["generic_signal"])
 
 
@@ -648,7 +651,9 @@ def _fault_entry(result: dict[str, Any], locale: i18n.Locale) -> str | None:
     )
     fid = str(entry.get("id") or "").strip()
     text = str(texts["fault"]).format(id=fid, root_cause=cause) if fid else cause
-    return f"{text} {texts['stop']}" if entry.get("advise_stop") is True else text
+    if entry.get("advise_stop") is not True:
+        return text
+    return f"{text.rstrip('.')}. {texts['stop']}"
 
 
 def _explain(result: dict[str, Any], locale: i18n.Locale) -> str:
