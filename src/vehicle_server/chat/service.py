@@ -405,15 +405,8 @@ class ChatService:
         if resolution is not None and resolution.plan is None:
             text = answers.fixed(resolution.notice or "", locale)
             return self._finish(self._plain(text, "template"), None, locale, carry)
-        if (
-            resolution is None
-            and self._general_wanted(chain)
-            and classify.is_general(request.message, names, locale)
-        ):
-            # a complaint the symptom matcher knows is a bike question, never a cloud one
-            turn.preloaded = await self._symptom_step(request, names, turn.runner)
-            if turn.preloaded is None:
-                return await self._general(turn, chain)
+        if resolution is None and await self._is_general(turn, chain, names):
+            return await self._general(turn, chain)
         plan: Plan | None
         if resolution is not None:
             plan = resolution.plan
@@ -430,6 +423,19 @@ class ChatService:
                 none = self._plain(templates.no_sessions(locale), "template")
                 return self._finish(none, None, locale, carry)
         return plan
+
+    async def _is_general(
+        self, turn: _Turn, chain: list[tuple[Provider, ModelUsed]], names: set[str]
+    ) -> bool:
+        """Whether the general path answers this. Keeps a symptom match in ``turn.preloaded``."""
+        request = turn.request
+        if not self._general_wanted(chain):
+            return False
+        if not classify.is_general(request.message, names, request.locale):
+            return False
+        # a complaint the symptom matcher knows is a bike question, never a cloud one
+        turn.preloaded = await self._symptom_step(request, names, turn.runner)
+        return turn.preloaded is None
 
     async def _route(
         self, turn: _Turn, chain: list[tuple[Provider, ModelUsed]], tools: list[ToolSpec]
