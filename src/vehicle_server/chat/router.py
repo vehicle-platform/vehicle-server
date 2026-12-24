@@ -139,6 +139,8 @@ def route(
         return explained
     # Before the topics: "fuel_use" is the litres of the ride, the `fuel` card the fuel trim.
     stored = next((rule for rule in ("warmup", "fuel_use") if has(rule)), None)
+    if stored == "fuel_use" and has("tank"):
+        stored = None
     if stored:
         return plan("get_ride_summary", dict(base), stored)
     if topic:
@@ -148,7 +150,8 @@ def route(
     ride = next((t for t in RIDE_TOPICS if has(t)), None)
     if ride:
         return plan("get_ride_summary", dict(base), ride)
-    card = next((t for t in CARD_TOPICS if has(t)), None)
+    # The level of the tank is neither the litres of a ride nor the fuel trim.
+    card = next((t for t in CARD_TOPICS if has(t) and not has("tank")), None)
     if card:
         return plan("get_data_card", {"topic": CARD_TOPICS[card], **base}, card)
     overview = next((r for r in OVERVIEW_RULES if has(r)), None)

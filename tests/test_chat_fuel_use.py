@@ -48,3 +48,10 @@ def test_route(question: str, tool: str, focus: str) -> None:
 )
 def test_answer(signals: list[dict[str, Any]], text: str) -> None:
     assert answers.render(PLAN, {"signals": signals}, "en") == text
+
+
+@pytest.mark.parametrize(
+    "question", ["How much fuel is in the tank?", "Depoda ne kadar benzin var?"]
+)
+def test_the_tank_level_is_not_the_consumption(question: str) -> None:
+    assert route(question, TOOLS) is None

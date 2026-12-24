@@ -153,6 +153,7 @@
     "requests": ["nasıl", "bana", "benim", "yap", "lütfen", "istiyorum", "ihtiyacım", " ve ", " sonra ", " ama "]
   },
   "routes": {
+    "tank": ["depoda", "depom", "yakıt seviye", "benzin seviye", "yakıt kaldı", "benzin kaldı", "benzinim var", "yakıtım var"],
     "explain": [
       "neden",
       "niye",
