@@ -139,6 +139,8 @@ async def _compare(
         return None
     named = next((SIGNALS[t] for t in SIGNAL_TOPICS if has_word(text, routes[t])), None)
     signal = named or state.arguments.get("signal")
+    if signal is None and has_word(text, words["both"]):
+        signal = state.signal  # a summary question in between does not change the subject
     if signal is None:
         return None
     target: Ride | None = None

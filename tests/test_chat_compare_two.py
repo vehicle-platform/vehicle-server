@@ -34,3 +34,13 @@ def test_on_the_newest_ride_the_older_one_is_the_other(w: World) -> None:
     cid = w.chat(headers, QUESTION)["conversation_id"]
     args = w.chat(headers, "Compare both rides", conversation_id=cid)["tool"]["arguments"]
     assert (args["session_a"], args["session_b"]) == (NEWEST, MIDDLE)
+
+
+def test_a_summary_question_in_between_keeps_the_signal(w: World) -> None:
+    headers = w.user()
+    cid = w.chat(headers, QUESTION)["conversation_id"]
+    w.chat(headers, "And the one before?", conversation_id=cid)
+    w.chat(headers, "How many times did I stop on that one?", conversation_id=cid)
+    args = w.chat(headers, "Compare the two", conversation_id=cid)["tool"]["arguments"]
+    assert (args["session_a"], args["session_b"]) == (NEWEST, MIDDLE)
+    assert args["signal"] == "did.COOLANT_TEMP"
