@@ -405,41 +405,14 @@ class ChatService:
         if resolution is not None and resolution.plan is None:
             text = answers.fixed(resolution.notice or "", locale)
             return self._finish(self._plain(text, "template"), None, locale, carry)
-        if (
-            resolution is None
-            and self._general_wanted(chain)
-            and classify.is_general(request.message, names, locale)
-        ):
-            # a complaint the symptom matcher knows is a bike question, never a cloud one
-            turn.preloaded = await self._symptom_step(request, names, turn.runner)
-            if turn.preloaded is None:
-                return await self._general(turn, chain)
+        if resolution is None and await self._is_general(turn, chain, names):
+            return await self._general(turn, chain)
         plan: Plan | None
         if resolution is not None:
             plan = resolution.plan
             turn.assumed = resolution.ride_date or convstate.date_of_session(resolution.session_id)
         else:
-            menu_tokens = budget.estimate_tokens(system_text(tools))
-
-            async def pre_llm() -> Plan | None:
-                if turn.preloaded is None:
-                    turn.preloaded = await self._symptom_step(request, names, turn.runner)
-                return turn.preloaded[0] if turn.preloaded else None
-
-            def context_for(index: int) -> str:
-                ref = chain[index][1]
-                return self._assemble(ref, carry, menu_tokens, request.message).context
-
-            plan = await choose_tool(
-                [provider for provider, _ in chain],
-                tools,
-                request.message,
-                request.session_id,
-                locale,
-                pre_llm=pre_llm,
-                context_for=context_for,
-                embed_router=self._embed_router,
-            )
+            plan = await self._route(turn, chain, tools)
         plan = plan or self._topic_card(request, names)
         if plan is None:
             unsupported = self._plain(templates.unsupported(locale), "unsupported")
@@ -450,6 +423,47 @@ class ChatService:
                 none = self._plain(templates.no_sessions(locale), "template")
                 return self._finish(none, None, locale, carry)
         return plan
+
+    async def _is_general(
+        self, turn: _Turn, chain: list[tuple[Provider, ModelUsed]], names: set[str]
+    ) -> bool:
+        """Whether the general path answers this. Keeps a symptom match in ``turn.preloaded``."""
+        request = turn.request
+        if not self._general_wanted(chain):
+            return False
+        if not classify.is_general(request.message, names, request.locale):
+            return False
+        # a complaint the symptom matcher knows is a bike question, never a cloud one
+        turn.preloaded = await self._symptom_step(request, names, turn.runner)
+        return turn.preloaded is None
+
+    async def _route(
+        self, turn: _Turn, chain: list[tuple[Provider, ModelUsed]], tools: list[ToolSpec]
+    ) -> Plan | None:
+        """Pick a tool by the router and, when it does not know, by the models of the chain."""
+        request, carry, locale = turn.request, turn.carry, turn.request.locale
+        names = {t.name for t in tools}
+        menu_tokens = budget.estimate_tokens(system_text(tools))
+
+        async def pre_llm() -> Plan | None:
+            if turn.preloaded is None:
+                turn.preloaded = await self._symptom_step(request, names, turn.runner)
+            return turn.preloaded[0] if turn.preloaded else None
+
+        def context_for(index: int) -> str:
+            ref = chain[index][1]
+            return self._assemble(ref, carry, menu_tokens, request.message).context
+
+        return await choose_tool(
+            [provider for provider, _ in chain],
+            tools,
+            request.message,
+            request.session_id,
+            locale,
+            pre_llm=pre_llm,
+            context_for=context_for,
+            embed_router=self._embed_router,
+        )
 
     def _general_wanted(self, chain: list[tuple[Provider, ModelUsed]]) -> bool:
         """General questions take their own path (never a cloud tool choice) when the cloud
