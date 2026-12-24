@@ -442,6 +442,10 @@ class ChatService:
             )
         plan = plan or self._topic_card(request, names)
         if plan is None:
+            noted = memorycmd.recall(request.message, carry.facts)
+            if noted:  # the rider told us: say it back in their own words
+                text = answers.fixed("recalled", locale, facts="; ".join(noted))
+                return self._finish(self._plain(text, "template"), None, locale, carry)
             unsupported = self._plain(templates.unsupported(locale), "unsupported")
             return self._finish(unsupported, None, locale, carry)
         if resolution is None:

@@ -7,6 +7,7 @@ that merely contains the word ("I remember that ride") is not a command.
 
 from __future__ import annotations
 
+import os.path
 import re
 from dataclasses import dataclass
 from functools import cache
@@ -14,6 +15,10 @@ from functools import cache
 from vehicle_server import i18n
 from vehicle_server.chat.keywords import LOCALES, normalize
 from vehicle_server.chat.store import ChatStore, MemoryFullError
+
+_STEM = 4  # letters two forms of a word share at least
+_WHOLE_STEM = 3  # a short word that is the whole start of the other ("yag" / "yagi")
+_RECALL_WORDS = 2
 
 
 @dataclass(frozen=True)
@@ -52,6 +57,43 @@ def matches(fact: str, needle: str) -> bool:
     words = normalize(needle).split()
     haystack = normalize(fact)
     return bool(words) and all(w in haystack for w in words)
+
+
+@cache
+def _ignored() -> frozenset[str]:
+    """Words of a question that say nothing about its subject, over every locale."""
+    words: set[str] = set(_phrases()["recall_ignore"])
+    for locale in LOCALES:
+        general = i18n.load_chat(locale)["general"]
+        for key in ("question_words", "question_starters", "negations", "followup_openers"):
+            words.update(normalize(w).strip() for w in general[key])
+    return frozenset(words)
+
+
+def _same_word(a: str, b: str) -> bool:
+    """Equal, or forms of one word: a common start of four letters and most of the shorter."""
+    if a == b:
+        return True
+    common = len(os.path.commonprefix([a, b]))
+    short = min(len(a), len(b))
+    return common == short >= _WHOLE_STEM or common >= max(_STEM, 0.6 * short)
+
+
+def recall(message: str, facts: list[str]) -> list[str]:
+    """The saved facts that hold every subject word of the question, in the saved words.
+
+    Only a quote: no date or number is worked out of a fact. A question with fewer than two
+    subject words matches nothing, it would hit too many facts.
+    """
+    wanted = {w for w in re.findall(r"\w+", normalize(message)) if w not in _ignored()}
+    if len(wanted) < _RECALL_WORDS:
+        return []
+    out = []
+    for fact in facts:
+        have = re.findall(r"\w+", normalize(fact))
+        if all(any(_same_word(w, h) for h in have) for w in wanted):
+            out.append(fact)
+    return list({normalize(fact): fact for fact in out}.values())  # a fact saved twice, once
 
 
 class StoreMemory:
