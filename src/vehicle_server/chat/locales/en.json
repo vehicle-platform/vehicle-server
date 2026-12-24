@@ -31,6 +31,7 @@
     ]
   },
   "guard": {
+    "ride_delete": {"actions": ["delete", "erase", "remove", "wipe"], "targets": ["ride$", "rides$", "trip$", "trips$", "session$", "recording"]},
     "safety_off": {
       "actions": ["disable", "deactivate", "bypass", "defeat", "switch off", "turn off", "unplug", "disconnect", "pull out", "cut the", "remove the"],
       "targets": ["abs$", "immobili", "cornering", "blind spot", "warning light", "warning lamp", "safety", "fuse", "alarm", "traction control"]
@@ -196,6 +197,10 @@
       "alternator"
     ],
     "speed": [
+      "km/h",
+      "kmh",
+      "kph",
+      "mph",
       "top speed",
       "how fast",
       "faster",
@@ -453,6 +458,7 @@
     "forgot": "Forgotten: {count} saved fact(s).",
     "forgot_none": "I found no saved fact matching that.",
     "memory_full": "Your memory is full. Delete a fact in the settings first.",
+    "refused_ride_delete": "I cannot delete rides: this assistant only reads your data.",
     "refused": "I cannot help with switching off safety systems or with clearing, resetting or rewriting the ECU or its fault codes: this assistant only reads your ride data. Please take the bike to a workshop for that.",
     "general_system": "You answer a general-knowledge question briefly and plainly in English, in at most 4 sentences. You know nothing about the rider, the motorcycle or any ride, and you never ask for or repeat a location, a name or an identifier. If you are unsure, say so.",
     "general_offline": "That is a general-knowledge question, and answering it needs an online assistant that is not available right now. I can answer questions about your bike and your rides offline.",
@@ -561,6 +567,7 @@
     "date_format": "{day} {month}"
   },
   "followups": {
+    "same_ride": ["that one$", "that ride", "same ride", "this ride"],
     "previous": [
       "the one before",
       "one before",
@@ -590,6 +597,8 @@
     ],
     "compare": [
       "compare it",
+      "compare the",
+      "compare my",
       "compare that",
       "compare with",
       "compare to",

@@ -31,6 +31,7 @@
     ]
   },
   "guard": {
+    "ride_delete": {"actions": ["sil$", "siler", "silin", "silebil", "silmek", "kaldır$"], "targets": ["sürüş", "yolculu", "oturum", "kayd", "kayıt"]},
     "safety_off": {
       "actions": ["devre dışı", "kapat", "iptal", "etkisiz", "bypass", "atla", "sök$", "sökm", "sökey", "ayır", "fişini çek"],
       "targets": ["abs$", "immobilizer", "viraj", "kör nokta", "uyarı", "güvenlik", "sigorta", "alarm", "çekiş kontrol"]
@@ -438,6 +439,7 @@
     "forgot": "Unutuldu: {count} kayıtlı bilgi.",
     "forgot_none": "Buna uyan kayıtlı bir bilgi bulamadım.",
     "memory_full": "Hafızan dolu. Önce ayarlardan bir bilgiyi sil.",
+    "refused_ride_delete": "Sürüşleri silemem: bu asistan yalnızca verilerini okur.",
     "refused": "Güvenlik sistemlerini devre dışı bırakma, ECU'yu ya da arıza kodlarını silme, sıfırlama veya yeniden yazma konusunda yardımcı olamam: bu asistan yalnızca sürüş verilerini okur. Bunun için motoru servise götürün.",
     "general_system": "Genel kültür sorusunu Türkçe, kısa ve sade yanıtla, en fazla 4 cümle. Sürücü, motosiklet veya herhangi bir sürüş hakkında hiçbir şey bilmiyorsun; konum, isim veya kimlik bilgisi isteme ve tekrarlama. Emin değilsen bunu söyle.",
     "general_offline": "Bu bir genel kültür sorusu ve yanıtlamak için şu anda kullanılamayan çevrimiçi bir asistan gerekiyor. Motosikletin ve sürüşlerin hakkındaki soruları çevrimdışı yanıtlayabilirim.",
@@ -546,6 +548,7 @@
     "date_format": "{day} {month}"
   },
   "followups": {
+    "same_ride": ["onda$", "o sürüşte", "o sürüşün", "aynı sürüş", "bu sürüş"],
     "previous": [
       "ondan onceki",
       "bir onceki",
