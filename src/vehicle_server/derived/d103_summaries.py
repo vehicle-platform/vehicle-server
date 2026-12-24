@@ -362,9 +362,10 @@ def _steady_runs(env: SummaryEnv, gear_of=None) -> list[tuple[list[tuple[int, fl
     runs: list[tuple[list[tuple[int, float]], int]] = []
     run: list[tuple[int, float]] = []
     run_gear = 0
+    low = high = 0.0  # of the run, kept up to date: an hour of cruising is one long run
 
     def close() -> None:
-        if run and run[-1][0] - run[0][0] >= duration and min(v for _, v in run) > minimum:
+        if run and run[-1][0] - run[0][0] >= duration and low > minimum:
             runs.append((list(run), run_gear))
 
     previous: int | None = None
@@ -380,14 +381,13 @@ def _steady_runs(env: SummaryEnv, gear_of=None) -> list[tuple[list[tuple[int, fl
             close()
             run = []
             continue
-        if run and (
-            gear != run_gear
-            or max(max(x for _, x in run), v) - min(min(x for _, x in run), v) > spread
-        ):
+        if run and (gear != run_gear or max(high, v) - min(low, v) > spread):
             close()
             run = []
-        if not run:
-            run_gear = gear
+        if run:
+            low, high = min(low, v), max(high, v)
+        else:
+            run_gear, low, high = gear, v, v
         run.append((t, v))
     close()
     return runs

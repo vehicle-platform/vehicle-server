@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 import pytest
 
 from vehicle_server.defs import vehicle_derived
-from vehicle_server.derived import engine, summary
+from vehicle_server.derived import d103_summaries, engine, summary
 from vehicle_server.gps_fix import fix_values_by_name
 
 from .derived_helpers import FakeInputs, const_series, patch_const, ramp
@@ -473,3 +474,42 @@ def test_tester_nrc78_count_missing_sensor_and_saturation():
     assert entry["missing"] == ["sensor.tester_rtt_did"]
     big = _nrc78([(0, 1.0, 0.0), (100, 1.0, 100000.0)])
     assert _value(_run(big), "ride_tester_nrc78_count") == (65535.0, None)
+
+
+class _SteadyEnv:
+    """The three constants and the one feed `_steady_runs` reads."""
+
+    def __init__(self, speeds: list[float]) -> None:
+        self.speed = SimpleNamespace(
+            times=[i * 100 for i in range(len(speeds))], values=speeds, stale_after_ms=1000
+        )
+
+    def const(self, name: str) -> float:
+        return {
+            "const.derived_steady_speed_spread_kmh": 3.0,
+            "const.derived_steady_min_duration_ms": 1000.0,
+            "const.derived_calibration_speed_min_kmh": 30.0,
+        }[name]
+
+    def feed(self, _name: str) -> SimpleNamespace:
+        return self.speed
+
+
+def test_a_steady_run_compares_with_its_own_extremes_only():
+    # 80 -> 83 fits the spread of 3; 84 breaks it, and the next run starts at 84, not at 80
+    speeds = [80.0] * 11 + [83.0] * 5 + [84.0] * 11 + [86.5] * 5 + [87.5] * 11
+    runs = [run for run, _gear in d103_summaries._steady_runs(_SteadyEnv(speeds))]
+    assert [(run[0][1], run[-1][1], len(run)) for run in runs] == [
+        (80.0, 83.0, 16),
+        (84.0, 86.5, 16),
+        (87.5, 87.5, 11),
+    ]
+
+
+def test_a_steady_run_ends_at_the_minimum_speed():
+    assert d103_summaries._steady_runs(_SteadyEnv([32.0] * 20 + [30.0] * 5)) == []
+
+
+def test_an_hour_of_cruising_is_one_run():
+    runs = d103_summaries._steady_runs(_SteadyEnv([100.0, 101.0] * 18_000))
+    assert [len(run) for run, _gear in runs] == [36_000]
