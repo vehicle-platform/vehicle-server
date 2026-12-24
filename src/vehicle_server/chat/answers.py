@@ -304,6 +304,7 @@ _STORED = {
     "start_temp": "ride_start_coolant_temp",
     "end_temp": "ride_end_coolant_temp",
     "intensity": "ride_aggressiveness_score",
+    "speedometer": "speedometer_error",
 }
 
 

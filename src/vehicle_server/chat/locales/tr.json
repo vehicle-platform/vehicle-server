@@ -153,6 +153,7 @@
     "requests": ["nasıl", "bana", "benim", "yap", "lütfen", "istiyorum", "ihtiyacım", " ve ", " sonra ", " ama "]
   },
   "routes": {
+    "speedometer": ["hız gösterge", "kilometre saati", "göstergem doğru"],
     "explain": [
       "neden",
       "niye",
@@ -410,6 +411,8 @@
     "stat_mean": "ortalama {v}",
     "stat_max": "en yüksek {v}",
     "stats": "{label}: {pieces}.",
+    "ride_stored_speedometer": "GPS'e göre hız göstergesi hatası",
+    "ride_stored_no_gps": "{label}: bu sürüşte kayıtlı değer yok. Bunun için GPS verisi gerekiyor.",
     "ride_stored": "{label}: {value}.",
     "ride_stored_missing": "{label}: bu sürüşte kayıtlı değer yok.",
     "ride_stored_score": "100 üzerinden {value}",
