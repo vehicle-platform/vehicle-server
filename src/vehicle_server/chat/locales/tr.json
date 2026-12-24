@@ -153,6 +153,8 @@
     "requests": ["nasıl", "bana", "benim", "yap", "lütfen", "istiyorum", "ihtiyacım", " ve ", " sonra ", " ama "]
   },
   "routes": {
+    "speedometer": ["hız gösterge", "kilometre saati", "göstergem doğru"],
+    "tank": ["depoda", "depom", "yakıt seviye", "benzin seviye", "yakıt kaldı", "benzin kaldı", "benzinim var", "yakıtım var"],
     "explain": [
       "neden",
       "niye",
@@ -238,6 +240,11 @@
       "surede",
       "ne kadar suren"
     ],
+    "shifts": ["kaç kere vites", "kaç kez vites", "kaç defa vites", "kaç vites değiş", "vites değiştirme sayı"],
+    "start_temp": ["başlangıç sıcaklı", "başlangıçta sıcaklık", "başlangıçta hararet", "başlarken sıcaklık", "başlarken hararet", "soğukken mi başla"],
+    "end_temp": ["bitiş sıcaklı", "sonunda sıcaklık", "sonunda hararet", "biterken hararet", "biterken sıcaklık"],
+    "intensity": ["sert sür", "sert mi sür", "sertliğ", "agresif"],
+    "fuel_use": ["yakıt tüket", "benzin tüket", "tüketim", "ne kadar yakıt", "ne kadar benzin", "kaç litre", "yakıt harca", "benzin harca", "yakıt yak", "benzin yak"],
     "fuel": [
       "yakit",
       "benzin"
@@ -270,6 +277,12 @@
       "isaret"
     ],
     "symptom": [
+      "tüketimi arttı",
+      "tüketimim arttı",
+      "tüketimi yükseldi",
+      "çok yakıt yak",
+      "çok benzin yak",
+      "fazla yakıyor",
       "ses yap",
       "gurultu",
       "takirti",
@@ -399,6 +412,14 @@
     "stat_mean": "ortalama {v}",
     "stat_max": "en yüksek {v}",
     "stats": "{label}: {pieces}.",
+    "ride_stored_speedometer": "GPS'e göre hız göstergesi hatası",
+    "ride_stored_no_gps": "{label}: bu sürüşte kayıtlı değer yok. Bunun için GPS verisi gerekiyor.",
+    "ride_stored": "{label}: {value}.",
+    "ride_stored_missing": "{label}: bu sürüşte kayıtlı değer yok.",
+    "ride_stored_score": "100 üzerinden {value}",
+    "fuel_use_both": "{used} yakıt kullandın, ortalama {per}.",
+    "fuel_use_one": "Yakıt: {used}.",
+    "fuel_use_missing": "Bu sürüşün yakıt tüketimi kayıtlı değil: motor yakıt akışını bildirmedi.",
     "ride_distance": "{value} sürdün.",
     "ride_time": "Sürüşün {value} sürdü.",
     "ride_stop_count": "{value} kez durdun.",

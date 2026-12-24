@@ -298,10 +298,56 @@ def _card(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None
     return " ".join(lines) or None
 
 
+# router topic -> the stored ride value that answers it, with its label from the rider table
+_STORED = {
+    "shifts": "ride_shift_count",
+    "start_temp": "ride_start_coolant_temp",
+    "end_temp": "ride_end_coolant_temp",
+    "intensity": "ride_aggressiveness_score",
+    "speedometer": "speedometer_error",
+}
+
+
+def _stored(name: str, result: dict[str, Any], locale: i18n.Locale) -> str | None:
+    speedometer = name == "speedometer_error"
+    label = (
+        fixed("ride_stored_speedometer", locale)
+        if speedometer
+        else rider_text.label(name, locale) or str(_texts(locale)["generic_signal"])
+    )
+    entry = values_by_name(result).get(name)
+    if entry is None:
+        key = "ride_stored_no_gps" if speedometer else "ride_stored_missing"
+        missing = fixed(key, locale, label=label)
+        return missing if result.get("signals") else None
+    if name == "ride_aggressiveness_score":  # 0 to 100 without a unit: say of what
+        text = fixed("ride_stored_score", locale, value=i18n.format_decimal(entry[0], 0, locale))
+    else:
+        text = rider_text.format_value(name, entry[0], entry[1], locale)
+    return fixed("ride_stored", locale, label=label, value=text)
+
+
+def _fuel_use(result: dict[str, Any], locale: i18n.Locale) -> str | None:
+    """Litres used and the consumption of the ride. Missing in the stored summary: said so,
+    never answered with the fuel trim."""
+    values = values_by_name(result)
+    found = [values[n] for n in ("ride_fuel_used", "ride_fuel_consumption") if n in values]
+    texts = [_num(value, unit, locale).replace("/100km", "/100 km") for value, unit in found]
+    if len(texts) == 2:
+        return fixed("fuel_use_both", locale, used=texts[0], per=texts[1])
+    if texts:
+        return fixed("fuel_use_one", locale, used=texts[0])
+    return fixed("fuel_use_missing", locale) if result.get("signals") else None
+
+
 def _ride(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None:
     if plan.focus == "summary":
         values = {name: v[0] for name, v in values_by_name(result).items()}
         return rider_text.ride_sentence(values, locale)
+    if plan.focus == "fuel_use":
+        return _fuel_use(result, locale)
+    if plan.focus in _STORED:
+        return _stored(_STORED[plan.focus], result, locale)
     key = {
         "distance": "ride_distance",
         "time": "ride_time",
