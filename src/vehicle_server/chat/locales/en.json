@@ -154,6 +154,8 @@
     "openers": ["what is", "what are", "what's", "what does", "explain", "define", "tell me about"],
     "requests": ["how", "way to", "steps", "procedure", "method", "command", "guide", "tutorial", "instruction", "can you", "could you", "would you", "please", "for me", "my ", "i want", "i need", "let me", "let's", "should i", "do it", "take to", "need to", " and ", " then ", " but "]
   },
+  "ride_question_starters": ["did", "was", "were"],
+  "value_questions": ["how", "what", "which", "when did", "when was", "average", "highest", "lowest"],
   "routes": {
     "explain": [
       "why$",
