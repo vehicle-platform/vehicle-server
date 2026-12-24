@@ -20,6 +20,7 @@ No `from __future__ import annotations`: FastAPI resolves the route annotations 
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator, Callable
 from typing import Annotated, Any
 
@@ -29,6 +30,7 @@ from fastapi.responses import StreamingResponse
 from vehicle_server import i18n
 from vehicle_server.accounts import AccountStore
 from vehicle_server.alerts.service import AlertService, SseSubscriber
+from vehicle_server.auth import is_user, resolve_token, username_of
 from vehicle_server.config import Settings
 from vehicle_server.errors import AUTHED, error_responses
 from vehicle_server.notifications_api import scope_devices
@@ -59,21 +61,36 @@ async def event_stream(
     sub: SseSubscriber,
     is_disconnected: Callable[[], Any],
     heartbeat_s: float = HEARTBEAT_PERIOD_S,
+    still_allowed: Callable[[], bool] | None = None,
 ) -> AsyncIterator[str]:
-    """Yields SSE frames until the client leaves or the service closes the stream."""
+    """Yields SSE frames until the client leaves or the service closes the stream.
+
+    `still_allowed` runs (in a thread) at least every `heartbeat_s` and before a later event is
+    sent; False ends the stream, so a logged-out or disabled user stops receiving alerts.
+    """
     counter = 0
+    checked = time.monotonic()
+
+    async def allowed() -> bool:
+        return still_allowed is None or await asyncio.to_thread(still_allowed)
+
     try:
         yield HEARTBEAT_FRAME
         while True:
             try:
                 item = await asyncio.wait_for(sub.queue.get(), heartbeat_s)
             except TimeoutError:
-                if await is_disconnected():
+                if await is_disconnected() or not await allowed():
                     return
+                checked = time.monotonic()
                 yield HEARTBEAT_FRAME
                 continue
             if item is None:  # shutdown
                 return
+            if time.monotonic() - checked >= heartbeat_s:
+                if not await allowed():
+                    return
+                checked = time.monotonic()
             counter += 1
             yield sse_frame(item, counter)
     finally:
@@ -101,8 +118,19 @@ def build_router(require_token: Callable[..., str], settings: Settings) -> APIRo
             raise HTTPException(
                 status_code=429, detail="too many alert streams", headers={"Retry-After": "5"}
             )
+
+        def still_allowed() -> bool:
+            token = request.headers.get("authorization", "").partition(" ")[2]
+            if caller != resolve_token(
+                token, settings.api_token, settings.device_tokens, accounts.user_from_token
+            ):
+                return False
+            owned = accounts.devices_of(username_of(caller)) if is_user(caller) else frozenset()
+            sub.device_ids = scope_devices(caller, settings, accounts, owned)
+            return True
+
         return StreamingResponse(
-            event_stream(service, sub, request.is_disconnected),
+            event_stream(service, sub, request.is_disconnected, still_allowed=still_allowed),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
