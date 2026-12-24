@@ -420,6 +420,7 @@
     "ride_distance": "You rode {value}.",
     "ride_time": "Your ride took {value}.",
     "ride_stop_count": "You stopped {value} times.",
+    "ride_stop_count_one": "You stopped {value} time.",
     "ride_idle_time": "You spent {value} idling.",
     "ride_warmup_time": "The engine took {value} to warm up.",
     "compare": "{label}: {day_a} average {mean_a}, highest {max_a}; {day_b} average {mean_b}, highest {max_b}.",

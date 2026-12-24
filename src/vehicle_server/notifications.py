@@ -124,7 +124,7 @@ def render_alert_body(
         sustain_text = i18n.format_decimal(sustain, 2, locale, strip=True)
         return str(texts["absent"]).format(signal=params["signal"], sustain=sustain_text)
     val = i18n.format_decimal(float(params["value"]), 1, locale)
-    unit = str(params.get("unit", ""))
+    unit = rider_text.display_unit(str(params.get("unit", "")))
     text = str(texts["measured"]).format(value=val, unit=unit)
     threshold = params.get("threshold")
     if isinstance(threshold, (int, float)) and not isinstance(threshold, bool):

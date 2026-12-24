@@ -402,6 +402,7 @@
     "ride_distance": "{value} sürdün.",
     "ride_time": "Sürüşün {value} sürdü.",
     "ride_stop_count": "{value} kez durdun.",
+    "ride_stop_count_one": "{value} kez durdun.",
     "ride_idle_time": "Rölantide {value} kaldın.",
     "ride_warmup_time": "Motorun ısınması {value} sürdü.",
     "compare": "{label}: {day_a} ortalama {mean_a}, en yüksek {max_a}; {day_b} ortalama {mean_b}, en yüksek {max_b}.",
