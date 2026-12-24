@@ -404,6 +404,8 @@ Before the LLM tool choice, the deterministic `check_symptom` runs on a question
 matched; a non-empty `matched` list is used (entries of `kind: data_only` are rendered as values
 only, never as a cause), then a data card by topic, then the unsupported answer.
 
+**Named day:** a question about one ride that names a day (`yesterday`, `22 December`, an ISO date; `chat/dayref.py`, words in the locale section `days`) is answered for that day, never for the newest ride instead. Days are UTC days of the ride start; a day without a year is the newest one that is not in the future. Without a ride on that day the answer says so and names the newest ride's date; with several it uses the newest and says how many there are. Periods ("since yesterday") and symptoms are left to the other rules.
+
 **Explain mode (D-131, T57):** a why / what-does-it-mean / is-it-normal question about a reading (explicit, or a follow-up to a data answer through the conversation state) routes to vehicle-mcp `explain_context` (`router.explain_plan`, `followup._explain`, keywords in the locale `routes.explain` lists). `chat/explain.py` renders the result as a fixed template of at most 3 sentences (reading, rank against previous rides, references with status and source, ride conditions, possible causes, the stop instruction when `advise_stop`); a provider whose model passes `explain.prose_allowed` gets a compact payload (at most 500 tokens, least relevant parts dropped first, no rider-written text) and its text goes through the number guard, a never-reassure filter and the stop instruction.
 
 ### Streaming (`POST /chat/stream`, T80)

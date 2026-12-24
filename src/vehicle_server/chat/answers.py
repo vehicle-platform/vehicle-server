@@ -101,9 +101,13 @@ def ride_label(iso_date: str, locale: i18n.Locale) -> str:
     return str(texts["date_format"]).format(day=day, month=month)
 
 
-def with_assumed(answer: str, iso_date: str, locale: i18n.Locale) -> str:
-    """Names the ride an answer assumed from the conversation state (D-128 item 2)."""
-    return fixed("assumed", locale, date=ride_label(iso_date, locale), answer=answer)
+def with_assumed(answer: str, iso_date: str, locale: i18n.Locale, rides: int = 1) -> str:
+    """Names the ride an answer assumed from the conversation state (D-128 item 2) or took from
+    the day in the question; `rides` > 1 says that it is the newest of that day."""
+    label = ride_label(iso_date, locale)
+    if rides > 1:
+        return fixed("assumed_newest", locale, date=label, count=rides, answer=answer)
+    return fixed("assumed", locale, date=label, answer=answer)
 
 
 def with_relaxed(answer: str, key: str, iso_date: str, locale: i18n.Locale) -> str:
