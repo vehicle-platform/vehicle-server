@@ -27,6 +27,7 @@ from vehicle_server.chat import (
     redact,
     related,
     research,
+    smalltalk,
     templates,
 )
 from vehicle_server.chat import state as convstate
@@ -154,6 +155,10 @@ def _no_samples(result: Any) -> bool:
     """A `compute_signal_stats` result over no sample at all."""
     samples = result.get("samples") if isinstance(result, dict) else None
     return isinstance(samples, dict) and samples.get("value") == 0
+
+
+# tools that answer with readings of a stored ride
+_READING_TOOLS = frozenset({"compute_signal_stats", "get_data_card"})
 
 
 @dataclass
@@ -345,11 +350,16 @@ class ChatService:
             return await self._general(turn, chain)
         response = await self._phrase(request, plan, result, chain, carry, researcher)
         response.sources = sources
+        not_live = plan.tool in _READING_TOOLS and smalltalk.asks_now(request.message)
+        if not_live and turn.assumed is None:
+            turn.assumed = convstate.date_of_session(plan.arguments.get("session_id"))
         if turn.relaxed is not None:
             date = turn.assumed or ""
             response.answer = answers.with_relaxed(response.answer, turn.relaxed, date, locale)
         elif turn.assumed is not None:
             response.answer = answers.with_assumed(response.answer, turn.assumed, locale)
+        if not_live:
+            response.answer = answers.fixed("not_live", locale, answer=response.answer)
         return self._finish(response, plan, locale, carry, runner_rides=turn.rides)
 
     async def _call_relaxed(self, turn: _Turn, plan: Plan) -> tuple[Plan, Any]:
@@ -393,6 +403,10 @@ class ChatService:
         request, carry, locale = turn.request, turn.carry, turn.request.locale
         if guard.refuses(request.message):  # before any tool: no data answer to such a request
             text = answers.fixed("refused", locale)
+            return self._finish(self._plain(text, "template"), None, locale, carry)
+        talk = smalltalk.kind_of(request.message)
+        if talk is not None:
+            text = answers.fixed(f"talk_{talk}", locale)
             return self._finish(self._plain(text, "template"), None, locale, carry)
         names = {t.name for t in tools}
         resolution = (
