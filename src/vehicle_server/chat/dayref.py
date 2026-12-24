@@ -24,15 +24,15 @@ from vehicle_server.chat.planner import Plan
 from vehicle_server.chat.router import DATE_FIND, SESSION_ID_FIND, route
 
 _LEAP_CYCLE = 8  # years to look back for a day without a year (29 February)
-_PROBE_ID = "00000000-000000-0000"
+PROBE_ID = "00000000-000000-0000"
 
 
 @cache
-def _load() -> dict[str, tuple[str, ...]]:
+def day_words() -> dict[str, tuple[str, ...]]:
     merged: dict[str, list[str]] = {}
     for locale in LOCALES:
         for rule, words in i18n.load_chat(locale)["days"].items():
-            if rule != "months":
+            if rule not in ("months", "last_days"):
                 merged.setdefault(rule, []).extend(normalize(w).strip() for w in words)
     return {rule: tuple(words) for rule, words in merged.items()}
 
@@ -76,7 +76,7 @@ def named_day(message: str, today: date) -> date | None:
     """The one day the message names, else None."""
     if SESSION_ID_FIND.search(message):
         return None
-    text, words, carried = normalize(message), _load(), load_followups()
+    text, words, carried = normalize(message), day_words(), load_followups()
     if has_word(text, words["period"]) or any(
         has_word(text, carried[rule]) for rule in ("compare", "previous", "next")
     ):
@@ -103,10 +103,10 @@ def named_day(message: str, today: date) -> date | None:
     return days.pop() if len(days) == 1 else None
 
 
-def _plan(message: str, sid: str, names: set[str], locale: i18n.Locale) -> Plan | None:
+def plan_on(message: str, sid: str, names: set[str], locale: i18n.Locale) -> Plan | None:
     plan = route(message, names, sid, locale)
     text = normalize(message)
-    if plan is None and has_word(text, _load()["ride"]) and "get_ride_summary" in names:
+    if plan is None and has_word(text, day_words()["ride"]) and "get_ride_summary" in names:
         return Plan("get_ride_summary", {"session_id": sid}, "summary")
     return plan
 
@@ -126,11 +126,11 @@ async def resolve(
     if day is None:
         return None
     # Which ride does not matter yet: only whether the question is about one ride.
-    probe = _plan(message, _PROBE_ID, tool_names, locale)
+    probe = plan_on(message, PROBE_ID, tool_names, locale)
     if probe is None or probe.tool == "check_symptom":
         return None
     counting = probe.tool == "list_sessions"
-    if not counting and probe.arguments.get("session_id") != _PROBE_ID:
+    if not counting and probe.arguments.get("session_id") != PROBE_ID:
         return None
     rides = await list_rides()
     if not rides:
@@ -147,5 +147,5 @@ async def resolve(
         key = "day_rides_one" if len(on_day) == 1 else "day_rides"
         return Resolution(None, "", iso, key, {"date": label, "count": len(on_day)})
     sid = on_day[0][0]
-    plan = _plan(message, sid, tool_names, locale)
+    plan = plan_on(message, sid, tool_names, locale)
     return Resolution(plan, sid, iso, rides_on_day=len(on_day))

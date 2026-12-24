@@ -45,6 +45,15 @@ TEMPLATE_TOOLS = frozenset(
     }
 )
 MAX_LLM_TOKENS = 120
+# A question about a period (`period.py`): topic -> the stored ride value that adds up over
+# rides. The plan's focus is the prefix + the topic, or the prefix + "sessions" for a count.
+PERIOD_FOCUS = "period_"
+PERIOD_VALUES = {
+    "distance": "ride_distance",
+    "time": "ride_time",
+    "idle": "ride_idle_time",
+    "stops": "ride_stop_count",
+}
 MAX_MARKS_SHOWN = 5
 MAX_MARK_NOTE_CHARS = 80
 _INTERNAL = re.compile(
@@ -318,6 +327,51 @@ def _ride(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None
         return None
     text = rider_text.format_value(key, entry[0], entry[1], locale)
     return str(_texts(locale)[key]).format(value=text)
+
+
+def period_bounds(start: str, end: str, locale: i18n.Locale) -> dict[str, str]:
+    """`1 Dec` and `24 Dec`; with the years when they differ."""
+    labels = [ride_label(d, locale) for d in (start, end)]
+    if start[:4] != end[:4]:
+        labels = [f"{label} {d[:4]}" for label, d in zip(labels, (start, end), strict=True)]
+    return {"start": labels[0], "end": labels[1]}
+
+
+def _period(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None:
+    """The rides of the period and, for a value that adds up, its sum over the rides that
+    have it. A sum over some of the rides only says so."""
+    count, sessions = result.get("count"), result.get("sessions")
+    if not isinstance(count, int) or not isinstance(sessions, list):
+        return None
+    bounds = period_bounds(
+        str(result.get("start_utc"))[:10], str(result.get("end_utc"))[:10], locale
+    )
+    if count == 0:
+        return fixed("period_none", locale, **bounds)
+    rides = fixed(
+        "period_rides_one" if count == 1 else "period_rides", locale, count=count, **bounds
+    )
+    name = PERIOD_VALUES.get((plan.focus or "").removeprefix(PERIOD_FOCUS))
+    if name is None:
+        return f"{rides}."
+    found = []
+    for session in sessions:
+        ride = session.get("ride") if isinstance(session, dict) else None
+        value = (ride.get("values") or {}).get(name) if isinstance(ride, dict) else None
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            found.append(float(value))
+    if not found:
+        return f"{rides}. {fixed('period_no_value', locale)}"
+    total = rider_text.format_value(name, sum(found), None, locale)
+    key = "period_total" if len(found) == count else "period_total_some"
+    return fixed(
+        key, locale, rides=rides, total=total, topic=_period_topic(name, locale), known=len(found)
+    )
+
+
+def _period_topic(name: str, locale: i18n.Locale) -> str:
+    label = rider_text.label(name, locale) or name
+    return label[:1].lower() + label[1:]
 
 
 def _compare(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None:
@@ -663,6 +717,8 @@ def render(plan: Plan, result: Any, locale: i18n.Locale) -> str | None:
         return _symptom(result, locale)
     if tool == "search_knowledge":
         return _knowledge(result, locale)
+    if tool == "query_ride_history" and (plan.focus or "").startswith(PERIOD_FOCUS):
+        return _period(plan, result, locale)
     if tool == "query_ride_history" and _is_num(result.get("count")):
         return str(texts["history"]).format(
             count=result["count"],

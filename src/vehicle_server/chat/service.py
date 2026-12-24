@@ -26,6 +26,7 @@ from vehicle_server.chat import (
     knowledge,
     memorycmd,
     offline_general,
+    period,
     redact,
     related,
     research,
@@ -409,13 +410,9 @@ class ChatService:
         resolution: followup.Resolution | None = None
         if "list_sessions" in names:
             if request.session_id is None:
-                resolution = await dayref.resolve(
-                    request.message,
-                    names,
-                    turn.list_rides,
-                    self._today(),
-                    locale,
-                    MAX_RIDES_LISTED,
+                asked = (request.message, names, turn.list_rides, self._today(), locale)
+                resolution = await dayref.resolve(*asked, MAX_RIDES_LISTED) or await period.resolve(
+                    *asked, MAX_RIDES_LISTED
                 )
             if resolution is None:
                 resolution = await followup.resolve(
