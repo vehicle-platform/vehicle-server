@@ -21,7 +21,17 @@ from vehicle_server.chat.planner import Plan
 from vehicle_server.marks import MARK_KINDS
 
 # Rider-readable unit text and decimals per tool unit.
-_UNITS = {"degC": " °C", "V": " V", "km/h": " km/h", "rpm": " rpm", "%": " %", "kPa": " kPa"}
+_UNITS = {
+    "degC": " °C",
+    "degC/min": " °C/min",
+    "V": " V",
+    "km/h": " km/h",
+    "rpm": " rpm",
+    "%": " %",
+    "kPa": " kPa",
+    "enum": "",
+    "ratio": "",
+}
 _DECIMALS = {"degC": 1, "V": 2, "km/h": 1, "rpm": 0, "%": 1, "kPa": 1}
 # Phrased by the LLM (then filtered); everything else answers from templates. The ride
 # summary overview is template-first too: the stored values already make a correct sentence
@@ -161,7 +171,7 @@ def _pieces(
     pieces = []
     for part in order:
         entry = values.get(f"{prefix}_{part}")
-        if entry is not None:
+        if entry is not None and not (part == "mean" and entry[1] == "enum"):  # no mean gear
             pieces.append(texts[f"stat_{part}"].format(v=_num(entry[0], entry[1], locale)))
     return ", ".join(pieces) or None
 
@@ -218,7 +228,8 @@ def _rider_label(
         if mapped is not None:
             return mapped
     if isinstance(raw_label, str) and not _is_raw_identifier(raw_label):
-        return raw_label.strip()
+        text = raw_label.strip()
+        return text[:1].upper() + text[1:]
     return str(texts["generic_signal"])
 
 
@@ -391,12 +402,26 @@ def _data_only_text(entries: list[Any], locale: i18n.Locale) -> str | None:
     """Values only, for entries without a confirmed description: never a cause."""
     pieces: list[str] = []
     for entry in entries:
-        for name, value, unit, raw_label in _labelled_values(entry):
+        values = _labelled_values(entry)
+        by_name = {name: (value, unit) for name, value, unit, _ in values}
+        grouped: set[str] = set()
+        for name, value, unit, raw_label in values:
+            stem = next((name.removesuffix(x) for x in _STAT_SUFFIXES if name.endswith(x)), name)
+            if stem in grouped:
+                continue
+            stats = _pieces(by_name, stem, (), locale)
+            if stats is not None:  # the label of one value ends in its statistic: "... minimum"
+                raw_label = stem.replace("_", " ").replace(".", " ").capitalize()
             label = _rider_label(name, raw_label, None, locale)
-            pieces.append(f"{label} {_num(value, unit, locale)}")
+            if stats is None:
+                pieces.append(f"{label} {_num(value, unit, locale)}")
+                continue
+            # One signal, several statistics: bare numbers would not say which is which.
+            grouped.add(stem)
+            pieces.append(f"{label}: {stats}")
     if not pieces:
         return None
-    return fixed("symptom_data", locale, items=", ".join(pieces[:6]))
+    return fixed("symptom_data", locale, items="; ".join(pieces[:6]))
 
 
 def _knowledge(result: dict[str, Any], locale: i18n.Locale) -> str:
@@ -626,7 +651,9 @@ def _fault_entry(result: dict[str, Any], locale: i18n.Locale) -> str | None:
     )
     fid = str(entry.get("id") or "").strip()
     text = str(texts["fault"]).format(id=fid, root_cause=cause) if fid else cause
-    return f"{text} {texts['stop']}" if entry.get("advise_stop") is True else text
+    if entry.get("advise_stop") is not True:
+        return text
+    return f"{text.rstrip('.')}. {texts['stop']}"
 
 
 def _explain(result: dict[str, Any], locale: i18n.Locale) -> str:
