@@ -398,3 +398,15 @@ def test_url_selects_mqtt_source_and_conflicts_with_mock(settings, monkeypatch) 
     assert create_app(on).state.live_hub.source == "mqtt"
     with pytest.raises(ValueError):
         create_app(dataclasses.replace(on, live_source="mock"))
+
+
+def test_live_signals_carry_the_vss_unit() -> None:
+    hub = LiveHub()
+    units: list[tuple[str, str]] = []
+    hub.taps.append(lambda batch: units.extend((s.name, s.unit) for s in batch.signals))
+    ingest = mqtt_live.LiveIngest(mqtt_live.LiveCache(), hub)
+    assert ingest.handle(f"vehicle/pi/live/{COOLANT}", _j(ts=1, value=90.0))
+    assert ingest.handle(f"vehicle/pi/live/{COOLANT_FLAG}", _j(ts=2, value=True))
+    assert ingest.handle("vehicle/pi/state", _j(**{RPM: 2000}))
+    assert units == [(COOLANT, "Celsius"), (COOLANT_FLAG, ""), (RPM, "rpm")]
+    assert t.unit("Vehicle.NotMapped") == ""

@@ -155,6 +155,7 @@ class LiveIngest:
             DecodedSignalDto(
                 name=name,
                 value=values[name],
+                unit=topics.unit(name),
                 timestamp_us=now_us,
                 is_valid=self.cache.is_valid(device_id, name),
             )
@@ -169,6 +170,7 @@ class LiveIngest:
             DecodedSignalDto(
                 name=name,
                 value=values[name],
+                unit=topics.unit(name),
                 timestamp_us=ts_ms * 1000,
                 is_valid=self.cache.is_valid(device_id, name),
             )

@@ -35,8 +35,8 @@ HTTP bulk upload is unchanged. MQTT 5, QoS 1 everywhere.
 - `state` carries no age, so it never makes a signal look fresh: only values that differ from
   the cached ones go to `/ws/live` and the alert engine, and none of a retained replay does.
 - `/ws/live` clients get `{"type": "batch", "payload": {"timestamp_us", "signals":
-  [{"name": <VSS path>, "value", "timestamp_us"}], "device_id", ...}}`; the heartbeat `source`
-  is `mqtt`.
+  [{"name": <VSS path>, "value", "unit", "timestamp_us", "is_valid"}], "device_id", ...}}`; `unit`
+  is the VSS unit of the defs (empty when the signal has none). The heartbeat `source` is `mqtt`.
 
 - Validity: a value whose flag (`Vehicle.Motorcycle.Validity.*`, the `<NAME>_VALID` CAN signal) was
   last received as `false` is forwarded with `is_valid: false`, and the in-ride alerts ignore it.
