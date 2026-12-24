@@ -391,12 +391,24 @@ def _data_only_text(entries: list[Any], locale: i18n.Locale) -> str | None:
     """Values only, for entries without a confirmed description: never a cause."""
     pieces: list[str] = []
     for entry in entries:
-        for name, value, unit, raw_label in _labelled_values(entry):
+        values = _labelled_values(entry)
+        by_name = {name: (value, unit) for name, value, unit, _ in values}
+        grouped: set[str] = set()
+        for name, value, unit, raw_label in values:
+            stem = next((name.removesuffix(x) for x in _STAT_SUFFIXES if name.endswith(x)), name)
+            if stem in grouped:
+                continue
             label = _rider_label(name, raw_label, None, locale)
-            pieces.append(f"{label} {_num(value, unit, locale)}")
+            stats = _pieces(by_name, stem, (), locale)
+            if stats is None:
+                pieces.append(f"{label} {_num(value, unit, locale)}")
+                continue
+            # One signal, several statistics: bare numbers would not say which is which.
+            grouped.add(stem)
+            pieces.append(f"{label}: {stats}")
     if not pieces:
         return None
-    return fixed("symptom_data", locale, items=", ".join(pieces[:6]))
+    return fixed("symptom_data", locale, items="; ".join(pieces[:6]))
 
 
 def _knowledge(result: dict[str, Any], locale: i18n.Locale) -> str:
