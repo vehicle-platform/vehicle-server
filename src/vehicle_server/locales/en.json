@@ -21,7 +21,7 @@
       "clutch_slip_ratio": "Clutch slip",
       "coolant_rate": "Coolant temperature change",
       "clutch_state": "Clutch state",
-      "gearbox_ratio_measured": "Measured gear ratio",
+      "gearbox_ratio_measured": "Gearbox ratio",
       "gear_estimate": "Estimated gear",
       "charging_ripple": "Charging voltage ripple",
       "battery_rest_voltage": "Battery voltage at rest",
