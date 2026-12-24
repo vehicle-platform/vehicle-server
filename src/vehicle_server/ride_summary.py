@@ -335,7 +335,10 @@ def parse_utc_bound(value: str, *, end: bool) -> dt.datetime:
         raise BadRideQuery(f"invalid ISO 8601 date or timestamp: {value}") from exc
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=dt.UTC)
-    return parsed.astimezone(dt.UTC)
+    try:
+        return parsed.astimezone(dt.UTC)
+    except OverflowError as exc:  # an offset at the edge of year 1 or 9999
+        raise BadRideQuery(f"date or timestamp out of range: {value}") from exc
 
 
 def created_in_range(
