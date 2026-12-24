@@ -449,6 +449,7 @@
     "other_ride": "That ride has no such data. On your {date} ride: {answer}",
     "whole_ride": "There is no such data in that part of the ride. Over the whole ride: {answer}",
     "no_other_ride": "There is no other ride before or after that one in the recorded history.",
+    "recalled": "You asked me to remember: {facts}",
     "remembered": "Okay, I will remember: {fact}",
     "forgot": "Forgotten: {count} saved fact(s).",
     "forgot_none": "I found no saved fact matching that.",
@@ -607,6 +608,7 @@
     ]
   },
   "memory": {
+    "recall_ignore": ["i", "my", "me", "the", "a", "an", "to", "of", "on", "in", "at", "it", "this", "that", "have", "has", "had", "last", "time", "for", "with"],
     "remember": [
       "remember that",
       "please remember",
