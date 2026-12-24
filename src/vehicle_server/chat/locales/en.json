@@ -446,6 +446,7 @@
       "\\b(?:yes|sure),? (?:it is|it's|you can)\\b"
     ],
     "talk_greeting": "Hello! Ask me about your rides: distance, temperatures, battery, speed, marks or fault codes.",
+    "talk_tank": "I have no fuel level of the tank. I can show the fuel a ride used, when the bike reported it.",
     "talk_thanks": "You're welcome.",
     "talk_abilities": "I read your stored rides. Ask me for a ride summary, temperatures, battery, speed, your marks or a fault code. You can also describe a problem of the bike, or compare two rides.",
     "not_live": "{answer} This is from a stored ride, I have no live values here.",
@@ -634,6 +635,7 @@
     ]
   },
   "smalltalk": {
+    "tank": ["how much fuel is in", "how much petrol is in", "how much gas is in", "how much fuel is left", "how much petrol is left", "how much fuel do i have"],
     "greeting": ["hi", "hello", "hey", "hi there", "hello there", "good morning", "good evening", "good afternoon"],
     "thanks": ["thanks", "thank you", "thanks a lot", "thank you very much", "thx", "ok thanks", "great thanks"],
     "abilities": ["help", "what can you do", "what can i ask", "what can i ask you", "how can you help", "how can you help me", "who are you"],

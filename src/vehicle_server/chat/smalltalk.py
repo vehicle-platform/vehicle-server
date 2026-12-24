@@ -31,8 +31,10 @@ def _phrases() -> dict[str, tuple[str, ...]]:
 
 
 def kind_of(message: str) -> str | None:
-    """The kind of small talk the whole message is, else None."""
+    """The kind of small talk the whole message is, or "tank" for its fuel level, else None."""
     text = " ".join(re.findall(r"[\w']+", normalize(message)))
+    if has_word(f" {text} ", _phrases()["tank"]):
+        return "tank"  # no topic holds the level; the fuel words would show the fuel trim
     return next((kind for kind in KINDS if text in _phrases()[kind]), None)
 
 
