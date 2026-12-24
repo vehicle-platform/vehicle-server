@@ -138,9 +138,8 @@ def route(
     if explained is not None:
         return explained
     # Before the topics: "fuel_use" is the litres of the ride, the `fuel` card the fuel trim.
-    stored = next((rule for rule in ("warmup", "fuel_use") if has(rule)), None)
-    if stored == "fuel_use" and has("tank"):
-        stored = None
+    asked = {"warmup": has("warmup"), "fuel_use": has("fuel_use") and not has("tank")}
+    stored = next((rule for rule, named in asked.items() if named), None)
     if stored:
         return plan("get_ride_summary", dict(base), stored)
     if topic:
