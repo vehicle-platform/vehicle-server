@@ -34,6 +34,20 @@ def test_label(name: str, locale: i18n.Locale, label: str) -> None:
     assert result == before  # a cached result stays as computed
 
 
+def test_a_comparison_names_the_day_of_each_ride() -> None:
+    result = {
+        "signal": "did.COOLANT_TEMP",
+        "session_a": {
+            "session_id": "20261222-090000-5fa8",
+            "values": [_row("coolant_temp_mean_a", "coolant temp average (a)")],
+        },
+        "session_b": {"session_id": None, "values": [_row("coolant_temp_mean_b", "x")]},
+    }
+    out = cardlabels.localized(result, "tr")
+    assert out["session_a"]["values"][0]["label"] == "Soğutma suyu sıcaklığı, ortalama (22 Ara)"
+    assert out["session_b"]["values"][0]["label"] == "Soğutma suyu sıcaklığı, ortalama (b)"
+
+
 def test_other_shapes_pass_through() -> None:
     for result in (None, "text", [1], {"values": "x"}, {"values": [1, {"name": 3}]}):
         assert cardlabels.localized(result, "tr") == result
