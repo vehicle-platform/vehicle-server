@@ -236,6 +236,10 @@
       "how much time",
       "ride take"
     ],
+    "shifts": ["how many times did i shift", "how many gear", "how many shifts", "how often did i shift", "number of shifts"],
+    "start_temp": ["temperature at the start", "temp at the start", "coolant at the start", "start temperature", "starting temperature", "temperature when i started"],
+    "end_temp": ["temperature at the end", "temp at the end", "coolant at the end", "end temperature", "temperature when i stopped"],
+    "intensity": ["aggressive", "riding intensity", "how hard did i ride", "ride hard$", "ride too hard"],
     "fuel_use": ["fuel consumption", "fuel economy", "consumption", "mpg", "how much fuel", "how much petrol", "how much gas", "litres per", "liters per", "fuel did i use", "petrol did i use"],
     "fuel": [
       "fuel",
@@ -424,6 +428,9 @@
     "stat_mean": "average {v}",
     "stat_max": "highest {v}",
     "stats": "{label}: {pieces}.",
+    "ride_stored": "{label}: {value}.",
+    "ride_stored_missing": "{label}: this ride has no stored value.",
+    "ride_stored_score": "{value} out of 100",
     "fuel_use_both": "You used {used} of fuel, {per} on average.",
     "fuel_use_one": "Fuel: {used}.",
     "fuel_use_missing": "The fuel consumption of this ride is not stored: the bike did not report its fuel rate.",

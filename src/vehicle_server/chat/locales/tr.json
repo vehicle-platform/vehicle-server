@@ -238,6 +238,10 @@
       "surede",
       "ne kadar suren"
     ],
+    "shifts": ["kaç kere vites", "kaç kez vites", "kaç defa vites", "kaç vites değiş", "vites değiştirme sayı"],
+    "start_temp": ["başlangıç sıcaklı", "başlangıçta sıcaklık", "başlangıçta hararet", "başlarken sıcaklık", "başlarken hararet", "soğukken mi başla"],
+    "end_temp": ["bitiş sıcaklı", "sonunda sıcaklık", "sonunda hararet", "biterken hararet", "biterken sıcaklık"],
+    "intensity": ["sert sür", "sert mi sür", "sertliğ", "agresif"],
     "fuel_use": ["yakıt tüket", "benzin tüket", "tüketim", "ne kadar yakıt", "ne kadar benzin", "kaç litre", "yakıt harca", "benzin harca", "yakıt yak", "benzin yak"],
     "fuel": [
       "yakit",
@@ -406,6 +410,9 @@
     "stat_mean": "ortalama {v}",
     "stat_max": "en yüksek {v}",
     "stats": "{label}: {pieces}.",
+    "ride_stored": "{label}: {value}.",
+    "ride_stored_missing": "{label}: bu sürüşte kayıtlı değer yok.",
+    "ride_stored_score": "100 üzerinden {value}",
     "fuel_use_both": "{used} yakıt kullandın, ortalama {per}.",
     "fuel_use_one": "Yakıt: {used}.",
     "fuel_use_missing": "Bu sürüşün yakıt tüketimi kayıtlı değil: motor yakıt akışını bildirmedi.",
