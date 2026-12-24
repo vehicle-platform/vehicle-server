@@ -149,7 +149,7 @@ class AlertService:
                             template_key, template_params, sub.locale
                         )
                         payload_by_locale[sub.locale] = live.event_payload(
-                            event, device_id, alert_id, sub_body
+                            event, device_id, alert_id, sub_body, sub.locale
                         )
                     self._put(sub, payload_by_locale[sub.locale])
             if self.hub is not None:
@@ -157,7 +157,7 @@ class AlertService:
                     if loc not in payload_by_locale:
                         text = notifications.render_alert_body(template_key, template_params, loc)
                         payload_by_locale[loc] = live.event_payload(
-                            event, device_id, alert_id, text
+                            event, device_id, alert_id, text, loc
                         )
                 self.hub.publish_alert(device_id, payload_by_locale)
 

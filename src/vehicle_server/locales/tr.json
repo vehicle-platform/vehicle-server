@@ -82,6 +82,13 @@
     }
   },
   "alerts": {
+    "rule_text": {
+      "ALR-001": "Soğutma suyu sıcaklığı çok yüksek. Güvenli bir yerde dur, motoru kapat ve soğumasını bekle.",
+      "ALR-002": "Akü şarj olmuyor. Güvenli bir yerde dur ve şarj sistemini kontrol ettir.",
+      "ALR-003": "Şarj voltajı çok yüksek ve aküye zarar verebilir. Güvenli bir yerde dur ve şarj sistemini kontrol ettir.",
+      "ALR-004": "Motosiklet hareket halindeyken motor devri verisi kesildi. Gösterge ve kayıtlar eksik olabilir.",
+      "ALR-005": "Soğutma suyu sıcaklığı hâlâ yükseliyor. Gözün üzerinde olsun; yükselmeye devam ederse gazı azalt."
+    },
     "absent": "{sustain} sn boyunca geçerli {signal} okuması alınamadı.",
     "measured": "Ölçülen {value} {unit}",
     "threshold_suffix": " (eşik {threshold} {unit})"

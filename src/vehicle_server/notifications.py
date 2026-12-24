@@ -114,6 +114,18 @@ def _connect(path: Path) -> Iterator[sqlite3.Connection]:
 # ---------------------------------------------------------------- rendering (pure)
 
 
+def render_alert_title(
+    rule_id: str | None, stored: str, locale: i18n.Locale = i18n.DEFAULT_LOCALE
+) -> str:
+    """The defs text of an alert rule in `locale`. A text that is no longer the one of the rule
+    (a row of an older defs version) has no translation and stays as stored."""
+    if rule_id is None:
+        return stored
+    if i18n.load("en")["alerts"]["rule_text"].get(rule_id) != stored:
+        return stored
+    return str(i18n.load(locale)["alerts"]["rule_text"][rule_id])
+
+
 def render_alert_body(
     template_key: str, params: dict[str, Any], locale: i18n.Locale = i18n.DEFAULT_LOCALE
 ) -> str:
@@ -179,6 +191,7 @@ def render_notification(
     fallback_title: str,
     fallback_body: str,
     locale: i18n.Locale = i18n.DEFAULT_LOCALE,
+    rule_id: str | None = None,
 ) -> tuple[str, str]:
     """Renders (title, body) in `locale`; legacy rows without a key keep their stored text."""
     if not template_key or params is None:
@@ -192,8 +205,8 @@ def render_notification(
     if template_key == "outlook":
         return _render_outlook(params, locale)
     if template_key in ("anomaly_absent", "anomaly_measured"):
-        # Title is the defs alert rule text (stays as stored); only the code-built detail localizes.
-        return fallback_title, render_alert_body(template_key, params, locale)
+        title = render_alert_title(rule_id, fallback_title, locale)
+        return title, render_alert_body(template_key, params, locale)
     return fallback_title, fallback_body
 
 
@@ -517,6 +530,7 @@ def list_notifications(
             r["title"],
             r["body"],
             locale,
+            r["rule_id"],
         )
         items.append(
             {

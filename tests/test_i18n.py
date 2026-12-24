@@ -7,7 +7,8 @@ from typing import Any
 
 import pytest
 
-from vehicle_server import i18n
+from vehicle_server import i18n, notifications
+from vehicle_server.defs import alert_rules
 
 PACKAGES = (i18n.MAIN_PACKAGE, i18n.CHAT_PACKAGE, "vehicle_server.chat.eval")
 
@@ -83,3 +84,17 @@ def test_fold_is_shared_and_ascii() -> None:
     letters = "".join(pair[0] for pair in i18n.load_chat("tr")["fold"])
     assert i18n.fold(letters) == "ii"
     assert i18n.fold("ABC") == "abc"
+
+
+def test_every_alert_rule_text_is_translated() -> None:
+    """A changed defs text fails here until its translations are checked again."""
+    texts = {loc: i18n.load(loc)["alerts"]["rule_text"] for loc in i18n.LOCALES}
+    assert texts["en"] == {rule.id: rule.text for rule in alert_rules.ALERT_RULES}
+    for loc in i18n.LOCALES:
+        assert set(texts[loc]) == set(texts["en"]) and all(texts[loc].values())
+
+
+def test_an_alert_text_of_another_defs_version_stays_as_stored() -> None:
+    assert notifications.render_alert_title("ALR-001", "Old wording.", "tr") == "Old wording."
+    assert notifications.render_alert_title("ALR-999", "New rule.", "tr") == "New rule."
+    assert notifications.render_alert_title(None, "Text.", "tr") == "Text."

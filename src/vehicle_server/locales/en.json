@@ -82,6 +82,13 @@
     }
   },
   "alerts": {
+    "rule_text": {
+      "ALR-001": "Coolant temperature is very high. Stop somewhere safe, switch off and let the engine cool.",
+      "ALR-002": "The battery is not being charged. Stop somewhere safe and have the charging system inspected.",
+      "ALR-003": "The charging voltage is too high and may damage the battery. Stop somewhere safe and have the charging system inspected.",
+      "ALR-004": "Engine speed data has dropped out while the bike is moving. The dashboard and logs may be incomplete.",
+      "ALR-005": "Coolant temperature is still rising. Keep an eye on it and ease off if it keeps climbing."
+    },
     "absent": "No valid reading of {signal} for {sustain} s.",
     "measured": "Measured {value} {unit}",
     "threshold_suffix": " (threshold {threshold} {unit})"
