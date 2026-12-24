@@ -455,6 +455,8 @@
     "period_total": "{rides}. Total {topic}: {total}.",
     "period_total_some": "{rides}. Total {topic} of the {known} with a stored value: {total}.",
     "period_no_value": "None of them has a stored value for this.",
+    "period_longest": "Your longest ride from {start} to {end} was on {date}: {value}. Rides compared: {known}.",
+    "period_shortest": "Your shortest ride from {start} to {end} was on {date}: {value}. Rides compared: {known}.",
     "day_no_ride": "No ride is recorded on {date}. The newest one is from {newest}.",
     "day_rides_one": "1 ride is recorded on {date}.",
     "day_rides": "{count} rides are recorded on {date}.",
@@ -571,6 +573,9 @@
     "date_format": "{day} {month}"
   },
   "days": {
+    "by_time": ["by time", "in time", "ride time", "duration", "minutes", "hours"],
+    "longest": ["longest ride", "longest trip", "longest distance", "furthest", "farthest"],
+    "shortest": ["shortest ride", "shortest trip", "shortest distance"],
     "one_ride": ["last ride", "latest ride", "last trip", "this ride", "that ride", "the ride", "the trip"],
     "total": ["in total", "total distance", "total ride time", "altogether", "so far", "overall", "all my rides", "all rides"],
     "this_week": ["this week"],

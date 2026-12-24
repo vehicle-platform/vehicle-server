@@ -127,3 +127,33 @@ def test_two_years_are_named_with_their_year() -> None:
     result = _history([1.0], "2025-12-01")
     text = answers.render(Plan("query_ride_history", {}, "period_distance"), result, "en")
     assert text is not None and text.startswith("From 1 Dec 2025 to 24 Dec 2026 ")
+
+
+@pytest.mark.parametrize(
+    ("question", "focus", "basis"),
+    [
+        ("Which was my longest ride?", "period_longest", "distance"),
+        ("En uzun sürüşüm hangisi?", "period_longest", "distance"),
+        ("What was my shortest ride this month?", "period_shortest", "distance"),
+        ("Süre olarak en uzun sürüşüm hangisi?", "period_longest", "time"),
+    ],
+)
+def test_longest_and_shortest_ride_route(question: str, focus: str, basis: str) -> None:
+    async def listed() -> list[tuple[str, str]]:
+        return [(NEWEST, "2026-11-24T10:00:00Z"), (OLDEST, "2026-11-22T10:00:00Z")]
+
+    found = asyncio.run(period.resolve(question, TOOLS, listed, TODAY))
+    assert found is not None and found.plan is not None
+    assert (found.plan.focus, found.plan.parts) == (focus, (basis,))
+
+
+def test_the_longest_ride_is_named_with_its_date() -> None:
+    result = _history([12.0, 40.0, None])
+    for day, session in zip((3, 9, 12), result["sessions"], strict=True):
+        session["created_utc"] = f"2026-12-{day:02d}T09:00:00Z"
+    text = answers.render(
+        Plan("query_ride_history", {}, "period_longest", ("distance",)), result, "en"
+    )
+    assert text == (
+        "Your longest ride from 1 Dec to 24 Dec was on 9 Dec: 40.0 km. Rides compared: 2."
+    )

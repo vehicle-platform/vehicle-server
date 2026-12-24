@@ -19,7 +19,7 @@ from functools import cache
 from vehicle_server import i18n
 from vehicle_server.chat import answers
 from vehicle_server.chat.dayref import PROBE_ID, day_words, plan_on
-from vehicle_server.chat.followup import Resolution, RideLister, load_followups
+from vehicle_server.chat.followup import Resolution, Ride, RideLister, load_followups
 from vehicle_server.chat.keywords import LOCALES, has_word, normalize
 from vehicle_server.chat.planner import Plan
 from vehicle_server.chat.router import DATE_FIND, SESSION_ID_FIND, STAT_PARTS, load_routes
@@ -70,7 +70,7 @@ def named_period(message: str, today: date) -> Period | None:
             for m in pattern.finditer(text)
             if int(m[1]) > 0
         ]
-    if not found and has_word(text, words["total"]):
+    if not found and has_word(text, (*words["total"], *words["longest"], *words["shortest"])):
         return Period(None, today)
     return found[0] if len(found) == 1 else None
 
@@ -87,6 +87,10 @@ async def resolve(
     period = named_period(message, today)
     if period is None:
         return None
+    extreme = _extreme(message)
+    if extreme is not None and HISTORY in tool_names:
+        rides = await list_rides()
+        return _history(period, rides, extreme, max_listed) if rides else None
     probe = plan_on(message, PROBE_ID, tool_names, locale)
     if probe is None or probe.tool == "check_symptom":
         return None
@@ -103,14 +107,7 @@ async def resolve(
         has_word(text, routes[f"stat_{p}"]) for p in STAT_PARTS
     )
     if HISTORY in tool_names and (counting or adds_up):
-        start = period.start.isoformat() if period.start else rides[-1][1][:10]
-        if period.start is None and max_listed is not None and len(rides) >= max_listed:
-            start = date(2000, 1, 1).isoformat()
-        end = period.end.isoformat()
-        if period.start is None:
-            end = max(end, rides[0][1][:10])
-        args = {"start_date": start, "end_date": end}
-        return Resolution(Plan(HISTORY, args, f"{answers.PERIOD_FOCUS}{probe.focus}"), "", None)
+        return _history(period, rides, Plan(HISTORY, {}, probe.focus), max_listed)
     if counting:
         return None
     low, high = period.start.isoformat() if period.start else "", period.end.isoformat()
@@ -119,3 +116,26 @@ async def resolve(
         return Resolution(None, "", None, "period_none", answers.period_bounds(low, high, locale))
     sid, created = inside[0]
     return Resolution(plan_on(message, sid, tool_names, locale), sid, created[:10])
+
+
+def _extreme(message: str) -> Plan | None:
+    """ "Which was my longest ride": by distance, or by ride time when the question says so."""
+    text, words = normalize(message), day_words()
+    kind = next((k for k in ("longest", "shortest") if has_word(text, words[k])), None)
+    if kind is None:
+        return None
+    basis = "time" if has_word(text, words["by_time"]) else "distance"
+    return Plan(HISTORY, {}, kind, (basis,))
+
+
+def _history(period: Period, rides: list[Ride], asked: Plan, max_listed: int | None) -> Resolution:
+    """The history call of the period; without a start from the first ride on."""
+    start, end = period.start, period.end.isoformat()
+    first = start.isoformat() if start else rides[-1][1][:10]
+    if start is None:
+        end = max(end, rides[0][1][:10])
+        if max_listed is not None and len(rides) >= max_listed:
+            first = date(2000, 1, 1).isoformat()
+    args = {"start_date": first, "end_date": end}
+    plan = Plan(HISTORY, args, f"{answers.PERIOD_FOCUS}{asked.focus}", asked.parts)
+    return Resolution(plan, "", None)

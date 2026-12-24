@@ -351,18 +351,26 @@ def _period(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | No
     rides = fixed(
         "period_rides_one" if count == 1 else "period_rides", locale, count=count, **bounds
     )
-    name = PERIOD_VALUES.get((plan.focus or "").removeprefix(PERIOD_FOCUS))
+    focus = (plan.focus or "").removeprefix(PERIOD_FOCUS)
+    extreme = {"longest": max, "shortest": min}.get(focus)
+    name = PERIOD_VALUES.get(plan.parts[0] if extreme and plan.parts else focus)
     if name is None:
         return f"{rides}."
-    found = []
+    found: list[tuple[float, str]] = []  # (value, ride start)
     for session in sessions:
         ride = session.get("ride") if isinstance(session, dict) else None
         value = (ride.get("values") or {}).get(name) if isinstance(ride, dict) else None
         if isinstance(value, (int, float)) and not isinstance(value, bool):
-            found.append(float(value))
+            found.append((float(value), str(session.get("created_utc"))))
     if not found:
         return f"{rides}. {fixed('period_no_value', locale)}"
-    total = rider_text.format_value(name, sum(found), None, locale)
+    if extreme is not None:
+        value, start = extreme(found)
+        shown = rider_text.format_value(name, value, None, locale)
+        date = ride_label(start, locale)
+        key = f"period_{focus}"
+        return fixed(key, locale, **bounds, date=date, value=shown, known=len(found))
+    total = rider_text.format_value(name, sum(value for value, _ in found), None, locale)
     key = "period_total" if len(found) == count else "period_total_some"
     return fixed(
         key, locale, rides=rides, total=total, topic=_period_topic(name, locale), known=len(found)

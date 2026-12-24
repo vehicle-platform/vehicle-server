@@ -440,6 +440,8 @@
     "period_total": "{rides}. Toplam {topic}: {total}.",
     "period_total_some": "{rides}. Değeri kayıtlı {known} sürüşte toplam {topic}: {total}.",
     "period_no_value": "Hiçbirinde bunun için kayıtlı değer yok.",
+    "period_longest": "{start} ile {end} arasındaki en uzun sürüşün {date} tarihinde: {value}. Karşılaştırılan sürüş: {known}.",
+    "period_shortest": "{start} ile {end} arasındaki en kısa sürüşün {date} tarihinde: {value}. Karşılaştırılan sürüş: {known}.",
     "day_no_ride": "{date} tarihinde kayıtlı sürüş yok. En yeni sürüşün tarihi: {newest}.",
     "day_rides_one": "{date} tarihinde 1 kayıtlı sürüş var.",
     "day_rides": "{date} tarihinde {count} kayıtlı sürüş var.",
@@ -556,6 +558,9 @@
     "date_format": "{day} {month}"
   },
   "days": {
+    "by_time": ["süre", "dakika", "saat"],
+    "longest": ["en uzun sürüş", "en uzun yolculu", "en uzun mesafe", "en uzun yol"],
+    "shortest": ["en kısa sürüş", "en kısa yolculu", "en kısa mesafe", "en kısa yol"],
     "one_ride": ["son sürüş", "son yolculuk", "bu sürüş", "o sürüş", "sürüşte$", "yolculukta$"],
     "total": ["toplam", "tüm sürüş", "bütün sürüş", "bugüne kadar", "şimdiye kadar"],
     "this_week": ["bu hafta"],
