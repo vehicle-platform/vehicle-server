@@ -6,8 +6,10 @@ import copy
 
 import pytest
 
+from vehicle_server import faults as _faults  # noqa: F401  (imports `vehicle_defs.faults`)
 from vehicle_server import i18n
-from vehicle_server.chat import cardlabels
+from vehicle_server.chat import answers, cardlabels
+from vehicle_server.defs import vehicle_defs
 
 
 def _row(name: str, label: str) -> dict[str, object]:
@@ -51,3 +53,14 @@ def test_a_comparison_names_the_day_of_each_ride() -> None:
 def test_other_shapes_pass_through() -> None:
     for result in (None, "text", [1], {"values": "x"}, {"values": [1, {"name": 3}]}):
         assert cardlabels.localized(result, "tr") == result
+
+
+def test_every_signal_of_the_fault_catalog_has_a_name() -> None:
+    signals = {s["signal"] for f in vehicle_defs.faults.FAULTS.values() for s in f["symptoms"]}
+    missing = {
+        (locale, name)
+        for locale in ("en", "tr")
+        for name in signals
+        if answers.existing_label(name, locale) is None
+    }
+    assert missing == set()
