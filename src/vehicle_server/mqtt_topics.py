@@ -64,22 +64,47 @@ def state_topic(device_id: str) -> str:
     return f"{TOPIC_ROOT}/{device_id}/{KIND_STATE}"
 
 
-def _mapped_leaves(node: dict[str, Any], path: str) -> list[str]:
+def _mapped_leaves(node: dict[str, Any], path: str) -> dict[str, dict[str, Any]]:
+    """`{VSS path: leaf}` of the leaves below `node` that are mapped from CAN."""
     if node.get("type") == "branch":
-        out: list[str] = []
+        out: dict[str, dict[str, Any]] = {}
         for name, child in node.get("children", {}).items():
-            out += _mapped_leaves(child, f"{path}.{name}")
+            out |= _mapped_leaves(child, f"{path}.{name}")
         return out
-    return [path] if "dbc2vss" in node else []
+    return {path: node} if "dbc2vss" in node else {}
+
+
+@cache
+def _leaves() -> dict[str, dict[str, Any]]:
+    from vehicle_server.defs import DEFS_ROOT
+
+    tree = json.loads((DEFS_ROOT / "gen" / "vss" / "vss_dbc.json").read_text(encoding="utf-8"))
+    return _mapped_leaves(tree["Vehicle"], "Vehicle")
+
+
+@cache
+def _can_names() -> dict[str, str]:
+    return {path: str(leaf["dbc2vss"].get("signal")) for path, leaf in _leaves().items()}
+
+
+def unit(signal: str) -> str:
+    """The VSS unit of a mapped signal; empty when it has none."""
+    return str(_leaves().get(signal, {}).get("unit") or "")
 
 
 @cache
 def known_signals() -> frozenset[str]:
     """VSS paths the defs map from CAN (dbc2vss leaves of gen/vss/vss_dbc.json)."""
-    from vehicle_server.defs import DEFS_ROOT
+    return frozenset(_can_names())
 
-    tree = json.loads((DEFS_ROOT / "gen" / "vss" / "vss_dbc.json").read_text(encoding="utf-8"))
-    return frozenset(_mapped_leaves(tree["Vehicle"], "Vehicle"))
+
+@cache
+def validity_companions() -> dict[str, str]:
+    """`{VSS path of <NAME>: VSS path of <NAME>_VALID}` for the signals that have such a flag."""
+    paths = {can: path for path, can in _can_names().items()}
+    return {
+        path: paths[f"{can}_VALID"] for path, can in _can_names().items() if f"{can}_VALID" in paths
+    }
 
 
 def parse_topic(topic: str, signals: frozenset[str] | None = None) -> ParsedTopic:

@@ -50,6 +50,13 @@ class LiveCache:
         per_device[name] = (ts_ms, value)
         return True
 
+    def is_valid(self, device_id: str, name: str) -> bool:
+        """False while the signal's validity flag says so. The flag is a signal of its own, so
+        it arrives in another message than the value; a signal without a flag is valid."""
+        companion = topics.validity_companions().get(name)
+        flag = self.signals.get(device_id, {}).get(companion) if companion else None
+        return flag is None or flag[1] is not False
+
     def snapshot(self, device_id: str) -> dict[str, dict[str, Any]]:
         return {
             name: {"ts": ts, "value": value}
@@ -60,6 +67,7 @@ class LiveCache:
 class MqttMessage(Protocol):
     topic: Any  # str or aiomqtt.Topic; str() gives the topic string
     payload: Any  # bytes
+    retain: Any  # truthy when the broker replays a retained message on subscribe
 
 
 class MqttClient(Protocol):
@@ -97,8 +105,11 @@ class LiveIngest:
             # Topic only; payloads can hold a position and are never logged.
             log.warning("mqtt message rejected (%s) on %.80r", reason, topic)
 
-    def handle(self, topic: str, payload: bytes) -> bool:
-        """Processes one message; returns True if it was accepted."""
+    def handle(self, topic: str, payload: bytes, retained: bool = False) -> bool:
+        """Processes one message; returns True if it was accepted.
+
+        `retained`: the broker replayed it on subscribe, so it can be any age.
+        """
         try:
             parsed = topics.parse_topic(topic, self._signals)
             if parsed.kind == topics.KIND_LIVE:
@@ -111,22 +122,59 @@ class LiveIngest:
                     ts,
                     topics.parse_health_payload(payload),
                 )
-            else:  # state: the retained last-state snapshot seeds the cache after a restart
+            else:
                 values = topics.parse_state_payload(payload, self._signals)
-                # The state has no timestamps; seed with "now", which a later live value
-                # (its own ts) never loses to unless the Pi clock is behind the server's.
-                self._store(parsed.device_id, values, int(time.time() * 1000))
+                self._apply_state(parsed.device_id, values, retained)
         except (topics.TopicError, topics.PayloadError) as exc:
             self._reject(str(exc), topic)
             return False
         self.accepted += 1
         return True
 
+    def _apply_state(self, device_id: str, values: dict[str, Any], retained: bool) -> None:
+        """The state holds the last value of EVERY signal and says nothing about its age.
+
+        So an entry equal to the cached value is not a new sample: a signal that went silent
+        must look silent to the alert engine. A different one is news (the publisher's rate
+        limit can skip the last change of a signal) and is passed on, unless the broker
+        replayed the message: then it only seeds the cache. The cached `ts` stays the one of
+        the last live value (0 = none yet), so the next live value always wins, whatever the
+        network delay or the difference between the two clocks.
+        """
+        cached = self.cache.signals.get(device_id, {})
+        now_us = self._clock_us()
+        changed: list[str] = []
+        for name, value in values.items():
+            current = cached.get(name)
+            if current is not None and current[1] == value:
+                continue
+            self.cache.set_signal(device_id, name, current[0] if current else 0, value)
+            changed.append(name)
+        # After the loop: the flag can come behind its value in the same state.
+        news = [
+            DecodedSignalDto(
+                name=name,
+                value=values[name],
+                unit=topics.unit(name),
+                timestamp_us=now_us,
+                is_valid=self.cache.is_valid(device_id, name),
+            )
+            for name in changed
+        ]
+        if news and not retained and self.hub is not None:
+            self.hub.publish(StreamBatchDto(timestamp_us=now_us, signals=news, device_id=device_id))
+
     def _store(self, device_id: str, values: dict[str, Any], ts_ms: int) -> None:
+        stored = [n for n, v in values.items() if self.cache.set_signal(device_id, n, ts_ms, v)]
         fresh = [
-            DecodedSignalDto(name=name, value=value, timestamp_us=ts_ms * 1000)
-            for name, value in values.items()
-            if self.cache.set_signal(device_id, name, ts_ms, value)
+            DecodedSignalDto(
+                name=name,
+                value=values[name],
+                unit=topics.unit(name),
+                timestamp_us=ts_ms * 1000,
+                is_valid=self.cache.is_valid(device_id, name),
+            )
+            for name in stored
         ]
         if fresh and self.hub is not None:
             self.hub.publish(
@@ -149,6 +197,7 @@ async def run_subscriber(factory: ClientFactory, ingest: LiveIngest) -> None:
                     ingest.handle(
                         str(message.topic),
                         payload if isinstance(payload, bytes | bytearray) else b"",
+                        retained=bool(message.retain),
                     )
         except asyncio.CancelledError:
             raise
