@@ -516,17 +516,20 @@ class DecodedSignalRow:
     mismatches: list[str] = field(default_factory=list)
 
 
-def _wire_int(record: dict[str, str], column: str, vsig: dict[str, Any]) -> int:
+def _wire_limits(vsig: dict[str, Any]) -> dict[str, int]:
+    """First value that no longer fits, per signals.csv column, from the schema field sizes."""
+    sizes = {f["name"]: f["size"] for f in (*vsig["headerFields"], *vsig["recordFields"])}
+    return {column: 1 << (8 * sizes[name]) for column, name in _SIGNALS_WIRE_FIELDS.items()}
+
+
+def _wire_int(record: dict[str, str], column: str, limit: int) -> int:
     """An unsigned integer cell, range-checked against its schema field's size."""
-    field_name = _SIGNALS_WIRE_FIELDS[column]
-    schema_field = next(
-        f for f in (*vsig["headerFields"], *vsig["recordFields"]) if f["name"] == field_name
-    )
     try:
         number = int(record[column])
     except ValueError:
         raise ble_schema.DecodeError(f"{column}: not an integer: {record[column]!r}") from None
-    if not 0 <= number < 1 << (8 * schema_field["size"]):
+    if not 0 <= number < limit:
+        field_name = _SIGNALS_WIRE_FIELDS[column]
         raise ble_schema.DecodeError(f"{column}: {number} is out of range for {field_name}")
     return number
 
@@ -551,7 +554,7 @@ def decode_signals_csv(
     recomputation from the generated vehicle catalog (`mismatches`).
     """
     schema = schema or ble_schema.load_default_schema()
-    vsig = schema["vehicleSignalBlock"]
+    limits = _wire_limits(schema["vehicleSignalBlock"])
     rows: list[DecodedSignalRow] = []
     with csv_path.open(newline="") as fh:
         reader = csv.reader(fh)
@@ -574,8 +577,8 @@ def decode_signals_csv(
             rows.append(row)
             try:
                 row.app_lost_since_prev = int(record["lost_since_prev"])
-                for column in _SIGNALS_WIRE_FIELDS:
-                    setattr(row, column, _wire_int(record, column, vsig))
+                for column, limit in limits.items():
+                    setattr(row, column, _wire_int(record, column, limit))
                 if row.state not in defs_ble.VSIG_STATES:
                     raise ble_schema.DecodeError(f"state: unknown value {row.state}")
             except (ble_schema.DecodeError, ValueError) as exc:
