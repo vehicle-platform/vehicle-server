@@ -16,8 +16,9 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
+from vehicle_defs.alert_rules import ALERT_RULES_BY_ID
 
-from vehicle_server import cli, notifications, stream
+from vehicle_server import cli, i18n, notifications, stream
 from vehicle_server.alerts import live, replay
 from vehicle_server.alerts.service import AlertService
 from vehicle_server.api import create_app
@@ -140,6 +141,9 @@ def test_alert_is_stored_and_pushed_then_clears(tmp_path: Path) -> None:
     msg = ws.queue.get_nowait()
     assert isinstance(msg, stream.AlertMessage) and msg.payloads["en"] == alert
     assert msg.payloads["tr"]["detail"] == alert_tr["detail"]
+    text_tr = i18n.load("tr")["alerts"]["rule_text"]["ALR-001"]
+    assert alert["text"] == ALERT_RULES_BY_ID["ALR-001"].text != text_tr
+    assert alert_tr["text"] == msg.payloads["tr"]["text"] == text_tr
     listed = notifications.list_notifications(
         service.notifications_db, "operator", None, {}, 0, 50
     )["notifications"]
@@ -151,6 +155,7 @@ def test_alert_is_stored_and_pushed_then_clears(tmp_path: Path) -> None:
     listed_tr = notifications.list_notifications(
         service.notifications_db, "operator", None, {}, 0, 50, locale="tr"
     )["notifications"]
+    assert row["title"] == alert["text"] and listed_tr[0]["title"] == text_tr
     body_tr = listed_tr[0]["body"]
     assert "Ölçülen 120,0 degC" in body_tr and "eşik 110,0 degC" in body_tr
     assert (
