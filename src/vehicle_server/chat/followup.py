@@ -3,17 +3,17 @@ against the conversation state before any tool choice or LLM call.
 
 Handled (words from the locale `followups` tables, D-125):
 - "and the one before?" / "the next one": the same question on the previous / next ride by
-  ride start time;
+  ride start time; a topic or statistic part the message names itself wins over the carried one;
 - "what about coolant?" / "and the lowest?": the same ride, a new topic or statistic part;
 - "compare it with yesterday / the last one": `compare_sessions` of the carried ride and the
-  other one.
+  other one; "compare the two" takes the neighbour of the carried ride.
 Anything not resolvable returns None and the normal path runs.
 """
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from functools import cache
 from typing import Any
@@ -36,6 +36,7 @@ from vehicle_server.chat.state import ConvState
 Ride = tuple[str, str]  # (session_id, ride start created_utc), newest start first
 RideLister = Callable[[], Awaitable[list[Ride]]]
 MAX_FOLLOWUP_WORDS = 8  # a longer question is a fresh question, not a reference
+MAX_NAMED_WORDS = 16  # "... on the previous ride" with its own topic refers to a ride all the same
 MAX_EXPLAIN_WORDS = 16  # a why-question may name its reading and still refer to the carried ride
 
 
@@ -85,19 +86,34 @@ async def resolve(
     words = load_followups()
     wants_compare = has_word(text, words["compare"])
     wants_explain = has_word(text, load_routes()["explain"])
-    if not _is_followup_shape(text) and not wants_compare and not wants_explain:
-        return None
-    if wants_compare:
-        return await _compare(text, state, tool_names, list_rides)
     neighbour = next(
         (offset for rule, offset in (("previous", 1), ("next", -1)) if has_word(text, words[rule])),
         None,
     )
+    if has_word(text, words["same_ride"]) and not (wants_compare or neighbour or wants_explain):
+        # "How many times did I stop on that one?": its own topic, on the carried ride.
+        own = _own_plan(message, state.session_id, tool_names, locale)
+        if own is not None:
+            return _made(own, state.session_id, state.ride_date, tool_names)
+    short = _is_followup_shape(text)
+    if not short and neighbour is not None and len(text.split()) <= MAX_NAMED_WORDS:
+        # "What was the highest coolant temperature on the previous ride?"
+        short = _own_plan(message, state.session_id, tool_names, locale) is not None
+    if not short and not wants_compare and not wants_explain:
+        return None
+    if wants_compare:
+        return await _compare(text, state, tool_names, list_rides)
     if neighbour is not None:
-        return await _neighbour(neighbour, state, tool_names, list_rides)
+        return await _neighbour(neighbour, message, state, tool_names, list_rides, locale)
     if wants_explain:
         return _explain(text, state, tool_names)
     return _refocus(message, text, state, tool_names, locale)
+
+
+def _own_plan(message: str, sid: str, names: set[str], locale: i18n.Locale) -> Plan | None:
+    """The plan of a message that names its own topic, on ride `sid`; else None."""
+    plan = route(message, names, sid, locale)
+    return plan if plan is not None and plan.arguments.get("session_id") == sid else None
 
 
 def _made(plan: Plan | None, sid: str, ride_date: str | None, names: set[str]) -> Resolution | None:
@@ -121,9 +137,10 @@ async def _compare(
     words, routes = load_followups(), load_routes()
     if "compare_sessions" not in names:
         return None
-    signal = state.arguments.get("signal") or next(
-        (SIGNALS[t] for t in SIGNAL_TOPICS if has_word(text, routes[t])), None
-    )
+    named = next((SIGNALS[t] for t in SIGNAL_TOPICS if has_word(text, routes[t])), None)
+    signal = named or state.arguments.get("signal")
+    if signal is None and has_word(text, words["both"]):
+        signal = state.signal  # a summary question in between does not change the subject
     if signal is None:
         return None
     target: Ride | None = None
@@ -131,6 +148,14 @@ async def _compare(
         day = (date.fromisoformat(state.ride_date) - timedelta(days=1)).isoformat()
         target = next(((s, c) for s, c in await list_rides() if c[:10] == day), None)
     elif has_word(text, words["previous"]) or has_word(text, words["last"]):
+        target = await _shifted(state, list_rides, 1)
+    elif has_word(text, words["both"]):
+        # "Compare the two": the carried ride and its newer neighbour (the one the talk usually
+        # came from), else the older one; the answer names both days.
+        newer = await _shifted(state, list_rides, -1)
+        if newer is not None:
+            args = {"session_a": newer[0], "session_b": state.session_id, "signal": signal}
+            return _made(Plan("compare_sessions", args, "compare"), newer[0], newer[1][:10], names)
         target = await _shifted(state, list_rides, 1)
     if target is None:
         return None
@@ -141,18 +166,34 @@ async def _compare(
 
 
 async def _neighbour(
-    offset: int, state: ConvState, names: set[str], list_rides: RideLister
+    offset: int,
+    message: str,
+    state: ConvState,
+    names: set[str],
+    list_rides: RideLister,
+    locale: i18n.Locale,
 ) -> Resolution | None:
-    """The one before / after: the previous question on the adjacent ride by start time."""
+    """The one before / after: the question of the message itself on the adjacent ride by start
+    time, else (it names no topic) the previous question."""
     assert state.session_id is not None
-    plan = _rebuild(state, state.session_id)
-    if plan is None:
+
+    def plan_on(sid: str) -> Plan | None:
+        own = _own_plan(message, sid, names, locale)
+        if own is not None:
+            return own
+        carried = _rebuild(state, sid)
+        if carried is None or carried.tool != "compute_signal_stats":
+            return carried
+        text, routes = normalize(message), load_routes()
+        parts = tuple(p for p in STAT_PARTS if has_word(text, routes[f"stat_{p}"]))
+        return replace(carried, parts=parts) if parts else carried
+
+    if plan_on(state.session_id) is None:
         return None
     ride = await _shifted(state, list_rides, offset)
     if ride is None:
         return Resolution(None, state.session_id, state.ride_date, "no_other_ride")
-    plan = _rebuild(state, ride[0])
-    return _made(plan, ride[0], ride[1][:10], names)
+    return _made(plan_on(ride[0]), ride[0], ride[1][:10], names)
 
 
 def _explain(text: str, state: ConvState, names: set[str]) -> Resolution | None:

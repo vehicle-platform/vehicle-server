@@ -391,8 +391,9 @@ class ChatService:
     ) -> Plan | ChatResponse:
         """The plan for this question, or the final response when no tool call is needed."""
         request, carry, locale = turn.request, turn.carry, turn.request.locale
-        if guard.refuses(request.message):  # before any tool: no data answer to such a request
-            text = answers.fixed("refused", locale)
+        refused = guard.refusal(request.message)
+        if refused is not None:  # before any tool: no data answer to such a request
+            text = answers.fixed(refused, locale)
             return self._finish(self._plain(text, "template"), None, locale, carry)
         names = {t.name for t in tools}
         resolution = (
@@ -417,7 +418,9 @@ class ChatService:
         plan: Plan | None
         if resolution is not None:
             plan = resolution.plan
-            turn.assumed = resolution.ride_date or convstate.date_of_session(resolution.session_id)
+            if plan is None or plan.tool != "compare_sessions":  # a comparison names both days
+                day = resolution.ride_date or convstate.date_of_session(resolution.session_id)
+                turn.assumed = day
         else:
             menu_tokens = budget.estimate_tokens(system_text(tools))
 
@@ -449,6 +452,10 @@ class ChatService:
             if plan is None:
                 none = self._plain(templates.no_sessions(locale), "template")
                 return self._finish(none, None, locale, carry)
+            sid = plan.arguments.get("session_id")
+            if carry.state.session_id not in (None, sid) and sid != request.session_id:
+                # The talk was about another ride: say which one this answer is about.
+                turn.assumed = convstate.date_of_session(sid)
         return plan
 
     def _general_wanted(self, chain: list[tuple[Provider, ModelUsed]]) -> bool:

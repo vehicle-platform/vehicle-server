@@ -37,13 +37,13 @@ def _compare(top: bool = True) -> dict[str, Any]:
     [
         (
             "en",
-            "Coolant temperature: 2026-11-18 average 79.9 °C, highest 90 °C; "
-            "2026-11-22 average 84.1 °C, highest 92 °C.",
+            "Coolant temperature: 18 Nov average 79.9 °C, highest 90 °C; "
+            "22 Nov average 84.1 °C, highest 92 °C.",
         ),
         (
             "tr",
-            "Soğutma suyu sıcaklığı: 2026-11-18 ortalama 79,9 °C, en yüksek 90 °C; "
-            "2026-11-22 ortalama 84,1 °C, en yüksek 92 °C.",
+            "Soğutma suyu sıcaklığı: 18 Kas ortalama 79,9 °C, en yüksek 90 °C; "
+            "22 Kas ortalama 84,1 °C, en yüksek 92 °C.",
         ),
     ],
 )
@@ -56,8 +56,8 @@ def test_compare_template_exact(locale: str, expected: str) -> None:
 @pytest.mark.parametrize(
     ("locale", "expected"),
     [
-        ("en", "Coolant temperature: 2026-11-18 average 79.9 °C; 2026-11-22 average 84.1 °C."),
-        ("tr", "Soğutma suyu sıcaklığı: 2026-11-18 ortalama 79,9 °C; 2026-11-22 ortalama 84,1 °C."),
+        ("en", "Coolant temperature: 18 Nov average 79.9 °C; 22 Nov average 84.1 °C."),
+        ("tr", "Soğutma suyu sıcaklığı: 18 Kas ortalama 79,9 °C; 22 Kas ortalama 84,1 °C."),
     ],
 )
 def test_compare_mean_only_template_exact(locale: str, expected: str) -> None:
@@ -141,4 +141,4 @@ def test_chat_compare_answers_from_the_template_not_the_llm(tmp_path: Path, loca
     assert resp.status_code == 200
     assert body["tool"]["name"] == "compare_sessions"
     assert body["source"] == "template" and DRAFT not in body["answer"]
-    assert "°C" in body["answer"] and SA[:4] in body["answer"]
+    assert "°C" in body["answer"] and "18 " in body["answer"]

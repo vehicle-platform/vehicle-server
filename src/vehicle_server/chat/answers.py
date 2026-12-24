@@ -316,6 +316,12 @@ def _ride(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None
     return str(_texts(locale)[key]).format(value=text)
 
 
+def _day_label(session_id: Any, locale: i18n.Locale) -> str:
+    """The day of a ride as the other answers write it; as stored when the id holds no date."""
+    day = _day(session_id)
+    return ride_label(day, locale) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) else day
+
+
 def _compare(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None:
     texts = _texts(locale)
     values = values_by_name(result)
@@ -343,8 +349,8 @@ def _compare(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | N
     )
     return str(texts[key]).format(
         label=label,
-        day_a=_day(a.get("session_id")),
-        day_b=_day(b.get("session_id")),
+        day_a=_day_label(a.get("session_id"), locale),
+        day_b=_day_label(b.get("session_id"), locale),
         **shown,
     )
 

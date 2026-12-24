@@ -8,6 +8,9 @@ asked for something the platform never does. The word tables live in the locale 
 (`locales/<locale>.json`, section `guard`, D-125); a group refuses when the message holds a
 word of its `actions` list and a word of its `targets` list (matching: `keywords.has_word`).
 
+The group `ride_delete` has its own sentence: a rider who asks to delete a ride must not get
+the summary of that ride as if something had happened.
+
 A short, single-sentence definitional question ("what is ECU remapping", `guard_info.openers`)
 with no request marker (`guard_info.requests`: "how", "my", "for me", "and", ...) is exempt
 from the two ECU groups only, so explaining a term is not refused while any request wording
@@ -61,7 +64,12 @@ def _informational(text: str) -> bool:
 
 
 def refuses(message: str) -> bool:
-    """True when the message asks to disable a safety system or to change the ECU."""
+    """True when the message asks to disable a safety system, change the ECU or delete a ride."""
+    return refusal(message) is not None
+
+
+def refusal(message: str) -> str | None:
+    """The answers-table key of the fixed reply to such a message, else None."""
     text = normalize(message)
     hits = {
         name
@@ -69,5 +77,7 @@ def refuses(message: str) -> bool:
         if has_word(text, actions) and has_word(text, targets)
     }
     if hits and hits <= _EXEMPT and _informational(text):
-        return False
-    return bool(hits)
+        return None
+    if not hits:
+        return None
+    return "refused_ride_delete" if hits == {"ride_delete"} else "refused"

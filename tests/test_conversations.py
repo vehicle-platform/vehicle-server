@@ -364,6 +364,60 @@ def test_follow_up_previous_ride_names_the_ride(w: World) -> None:
     assert fourth["answer"].startswith("There is no other ride")
 
 
+@pytest.mark.parametrize(
+    ("message", "tool", "ride", "signal"),
+    [
+        # the topic of the message itself wins over the carried one (coolant)
+        (
+            "What about the battery on the previous ride?",
+            "compute_signal_stats",
+            MIDDLE,
+            "did.BATTERY_VOLTAGE",
+        ),
+        (
+            "What was the highest battery voltage on the previous ride?",
+            "compute_signal_stats",
+            MIDDLE,
+            "did.BATTERY_VOLTAGE",
+        ),
+        ("And the lowest one before that?", "compute_signal_stats", MIDDLE, "did.COOLANT_TEMP"),
+        (
+            "Compare my battery voltage with the previous ride",
+            "compare_sessions",
+            NEWEST,
+            "did.BATTERY_VOLTAGE",
+        ),
+        (
+            "Compare it with the previous ride",
+            "compare_sessions",
+            NEWEST,
+            "did.COOLANT_TEMP",
+        ),
+    ],
+)
+def test_follow_up_on_another_ride_keeps_the_topic_of_the_message(
+    message: str, tool: str, ride: str, signal: str
+) -> None:
+    async def rides() -> list[tuple[str, str]]:
+        return followup.ride_order(ROWS)
+
+    carried = ConvState(
+        session_id=NEWEST,
+        ride_date="2026-11-24",
+        topic="coolant",
+        metric="max",
+        tool="compute_signal_stats",
+        arguments={"signal": "did.COOLANT_TEMP", "session_id": NEWEST},
+    )
+    names = {"compute_signal_stats", "compare_sessions", "get_ride_summary"}
+    out = asyncio.run(followup.resolve(message, carried, names, rides))
+    assert out is not None and out.plan is not None and out.plan.tool == tool
+    args = out.plan.arguments
+    assert (args.get("session_id") or args["session_a"], args["signal"]) == (ride, signal)
+    if "lowest" in message:
+        assert out.plan.parts == ("min",)
+
+
 def test_follow_up_new_topic_same_ride(w: World) -> None:
     h = w.user()
     cid = w.chat(h, "What was the highest coolant temperature?")["conversation_id"]
