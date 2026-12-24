@@ -567,6 +567,7 @@
     "date_format": "{day} {month}"
   },
   "followups": {
+    "both": ["the two$", "the two rides", "them$", "both$", "both rides", "each other"],
     "same_ride": ["that one$", "that ride", "same ride", "this ride"],
     "previous": [
       "the one before",
@@ -597,6 +598,8 @@
     ],
     "compare": [
       "compare it",
+      "compare them",
+      "compare both",
       "compare the",
       "compare my",
       "compare that",

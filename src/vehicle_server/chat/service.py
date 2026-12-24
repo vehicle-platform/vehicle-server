@@ -418,7 +418,9 @@ class ChatService:
         plan: Plan | None
         if resolution is not None:
             plan = resolution.plan
-            turn.assumed = resolution.ride_date or convstate.date_of_session(resolution.session_id)
+            if plan is None or plan.tool != "compare_sessions":  # a comparison names both days
+                day = resolution.ride_date or convstate.date_of_session(resolution.session_id)
+                turn.assumed = day
         else:
             menu_tokens = budget.estimate_tokens(system_text(tools))
 

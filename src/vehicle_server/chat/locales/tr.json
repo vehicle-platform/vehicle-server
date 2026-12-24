@@ -548,6 +548,7 @@
     "date_format": "{day} {month}"
   },
   "followups": {
+    "both": ["ikisi", "iki sürüşü", "birbiriyle"],
     "same_ride": ["onda$", "o sürüşte", "o sürüşün", "aynı sürüş", "bu sürüş"],
     "previous": [
       "ondan onceki",

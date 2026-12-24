@@ -6,7 +6,7 @@ Handled (words from the locale `followups` tables, D-125):
   ride start time; a topic or statistic part the message names itself wins over the carried one;
 - "what about coolant?" / "and the lowest?": the same ride, a new topic or statistic part;
 - "compare it with yesterday / the last one": `compare_sessions` of the carried ride and the
-  other one.
+  other one; "compare the two" takes the neighbour of the carried ride.
 Anything not resolvable returns None and the normal path runs.
 """
 
@@ -146,6 +146,14 @@ async def _compare(
         day = (date.fromisoformat(state.ride_date) - timedelta(days=1)).isoformat()
         target = next(((s, c) for s, c in await list_rides() if c[:10] == day), None)
     elif has_word(text, words["previous"]) or has_word(text, words["last"]):
+        target = await _shifted(state, list_rides, 1)
+    elif has_word(text, words["both"]):
+        # "Compare the two": the carried ride and its newer neighbour (the one the talk usually
+        # came from), else the older one; the answer names both days.
+        newer = await _shifted(state, list_rides, -1)
+        if newer is not None:
+            args = {"session_a": newer[0], "session_b": state.session_id, "signal": signal}
+            return _made(Plan("compare_sessions", args, "compare"), newer[0], newer[1][:10], names)
         target = await _shifted(state, list_rides, 1)
     if target is None:
         return None

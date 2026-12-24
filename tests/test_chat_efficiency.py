@@ -178,7 +178,7 @@ def test_compare_template() -> None:
     }
     text = answers.render(Plan("compare_sessions", {}, "compare"), result, "en")
     assert text is not None
-    assert "2026-11-18 average 79.9 °C, highest 90 °C" in text and "2026-11-22" in text
+    assert "18 Nov average 79.9 °C, highest 90 °C" in text and "22 Nov" in text
 
 
 def test_output_filter() -> None:
