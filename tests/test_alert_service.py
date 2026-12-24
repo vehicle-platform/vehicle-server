@@ -130,8 +130,8 @@ def test_alert_is_stored_and_pushed_then_clears(tmp_path: Path) -> None:
     alert = sse.queue.get_nowait()
     alert_tr = sse_tr.queue.get_nowait()
     assert alert is not None and alert_tr is not None
-    assert "Measured 120.0 degC" in alert["detail"]
-    assert "Ölçülen 120,0 degC" in alert_tr["detail"] and "eşik 110,0 degC" in alert_tr["detail"]
+    assert "Measured 120.0 °C" in alert["detail"]
+    assert "Ölçülen 120,0 °C" in alert_tr["detail"] and "eşik 110,0 °C" in alert_tr["detail"]
     assert alert["event"] == "alert" and alert["rule_id"] == "ALR-001"
     assert alert["signal"] == "did.COOLANT_TEMP"
     assert alert["class"] == "P1" and alert["severity"] == "critical" and alert["speak"] is True
@@ -147,12 +147,12 @@ def test_alert_is_stored_and_pushed_then_clears(tmp_path: Path) -> None:
     row = listed[0]
     assert row["kind"] == "anomaly" and row["severity"] == "critical"
     assert row["rule_id"] == "ALR-001" and row["session_id"] is None and row["id"] == alert["id"]
-    assert "120.0 degC" in row["body"] and "110.0 degC" in row["body"]
+    assert "120.0 °C" in row["body"] and "110.0 °C" in row["body"]
     listed_tr = notifications.list_notifications(
         service.notifications_db, "operator", None, {}, 0, 50, locale="tr"
     )["notifications"]
     body_tr = listed_tr[0]["body"]
-    assert "Ölçülen 120,0 degC" in body_tr and "eşik 110,0 degC" in body_tr
+    assert "Ölçülen 120,0 °C" in body_tr and "eşik 110,0 °C" in body_tr
     assert (
         notifications.render_alert_body(
             "anomaly_absent", {"signal": "coolant temp", "sustain_s": 10.0}, "en"
