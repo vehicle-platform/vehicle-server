@@ -448,6 +448,10 @@
     "assumed": "On your {date} ride: {answer}",
     "other_ride": "That ride has no such data. On your {date} ride: {answer}",
     "whole_ride": "There is no such data in that part of the ride. Over the whole ride: {answer}",
+    "assumed_newest": "You have {count} rides on {date}. On the newest one: {answer}",
+    "day_no_ride": "No ride is recorded on {date}. The newest one is from {newest}.",
+    "day_rides_one": "1 ride is recorded on {date}.",
+    "day_rides": "{count} rides are recorded on {date}.",
     "no_other_ride": "There is no other ride before or after that one in the recorded history.",
     "remembered": "Okay, I will remember: {fact}",
     "forgot": "Forgotten: {count} saved fact(s).",
@@ -559,6 +563,13 @@
       "Dec"
     ],
     "date_format": "{day} {month}"
+  },
+  "days": {
+    "today": ["today"],
+    "yesterday": ["yesterday"],
+    "period": ["since", "until", "before", "after$", "between", "every day"],
+    "ride": ["ride", "trip", "journey"],
+    "months": [["january", "jan$"], ["february", "feb$"], ["march$", "mar$"], ["april", "apr$"], ["may$"], ["june", "jun$"], ["july", "jul$"], ["august$", "aug$"], ["september", "sep$", "sept$"], ["october", "oct$"], ["november", "nov$"], ["december", "dec$"]]
   },
   "followups": {
     "previous": [

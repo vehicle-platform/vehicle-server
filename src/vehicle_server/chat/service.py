@@ -9,6 +9,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
+from datetime import UTC, date, datetime
 from functools import cache
 from typing import Any, cast
 
@@ -18,6 +19,7 @@ from vehicle_server.chat import (
     budget,
     chips,
     classify,
+    dayref,
     explain,
     followup,
     guard,
@@ -156,6 +158,10 @@ def _no_samples(result: Any) -> bool:
     return isinstance(samples, dict) and samples.get("value") == 0
 
 
+def _utc_today() -> date:
+    return datetime.now(UTC).date()
+
+
 @dataclass
 class _Turn:
     """Per-request scratch: the ride list is fetched at most once."""
@@ -166,6 +172,7 @@ class _Turn:
     rides: list[followup.Ride] | None = None
     preloaded: tuple[Plan, Any] | None = None  # the symptom check already run before the LLM
     assumed: str | None = None  # ride date named in the answer when carried state was used
+    rides_on_day: int = 1  # more than one: the answer says it is about the newest of them
     relaxed: str | None = None  # the fixed text that says which other data answered (_relax)
     cloud_ok: bool = False  # D-149: master flag AND the user's switch (general questions only)
     full_numbers: bool = False  # D-149: the user's "full numbers" option
@@ -206,6 +213,7 @@ class ChatService:
         offline_guard: offline_general.GuardConfig | None = None,
         answer_cache: AnswerCache | None = None,
         embed_router: EmbedRouter | None = None,
+        today: Callable[[], date] = _utc_today,
     ) -> None:
         """`default` is the server's own model (local llama-server): the fallback of every user.
 
@@ -224,6 +232,7 @@ class ChatService:
         self._cloud_general = cloud_general  # D-149 item 2 master switch, off until Q-046
         self._offline = offline_guard  # guarded local answer to a general question; None = off
         self._answer_cache = answer_cache  # T81: per-user cache of LLM-phrased answers; None = off
+        self._today = today  # the UTC day "today" means in a question (`dayref`)
         self._embed_router = embed_router  # T53: opt-in embedding intent stage; None = off
 
     async def aclose(self) -> None:
@@ -349,7 +358,9 @@ class ChatService:
             date = turn.assumed or ""
             response.answer = answers.with_relaxed(response.answer, turn.relaxed, date, locale)
         elif turn.assumed is not None:
-            response.answer = answers.with_assumed(response.answer, turn.assumed, locale)
+            response.answer = answers.with_assumed(
+                response.answer, turn.assumed, locale, turn.rides_on_day
+            )
         return self._finish(response, plan, locale, carry, runner_rides=turn.rides)
 
     async def _call_relaxed(self, turn: _Turn, plan: Plan) -> tuple[Plan, Any]:
@@ -395,15 +406,23 @@ class ChatService:
             text = answers.fixed("refused", locale)
             return self._finish(self._plain(text, "template"), None, locale, carry)
         names = {t.name for t in tools}
-        resolution = (
-            await followup.resolve(
-                request.message, carry.state, names, turn.list_rides, request.session_id, locale
-            )
-            if "list_sessions" in names
-            else None
-        )
+        resolution: followup.Resolution | None = None
+        if "list_sessions" in names:
+            if request.session_id is None:
+                resolution = await dayref.resolve(
+                    request.message,
+                    names,
+                    turn.list_rides,
+                    self._today(),
+                    locale,
+                    MAX_RIDES_LISTED,
+                )
+            if resolution is None:
+                resolution = await followup.resolve(
+                    request.message, carry.state, names, turn.list_rides, request.session_id, locale
+                )
         if resolution is not None and resolution.plan is None:
-            text = answers.fixed(resolution.notice or "", locale)
+            text = answers.fixed(resolution.notice or "", locale, **resolution.values)
             return self._finish(self._plain(text, "template"), None, locale, carry)
         if (
             resolution is None
@@ -418,6 +437,7 @@ class ChatService:
         if resolution is not None:
             plan = resolution.plan
             turn.assumed = resolution.ride_date or convstate.date_of_session(resolution.session_id)
+            turn.rides_on_day = resolution.rides_on_day
         else:
             menu_tokens = budget.estimate_tokens(system_text(tools))
 

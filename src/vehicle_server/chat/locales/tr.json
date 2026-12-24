@@ -433,6 +433,10 @@
     "assumed": "{date} tarihli sürüşünde: {answer}",
     "other_ride": "O sürüşte bu veri yok. {date} tarihli sürüşünde: {answer}",
     "whole_ride": "Sürüşün o bölümünde bu veri yok. Sürüşün tamamında: {answer}",
+    "assumed_newest": "{date} tarihinde {count} sürüşün var. En yenisinde: {answer}",
+    "day_no_ride": "{date} tarihinde kayıtlı sürüş yok. En yeni sürüşün tarihi: {newest}.",
+    "day_rides_one": "{date} tarihinde 1 kayıtlı sürüş var.",
+    "day_rides": "{date} tarihinde {count} kayıtlı sürüş var.",
     "no_other_ride": "Kayıtlı geçmişte bu sürüşün öncesinde ya da sonrasında başka bir sürüş yok.",
     "remembered": "Tamam, şunu hatırlayacağım: {fact}",
     "forgot": "Unutuldu: {count} kayıtlı bilgi.",
@@ -544,6 +548,13 @@
       "Ara"
     ],
     "date_format": "{day} {month}"
+  },
+  "days": {
+    "today": ["bugün$", "bugünkü"],
+    "yesterday": ["dün$", "dünkü"],
+    "period": ["beri$", "önce$", "önceki", "sonra", "arası", "itibaren", "her gün"],
+    "ride": ["sürüş", "yolculuk", "gezi"],
+    "months": [["ocak"], ["şubat"], ["mart"], ["nisan"], ["mayıs"], ["haziran"], ["temmuz"], ["ağustos"], ["eylül"], ["ekim"], ["kasım"], ["aralık"]]
   },
   "followups": {
     "previous": [
