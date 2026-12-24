@@ -224,7 +224,7 @@
       "kac kez dur",
       "kac defa dur"
     ],
-    "distance": [
+    "distance": ["ne kadar yol", "kaç kilometre yol", 
       "kilometre",
       " km",
       "mesafe",
@@ -253,7 +253,7 @@
       "nasildi",
       "istatistik"
     ],
-    "sessions": [
+    "sessions": ["kaç kez sür", "kaç kere sür", "kaç defa sür", 
       "oturum",
       "surus listesi",
       "gecmis",
@@ -433,6 +433,16 @@
     "assumed": "{date} tarihli sürüşünde: {answer}",
     "other_ride": "O sürüşte bu veri yok. {date} tarihli sürüşünde: {answer}",
     "whole_ride": "Sürüşün o bölümünde bu veri yok. Sürüşün tamamında: {answer}",
+    "assumed_newest": "{date} tarihinde {count} sürüşün var. En yenisinde: {answer}",
+    "period_none": "{start} ile {end} arasında kayıtlı sürüş yok.",
+    "period_rides_one": "{start} ile {end} arasında 1 sürüşün var",
+    "period_rides": "{start} ile {end} arasında {count} sürüşün var",
+    "period_total": "{rides}. Toplam {topic}: {total}.",
+    "period_total_some": "{rides}. Değeri kayıtlı {known} sürüşte toplam {topic}: {total}.",
+    "period_no_value": "Hiçbirinde bunun için kayıtlı değer yok.",
+    "day_no_ride": "{date} tarihinde kayıtlı sürüş yok. En yeni sürüşün tarihi: {newest}.",
+    "day_rides_one": "{date} tarihinde 1 kayıtlı sürüş var.",
+    "day_rides": "{date} tarihinde {count} kayıtlı sürüş var.",
     "no_other_ride": "Kayıtlı geçmişte bu sürüşün öncesinde ya da sonrasında başka bir sürüş yok.",
     "remembered": "Tamam, şunu hatırlayacağım: {fact}",
     "forgot": "Unutuldu: {count} kayıtlı bilgi.",
@@ -544,6 +554,22 @@
       "Ara"
     ],
     "date_format": "{day} {month}"
+  },
+  "days": {
+    "one_ride": ["son sürüş", "son yolculuk", "bu sürüş", "o sürüş", "sürüşte$", "yolculukta$"],
+    "total": ["toplam", "tüm sürüş", "bütün sürüş", "bugüne kadar", "şimdiye kadar"],
+    "this_week": ["bu hafta"],
+    "last_week": ["geçen hafta"],
+    "this_month": ["bu ay$", "bu ayki$"],
+    "last_month": ["geçen ay$", "geçen ayki$"],
+    "this_year": ["bu yıl", "bu sene"],
+    "last_year": ["geçen yıl", "geçen sene"],
+    "last_days": ["son {n} gün"],
+    "today": ["bugün$", "bugünkü"],
+    "yesterday": ["dün$", "dünkü"],
+    "period": ["beri$", "önce$", "önceki", "sonra", "arası", "itibaren", "her gün"],
+    "ride": ["sürüş", "yolculuk", "gezi"],
+    "months": [["ocak"], ["şubat"], ["mart"], ["nisan"], ["mayıs"], ["haziran"], ["temmuz"], ["ağustos"], ["eylül"], ["ekim"], ["kasım"], ["aralık"]]
   },
   "followups": {
     "previous": [

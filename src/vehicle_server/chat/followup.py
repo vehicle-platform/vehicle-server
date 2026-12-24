@@ -13,7 +13,7 @@ Anything not resolvable returns None and the normal path runs.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import cache
 from typing import Any
@@ -45,6 +45,8 @@ class Resolution:
     session_id: str  # the ride the answer is about, named in the answer
     ride_date: str | None
     notice: str | None = None  # answers-table key of a fixed reply (e.g. `no_other_ride`)
+    values: dict[str, Any] = field(default_factory=dict)  # the placeholders of `notice`
+    rides_on_day: int = 1  # rides on the day the question named (`dayref`)
 
 
 @cache

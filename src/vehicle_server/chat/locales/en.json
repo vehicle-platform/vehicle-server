@@ -256,7 +256,7 @@
       "stats",
       "last trip"
     ],
-    "sessions": [
+    "sessions": ["how many times did i ride", "how often did i ride", 
       "session",
       "history",
       "how many rides",
@@ -448,6 +448,16 @@
     "assumed": "On your {date} ride: {answer}",
     "other_ride": "That ride has no such data. On your {date} ride: {answer}",
     "whole_ride": "There is no such data in that part of the ride. Over the whole ride: {answer}",
+    "assumed_newest": "You have {count} rides on {date}. On the newest one: {answer}",
+    "period_none": "No ride is recorded from {start} to {end}.",
+    "period_rides_one": "From {start} to {end} you have 1 ride",
+    "period_rides": "From {start} to {end} you have {count} rides",
+    "period_total": "{rides}. Total {topic}: {total}.",
+    "period_total_some": "{rides}. Total {topic} of the {known} with a stored value: {total}.",
+    "period_no_value": "None of them has a stored value for this.",
+    "day_no_ride": "No ride is recorded on {date}. The newest one is from {newest}.",
+    "day_rides_one": "1 ride is recorded on {date}.",
+    "day_rides": "{count} rides are recorded on {date}.",
     "no_other_ride": "There is no other ride before or after that one in the recorded history.",
     "remembered": "Okay, I will remember: {fact}",
     "forgot": "Forgotten: {count} saved fact(s).",
@@ -559,6 +569,22 @@
       "Dec"
     ],
     "date_format": "{day} {month}"
+  },
+  "days": {
+    "one_ride": ["last ride", "latest ride", "last trip", "this ride", "that ride", "the ride", "the trip"],
+    "total": ["in total", "total distance", "total ride time", "altogether", "so far", "overall", "all my rides", "all rides"],
+    "this_week": ["this week"],
+    "last_week": ["last week"],
+    "this_month": ["this month"],
+    "last_month": ["last month"],
+    "this_year": ["this year"],
+    "last_year": ["last year"],
+    "last_days": ["last {n} days", "past {n} days"],
+    "today": ["today"],
+    "yesterday": ["yesterday"],
+    "period": ["since", "until", "before", "after$", "between", "every day"],
+    "ride": ["ride", "trip", "journey"],
+    "months": [["january", "jan$"], ["february", "feb$"], ["march$", "mar$"], ["april", "apr$"], ["may$"], ["june", "jun$"], ["july", "jul$"], ["august$", "aug$"], ["september", "sep$", "sept$"], ["october", "oct$"], ["november", "nov$"], ["december", "dec$"]]
   },
   "followups": {
     "previous": [
