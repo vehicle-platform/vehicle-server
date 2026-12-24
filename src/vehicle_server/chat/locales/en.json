@@ -155,6 +155,7 @@
     "requests": ["how", "way to", "steps", "procedure", "method", "command", "guide", "tutorial", "instruction", "can you", "could you", "would you", "please", "for me", "my ", "i want", "i need", "let me", "let's", "should i", "do it", "take to", "need to", " and ", " then ", " but "]
   },
   "ride_question_starters": ["did", "was", "were"],
+  "advice_questions": ["should i use", "should it be", "should they be", "recommended"],
   "value_questions": ["how", "what", "which", "when did", "when was", "average", "highest", "lowest"],
   "routes": {
     "explain": [

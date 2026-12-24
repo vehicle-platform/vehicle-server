@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from vehicle_server.chat.complaints import is_complaint
+from vehicle_server.chat.complaints import asks_advice, is_complaint
 from vehicle_server.chat.router import route
 from vehicle_server.defs import faults
 
@@ -55,3 +55,16 @@ def test_no_catalog_phrase_is_answered_with_a_statistic() -> None:
 )
 def test_is_complaint(message: str, expected: bool) -> None:
     assert is_complaint(message) is expected
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("What tyre pressure should I use?", True),
+        ("Lastik basıncı kaç olmalı?", True),
+        ("Brakes are spongy, which pads should I use?", False),  # a fault is described too
+        ("My tyre is flat", False),
+    ],
+)
+def test_asks_advice(message: str, expected: bool) -> None:
+    assert asks_advice(message) is expected

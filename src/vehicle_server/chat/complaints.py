@@ -68,6 +68,21 @@ def _holds(words: tuple[str, ...], phrase: tuple[str, ...]) -> bool:
     return False
 
 
+@cache
+def _advice_questions() -> tuple[str, ...]:
+    return tuple(
+        normalize(w).strip() for loc in LOCALES for w in i18n.load_chat(loc)["advice_questions"]
+    )
+
+
+def asks_advice(message: str) -> bool:
+    """A question for a recommended value ("what tyre pressure should I use"): the rider has no
+    fault, so a loose catalog match must not tell them to stop."""
+    if len(re.findall(r"[^.,;!?]*\w[^.,;!?]*", message)) != 1:
+        return False  # "the brakes are spongy, which pads should I use" describes a fault too
+    return not is_complaint(message) and has_word(normalize(message), _advice_questions())
+
+
 def is_complaint(message: str) -> bool:
     if has_word(normalize(message), _value_questions()):
         return False

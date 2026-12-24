@@ -153,6 +153,7 @@
     "requests": ["nasıl", "bana", "benim", "yap", "lütfen", "istiyorum", "ihtiyacım", " ve ", " sonra ", " ama "]
   },
   "ride_question_starters": [],
+  "advice_questions": ["olmali$", "kullanmaliyim", "kullanmam gerek", "onerilen"],
   "value_questions": ["kaç$", "kaçtı", "kaça", "kaçta", "ne kadar", "nedir", "neydi", "hangi", "ne zaman", "ortalama", "en yüksek", "en düşük"],
   "routes": {
     "explain": [
