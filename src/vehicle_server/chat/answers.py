@@ -177,7 +177,7 @@ def _is_raw_identifier(text: str) -> bool:
     )
 
 
-def _lookup_existing_label(identifier: str, locale: i18n.Locale) -> str | None:
+def existing_label(identifier: str, locale: i18n.Locale) -> str | None:
     """Resolve an identifier through the existing locale label maps only (no second map)."""
     texts = _texts(locale)
     raw = identifier.strip()
@@ -214,7 +214,7 @@ def _rider_label(
     if focus and focus in texts["labels"]:
         return str(texts["labels"][focus])
     if isinstance(raw_signal, str) and raw_signal.strip():
-        mapped = _lookup_existing_label(raw_signal, locale)
+        mapped = existing_label(raw_signal, locale)
         if mapped is not None:
             return mapped
     if isinstance(raw_label, str) and not _is_raw_identifier(raw_label):
@@ -228,7 +228,7 @@ def clean_rider_text(text: str, locale: i18n.Locale) -> str:
 
     def _replace(match: re.Match[str]) -> str:
         token = match.group(0)
-        mapped = _lookup_existing_label(token, locale)
+        mapped = existing_label(token, locale)
         return mapped if mapped is not None else fallback
 
     return _INTERNAL_TOKEN.sub(_replace, text)
@@ -441,7 +441,7 @@ def _related_name(kind: str, ident: str, locale: i18n.Locale) -> str | None:
     if kind in _RELATED_COUNTED:
         return None
     if kind == "signal":
-        return _lookup_existing_label(ident, locale)
+        return existing_label(ident, locale)
     return clean_rider_text(ident.replace("_", " ").strip(), locale) or None
 
 
