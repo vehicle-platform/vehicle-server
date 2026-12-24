@@ -11,6 +11,7 @@ import pytest
 from vehicle_server.chat import answers, period
 from vehicle_server.chat.models import ChatRequest
 from vehicle_server.chat.planner import Plan
+from vehicle_server.chat.router import route
 from vehicle_server.chat.service import ChatService
 
 from .test_conversations import NEWEST, OLDEST, Llm, Runner
@@ -157,3 +158,16 @@ def test_the_longest_ride_is_named_with_its_date() -> None:
     assert text == (
         "Your longest ride from 1 Dec to 24 Dec was on 9 Dec: 40.0 km. Rides compared: 2."
     )
+
+
+@pytest.mark.parametrize(
+    ("question", "focus"),
+    [
+        ("How many times did I ride this week?", "sessions"),
+        ("Bu hafta kaç kez sürdüm?", "sessions"),
+        ("Geçen ay ne kadar yol yaptım?", "distance"),
+    ],
+)
+def test_other_wordings_of_a_count_and_a_distance(question: str, focus: str) -> None:
+    plan = route(question, {"list_sessions", "get_ride_summary", "query_ride_history"})
+    assert plan is not None and plan.focus == focus
