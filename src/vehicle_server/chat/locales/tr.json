@@ -154,6 +154,7 @@
   },
   "routes": {
     "speedometer": ["hız gösterge", "kilometre saati", "göstergem doğru"],
+    "tank": ["depoda", "depom", "yakıt seviye", "benzin seviye", "yakıt kaldı", "benzin kaldı", "benzinim var", "yakıtım var"],
     "explain": [
       "neden",
       "niye",

@@ -22,6 +22,8 @@ TOOLS = {"get_ride_summary", "get_data_card", "compute_signal_stats", "check_sym
         ("What was the temperature at the end of the ride?", "end_temp"),
         ("Did I ride aggressively?", "intensity"),
         ("Çok mu sert sürdüm?", "intensity"),
+        ("Is my speedometer accurate?", "speedometer"),
+        ("Hız göstergem doğru mu?", "speedometer"),
         ("Which gear was I in?", "gears"),
         ("How hot was the coolant?", "coolant"),
     ],
@@ -72,3 +74,13 @@ def test_a_missing_value_is_said() -> None:
     result = {"signals": [{"name": "ride_shift_count", "status": "missing_inputs"}]}
     text = answers.render(Plan("get_ride_summary", {}, "shifts"), result, "en")
     assert text == "Gear shifts: this ride has no stored value."
+
+
+def test_the_speedometer_error() -> None:
+    plan = Plan("get_ride_summary", {}, "speedometer")
+    found = {"signals": [{"name": "speedometer_error", "value": 4.2, "unit": "%"}]}
+    text = answers.render(plan, found, "en")
+    assert text == "Speedometer error against GPS: 4.2 %."
+    missing = {"signals": [{"name": "speedometer_error", "status": "missing_inputs"}]}
+    text = answers.render(plan, missing, "en")
+    assert text is not None and text.endswith("It needs GPS data.")

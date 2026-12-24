@@ -309,10 +309,16 @@ _STORED = {
 
 
 def _stored(name: str, result: dict[str, Any], locale: i18n.Locale) -> str | None:
-    label = rider_text.label(name, locale) or str(_texts(locale)["generic_signal"])
+    speedometer = name == "speedometer_error"
+    label = (
+        fixed("ride_stored_speedometer", locale)
+        if speedometer
+        else rider_text.label(name, locale) or str(_texts(locale)["generic_signal"])
+    )
     entry = values_by_name(result).get(name)
     if entry is None:
-        missing = fixed("ride_stored_missing", locale, label=label)
+        key = "ride_stored_no_gps" if speedometer else "ride_stored_missing"
+        missing = fixed(key, locale, label=label)
         return missing if result.get("signals") else None
     if name == "ride_aggressiveness_score":  # 0 to 100 without a unit: say of what
         text = fixed("ride_stored_score", locale, value=i18n.format_decimal(entry[0], 0, locale))

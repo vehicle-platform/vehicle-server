@@ -156,6 +156,7 @@
   },
   "routes": {
     "speedometer": ["speedometer", "speedo$", "speedo accurate", "indicated speed"],
+    "tank": ["in the tank", "in my tank", "tank level", "fuel level", "fuel left", "petrol left", "gas left"],
     "explain": [
       "why$",
       "what does it mean",
