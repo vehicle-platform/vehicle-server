@@ -16,7 +16,7 @@ from functools import cache
 from typing import Any
 
 from vehicle_server import i18n
-from vehicle_server.chat import explain
+from vehicle_server.chat import complaints, explain
 from vehicle_server.chat.keywords import LOCALES, _series, has_word, normalize
 from vehicle_server.chat.planner import Plan
 
@@ -118,7 +118,12 @@ def route(
         return Plan(tool, arguments, focus, parts) if tool in tool_names else None
 
     topic = next((t for t in SIGNAL_TOPICS if has(t)), None)
-    named = fault_or_relation(message, topic, has("relation"), plan)
+    named = fault_or_relation(message, topic, has("relation"), plan) or (
+        # a catalog complaint before its topic word: "overheating" is not a coolant question
+        plan("check_symptom", {"complaint": message[:500], "locale": locale, **base}, "symptom")
+        if complaints.is_complaint(message)
+        else None
+    )
     if named is not None:
         return named
     if len(ids) >= 2 and topic:
