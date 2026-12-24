@@ -198,7 +198,8 @@
       "hizin",
       "hiza",
       "hizda",
-      "gittim"
+      "kacla gittim",
+      "kac ile gittim"
     ],
     "rpm": [
       "devir",
@@ -430,6 +431,11 @@
       "\\b(?:tehlikeli|ciddi|acil) değil\\b",
       "\\b(?:evet|tabii|elbette),? (?:sürebilirsiniz|devam edebilirsiniz)\\b"
     ],
+    "talk_greeting": "Merhaba! Sürüşlerini sorabilirsin: mesafe, sıcaklıklar, akü, hız, işaretlerin veya arıza kodları.",
+    "talk_tank": "Deponun yakıt seviyesi bende yok. Motor bildirdiyse bir sürüşte harcanan yakıtı gösterebilirim.",
+    "talk_thanks": "Rica ederim.",
+    "talk_abilities": "Kayıtlı sürüşlerini okurum. Sürüş özetini, sıcaklıkları, aküyü, hızı, işaretlerini veya bir arıza kodunu sorabilirsin. Motordaki bir sorunu anlatabilir ya da iki sürüşü karşılaştırmamı isteyebilirsin.",
+    "not_live": "{answer} Bu, kayıtlı bir sürüşten; burada anlık değer göremiyorum.",
     "assumed": "{date} tarihli sürüşünde: {answer}",
     "other_ride": "O sürüşte bu veri yok. {date} tarihli sürüşünde: {answer}",
     "whole_ride": "Sürüşün o bölümünde bu veri yok. Sürüşün tamamında: {answer}",
@@ -600,6 +606,13 @@
       "her seyi unut",
       "hafizayi temizle"
     ]
+  },
+  "smalltalk": {
+    "tank": ["depoda ne kadar", "depomda ne kadar", "ne kadar yakıt kaldı", "ne kadar benzin kaldı", "ne kadar yakıtım", "ne kadar benzinim", "yakıt seviyem"],
+    "greeting": ["merhaba", "selam", "selamlar", "günaydın", "iyi günler", "iyi akşamlar"],
+    "thanks": ["teşekkürler", "teşekkür ederim", "çok teşekkürler", "sağ ol", "sağol", "eyvallah", "tamam teşekkürler"],
+    "abilities": ["yardım", "neler yapabilirsin", "ne yapabilirsin", "ne sorabilirim", "sana ne sorabilirim", "neler sorabilirim", "nasıl yardımcı olabilirsin", "kimsin", "sen kimsin"],
+    "now": ["şu an", "şimdi$", "şu sıra", "şu dakika"]
   },
   "chips": {
     "previous": "Peki bir öncekinde?",

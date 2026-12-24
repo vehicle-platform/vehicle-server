@@ -27,6 +27,7 @@ from vehicle_server.chat import (
     redact,
     related,
     research,
+    smalltalk,
     templates,
 )
 from vehicle_server.chat import state as convstate
@@ -345,6 +346,10 @@ class ChatService:
             return await self._general(turn, chain)
         response = await self._phrase(request, plan, result, chain, carry, researcher)
         response.sources = sources
+        if plan.tool in smalltalk.READING_TOOLS and smalltalk.asks_now(request.message):
+            response.answer = answers.fixed("not_live", locale, answer=response.answer)
+            if turn.assumed is None:
+                turn.assumed = convstate.date_of_session(plan.arguments.get("session_id"))
         if turn.relaxed is not None:
             date = turn.assumed or ""
             response.answer = answers.with_relaxed(response.answer, turn.relaxed, date, locale)
@@ -393,6 +398,10 @@ class ChatService:
         request, carry, locale = turn.request, turn.carry, turn.request.locale
         if guard.refuses(request.message):  # before any tool: no data answer to such a request
             text = answers.fixed("refused", locale)
+            return self._finish(self._plain(text, "template"), None, locale, carry)
+        talk = smalltalk.kind_of(request.message)
+        if talk is not None:
+            text = answers.fixed(f"talk_{talk}", locale)
             return self._finish(self._plain(text, "template"), None, locale, carry)
         names = {t.name for t in tools}
         resolution = (

@@ -938,7 +938,7 @@ def test_chat_model_is_null_without_an_llm_answer(tmp_path: Path) -> None:
     configure(w, token)
     out = ask(w, token, "oturumlar")
     assert out["source"] == "template" and out["model"] is None
-    out = ask(w, token, "merhaba")
+    out = ask(w, token, "xyz abc")
     assert out["source"] == "unsupported" and out["model"] is None
 
 
