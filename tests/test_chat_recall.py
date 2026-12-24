@@ -33,6 +33,7 @@ def test_recall(question: str, found: list[str]) -> None:
 def test_the_fact_is_quoted_to_its_own_rider_only(w: World) -> None:
     headers = w.user()
     w.chat(headers, f"Remember that {OIL}")
+    w.chat(headers, f"Remember that {OIL}")  # saved twice, quoted once
     out = w.chat(headers, "When did I change the oil?")
     assert out["answer"] == f"You asked me to remember: {OIL}"
     assert out["tool"] is None

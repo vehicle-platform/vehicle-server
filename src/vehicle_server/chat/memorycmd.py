@@ -93,7 +93,7 @@ def recall(message: str, facts: list[str]) -> list[str]:
         have = re.findall(r"\w+", normalize(fact))
         if all(any(_same_word(w, h) for h in have) for w in wanted):
             out.append(fact)
-    return out
+    return list({normalize(fact): fact for fact in out}.values())  # a fact saved twice, once
 
 
 class StoreMemory:
