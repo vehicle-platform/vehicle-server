@@ -419,27 +419,7 @@ class ChatService:
             plan = resolution.plan
             turn.assumed = resolution.ride_date or convstate.date_of_session(resolution.session_id)
         else:
-            menu_tokens = budget.estimate_tokens(system_text(tools))
-
-            async def pre_llm() -> Plan | None:
-                if turn.preloaded is None:
-                    turn.preloaded = await self._symptom_step(request, names, turn.runner)
-                return turn.preloaded[0] if turn.preloaded else None
-
-            def context_for(index: int) -> str:
-                ref = chain[index][1]
-                return self._assemble(ref, carry, menu_tokens, request.message).context
-
-            plan = await choose_tool(
-                [provider for provider, _ in chain],
-                tools,
-                request.message,
-                request.session_id,
-                locale,
-                pre_llm=pre_llm,
-                context_for=context_for,
-                embed_router=self._embed_router,
-            )
+            plan = await self._route(turn, chain, tools)
         plan = plan or self._topic_card(request, names)
         if plan is None:
             unsupported = self._plain(templates.unsupported(locale), "unsupported")
@@ -450,6 +430,34 @@ class ChatService:
                 none = self._plain(templates.no_sessions(locale), "template")
                 return self._finish(none, None, locale, carry)
         return plan
+
+    async def _route(
+        self, turn: _Turn, chain: list[tuple[Provider, ModelUsed]], tools: list[ToolSpec]
+    ) -> Plan | None:
+        """Pick a tool by the router and, when it does not know, by the models of the chain."""
+        request, carry, locale = turn.request, turn.carry, turn.request.locale
+        names = {t.name for t in tools}
+        menu_tokens = budget.estimate_tokens(system_text(tools))
+
+        async def pre_llm() -> Plan | None:
+            if turn.preloaded is None:
+                turn.preloaded = await self._symptom_step(request, names, turn.runner)
+            return turn.preloaded[0] if turn.preloaded else None
+
+        def context_for(index: int) -> str:
+            ref = chain[index][1]
+            return self._assemble(ref, carry, menu_tokens, request.message).context
+
+        return await choose_tool(
+            [provider for provider, _ in chain],
+            tools,
+            request.message,
+            request.session_id,
+            locale,
+            pre_llm=pre_llm,
+            context_for=context_for,
+            embed_router=self._embed_router,
+        )
 
     def _general_wanted(self, chain: list[tuple[Provider, ModelUsed]]) -> bool:
         """General questions take their own path (never a cloud tool choice) when the cloud
