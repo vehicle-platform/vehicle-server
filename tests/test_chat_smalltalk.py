@@ -43,7 +43,8 @@ def test_small_talk_runs_no_tool(w: World) -> None:
 def test_a_question_about_now_says_that_the_value_is_stored(w: World) -> None:
     headers = w.user()
     now = w.chat(headers, "What is my coolant temperature right now?")["answer"]
-    assert now.startswith("I have no live values here, only stored rides. On your 24 Nov ride: ")
+    assert now.startswith("On your 24 Nov ride: Coolant temperature: ")
+    assert now.endswith("This is from a stored ride, I have no live values here.")
     assert "live" not in w.chat(headers, "What was my coolant temperature?")["answer"]
 
 

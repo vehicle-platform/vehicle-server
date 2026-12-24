@@ -16,6 +16,8 @@ from functools import cache
 from vehicle_server import i18n
 from vehicle_server.chat.keywords import LOCALES, has_word, normalize
 
+# tools that answer with readings of a stored ride
+READING_TOOLS = frozenset({"compute_signal_stats", "get_data_card"})
 KINDS = ("greeting", "thanks", "abilities")
 
 

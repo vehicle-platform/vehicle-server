@@ -157,10 +157,6 @@ def _no_samples(result: Any) -> bool:
     return isinstance(samples, dict) and samples.get("value") == 0
 
 
-# tools that answer with readings of a stored ride
-_READING_TOOLS = frozenset({"compute_signal_stats", "get_data_card"})
-
-
 @dataclass
 class _Turn:
     """Per-request scratch: the ride list is fetched at most once."""
@@ -350,16 +346,15 @@ class ChatService:
             return await self._general(turn, chain)
         response = await self._phrase(request, plan, result, chain, carry, researcher)
         response.sources = sources
-        not_live = plan.tool in _READING_TOOLS and smalltalk.asks_now(request.message)
-        if not_live and turn.assumed is None:
-            turn.assumed = convstate.date_of_session(plan.arguments.get("session_id"))
+        if plan.tool in smalltalk.READING_TOOLS and smalltalk.asks_now(request.message):
+            response.answer = answers.fixed("not_live", locale, answer=response.answer)
+            if turn.assumed is None:
+                turn.assumed = convstate.date_of_session(plan.arguments.get("session_id"))
         if turn.relaxed is not None:
             date = turn.assumed or ""
             response.answer = answers.with_relaxed(response.answer, turn.relaxed, date, locale)
         elif turn.assumed is not None:
             response.answer = answers.with_assumed(response.answer, turn.assumed, locale)
-        if not_live:
-            response.answer = answers.fixed("not_live", locale, answer=response.answer)
         return self._finish(response, plan, locale, carry, runner_rides=turn.rides)
 
     async def _call_relaxed(self, turn: _Turn, plan: Plan) -> tuple[Plan, Any]:

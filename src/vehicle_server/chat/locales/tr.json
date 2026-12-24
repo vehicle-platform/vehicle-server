@@ -434,7 +434,7 @@
     "talk_greeting": "Merhaba! Sürüşlerini sorabilirsin: mesafe, sıcaklıklar, akü, hız, işaretlerin veya arıza kodları.",
     "talk_thanks": "Rica ederim.",
     "talk_abilities": "Kayıtlı sürüşlerini okurum. Sürüş özetini, sıcaklıkları, aküyü, hızı, işaretlerini veya bir arıza kodunu sorabilirsin. Motordaki bir sorunu anlatabilir ya da iki sürüşü karşılaştırmamı isteyebilirsin.",
-    "not_live": "Burada anlık değer göremiyorum, yalnızca kayıtlı sürüşler var. {answer}",
+    "not_live": "{answer} Bu, kayıtlı bir sürüşten; burada anlık değer göremiyorum.",
     "assumed": "{date} tarihli sürüşünde: {answer}",
     "other_ride": "O sürüşte bu veri yok. {date} tarihli sürüşünde: {answer}",
     "whole_ride": "Sürüşün o bölümünde bu veri yok. Sürüşün tamamında: {answer}",
