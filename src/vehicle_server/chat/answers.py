@@ -21,7 +21,15 @@ from vehicle_server.chat.planner import Plan
 from vehicle_server.marks import MARK_KINDS
 
 # Rider-readable unit text and decimals per tool unit.
-_UNITS = {"degC": " °C", "V": " V", "km/h": " km/h", "rpm": " rpm", "%": " %", "kPa": " kPa"}
+_UNITS = {
+    "degC": " °C",
+    "degC/min": " °C/min",
+    "V": " V",
+    "km/h": " km/h",
+    "rpm": " rpm",
+    "%": " %",
+    "kPa": " kPa",
+}
 _DECIMALS = {"degC": 1, "V": 2, "km/h": 1, "rpm": 0, "%": 1, "kPa": 1}
 # Phrased by the LLM (then filtered); everything else answers from templates. The ride
 # summary overview is template-first too: the stored values already make a correct sentence
@@ -398,8 +406,10 @@ def _data_only_text(entries: list[Any], locale: i18n.Locale) -> str | None:
             stem = next((name.removesuffix(x) for x in _STAT_SUFFIXES if name.endswith(x)), name)
             if stem in grouped:
                 continue
-            label = _rider_label(name, raw_label, None, locale)
             stats = _pieces(by_name, stem, (), locale)
+            if stats is not None:  # the label of one value ends in its statistic: "... minimum"
+                raw_label = stem.replace("_", " ").replace(".", " ").capitalize()
+            label = _rider_label(name, raw_label, None, locale)
             if stats is None:
                 pieces.append(f"{label} {_num(value, unit, locale)}")
                 continue
