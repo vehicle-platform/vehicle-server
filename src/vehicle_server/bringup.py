@@ -199,6 +199,9 @@ def _dids_valid(report: dict, gate: str) -> Check:
     source = f"{_DOC} §6 {gate}; DIDs from the BLE schema defsSignal fields"
     valid_ratios = report.get("valid_ratios") or {}
     range_checks = report.get("range_checks") or {}
+    if valid_ratios and not any(ratio["total_count"] for ratio in valid_ratios.values()):
+        note = "The session has no telemetry rows, so nothing was recorded to judge."
+        return Check("dids_valid", "unknown", None, expected, source, note)
     measured: dict[str, Any] = {}
     status = "pass"
     problems: list[str] = []

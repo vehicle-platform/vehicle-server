@@ -272,3 +272,11 @@ def test_load_inputs_of_a_v2_session_has_no_duration(settings, fixtures_dir: Pat
     result = ingest_path(session, settings)
     inputs = bringup.load_inputs(settings.sessions_dir / result.report["session_id"])
     assert inputs.can_health_duration_s is None
+
+
+def test_a_session_without_telemetry_rows_is_unknown_not_failed() -> None:
+    report = _clean_report()
+    for ratio in report["valid_ratios"].values():
+        ratio.update(total_count=0, valid_count=0, valid_percent=0.0)
+    check = next(c for c in bringup.check_gate("V0", report).checks if c.id == "dids_valid")
+    assert check.status == "unknown" and "no telemetry rows" in check.note
