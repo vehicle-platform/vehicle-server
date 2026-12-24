@@ -90,6 +90,11 @@ async def resolve(
         (offset for rule, offset in (("previous", 1), ("next", -1)) if has_word(text, words[rule])),
         None,
     )
+    if has_word(text, words["same_ride"]) and not (wants_compare or neighbour or wants_explain):
+        # "How many times did I stop on that one?": its own topic, on the carried ride.
+        own = _own_plan(message, state.session_id, tool_names, locale)
+        if own is not None:
+            return _made(own, state.session_id, state.ride_date, tool_names)
     short = _is_followup_shape(text)
     if not short and neighbour is not None and len(text.split()) <= MAX_NAMED_WORDS:
         # "What was the highest coolant temperature on the previous ride?"
