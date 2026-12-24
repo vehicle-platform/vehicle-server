@@ -21,15 +21,7 @@ from vehicle_server.chat.planner import Plan
 from vehicle_server.marks import MARK_KINDS
 
 # Rider-readable unit text and decimals per tool unit.
-_UNITS = {
-    "degC": " °C",
-    "V": " V",
-    "km/h": " km/h",
-    "rpm": " rpm",
-    "%": " %",
-    "kPa": " kPa",
-    "L/100km": " L/100 km",
-}
+_UNITS = {"degC": " °C", "V": " V", "km/h": " km/h", "rpm": " rpm", "%": " %", "kPa": " kPa"}
 _DECIMALS = {"degC": 1, "V": 2, "km/h": 1, "rpm": 0, "%": 1, "kPa": 1}
 # Phrased by the LLM (then filtered); everything else answers from templates. The ride
 # summary overview is template-first too: the stored values already make a correct sentence
@@ -306,6 +298,19 @@ def _card(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None
     return " ".join(lines) or None
 
 
+def _fuel_use(result: dict[str, Any], locale: i18n.Locale) -> str | None:
+    """Litres used and the consumption of the ride. Missing in the stored summary: said so,
+    never answered with the fuel trim."""
+    values = values_by_name(result)
+    found = [values[n] for n in ("ride_fuel_used", "ride_fuel_consumption") if n in values]
+    texts = [_num(value, unit, locale).replace("/100km", "/100 km") for value, unit in found]
+    if len(texts) == 2:
+        return fixed("fuel_use_both", locale, used=texts[0], per=texts[1])
+    if texts:
+        return fixed("fuel_use_one", locale, used=texts[0])
+    return fixed("fuel_use_missing", locale) if result.get("signals") else None
+
+
 def _ride(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None:
     if plan.focus == "summary":
         values = {name: v[0] for name, v in values_by_name(result).items()}
@@ -324,19 +329,6 @@ def _ride(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None
         return None
     text = rider_text.format_value(key, entry[0], entry[1], locale)
     return str(_texts(locale)[key]).format(value=text)
-
-
-def _fuel_use(result: dict[str, Any], locale: i18n.Locale) -> str | None:
-    """Litres used and the consumption of the ride. Missing in the stored summary: said so,
-    never answered with the fuel trim."""
-    values = values_by_name(result)
-    found = [values[n] for n in ("ride_fuel_used", "ride_fuel_consumption") if n in values]
-    texts = [_num(value, unit, locale).replace("/100km", "/100 km") for value, unit in found]
-    if len(texts) == 2:
-        return fixed("fuel_use_both", locale, used=texts[0], per=texts[1])
-    if texts:
-        return fixed("fuel_use_one", locale, used=texts[0])
-    return fixed("fuel_use_missing", locale) if result.get("signals") else None
 
 
 def _compare(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None:
