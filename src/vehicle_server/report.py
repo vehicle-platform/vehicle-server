@@ -147,9 +147,14 @@ _VSIG_VALID = VSIG_VALID
 _VSIG_NEGATIVE_RESPONSE = VSIG_NEGATIVE_RESPONSE
 
 
-def _vsig_gap_events(events_csv: Path) -> tuple[list[tuple[int, int]], list[str]]:
-    """The `vsig_gap` events of events.csv as (seq, missing) pairs, plus unparsable details."""
-    gaps: list[tuple[int, int]] = []
+# One vehicle-signal block of the session: (rx_mono_ms, block_seq). block_seq alone repeats
+# every 256 blocks; the app stamps a vsig_gap event with the receive time of its block.
+_BlockKey = tuple[int, int]
+
+
+def _vsig_gap_events(events_csv: Path) -> tuple[list[tuple[_BlockKey, int]], list[str]]:
+    """The `vsig_gap` events of events.csv as (block, missing) pairs, plus unparsable details."""
+    gaps: list[tuple[_BlockKey, int]] = []
     malformed: list[str] = []
     if not events_csv.exists():
         return gaps, malformed
@@ -160,15 +165,16 @@ def _vsig_gap_events(events_csv: Path) -> tuple[list[tuple[int, int]], list[str]
             detail = record.get("detail") or ""
             try:
                 parts = dict(item.split("=", 1) for item in detail.split(";"))
-                gaps.append((int(parts["seq"]), int(parts["missing"])))
-            except (KeyError, ValueError):
+                block = (int(record["rx_mono_ms"]), int(parts["seq"]))
+                gaps.append((block, int(parts["missing"])))
+            except (KeyError, TypeError, ValueError):
                 malformed.append(detail)
     return gaps, malformed
 
 
 def _vsig_consistency_issues(
     blocks: list[list[Any]],
-    recomputed_lost: dict[int, int],
+    recomputed_lost: dict[_BlockKey, int],
     lost_total: float,
     block_count: int,
     record_count: int,
@@ -187,7 +193,7 @@ def _vsig_consistency_issues(
 
     # lost_since_prev: carried on the first row of a block only (0 on the others, the
     # session_recorder contract) and equal to the block_seq gap.
-    app_lost_by_seq: dict[int, int] = {}
+    app_lost_by_block: dict[_BlockKey, int] = {}
     for block in blocks:
         seq = next((r.block_seq for r in block if r.block_seq is not None), None)
         if seq is None:
@@ -195,9 +201,10 @@ def _vsig_consistency_issues(
         values = [r.app_lost_since_prev or 0 for r in block]
         if any(values[1:]):
             issues.append(f"block seq {seq}: lost_since_prev is non-zero beyond the first row")
-        app_lost_by_seq[seq] = values[0]
-    for seq, app_lost in app_lost_by_seq.items():
-        expected = recomputed_lost.get(seq)
+        app_lost_by_block[(block[0].rx_mono_ms, seq)] = values[0]
+    for key, app_lost in app_lost_by_block.items():
+        seq = key[1]
+        expected = recomputed_lost.get(key)
         if expected is not None and app_lost != expected:
             issues.append(
                 f"block seq {seq}: lost_since_prev {app_lost} but block_seq gap is {expected}"
@@ -207,22 +214,23 @@ def _vsig_consistency_issues(
     events, malformed = _vsig_gap_events(events_csv)
     for detail in malformed:
         issues.append(f"vsig_gap event with unparsable detail {detail!r}")
-    events_by_seq: dict[int, int] = {}
-    for seq, missing in events:
-        if seq in events_by_seq:
-            issues.append(f"more than one vsig_gap event for block seq {seq}")
-        events_by_seq[seq] = missing
-    for seq, expected in recomputed_lost.items():
-        if expected and seq not in events_by_seq:
+    events_by_block: dict[_BlockKey, int] = {}
+    for key, missing in events:
+        if key in events_by_block:
+            issues.append(f"more than one vsig_gap event for block seq {key[1]}")
+        events_by_block[key] = missing
+    for key, expected in recomputed_lost.items():
+        seq = key[1]
+        if expected and key not in events_by_block:
             issues.append(f"no vsig_gap event for block seq {seq} ({expected} block(s) lost)")
-        elif seq in events_by_seq and events_by_seq[seq] != expected:
+        elif key in events_by_block and events_by_block[key] != expected:
             issues.append(
-                f"vsig_gap event for block seq {seq} says missing={events_by_seq[seq]} "
+                f"vsig_gap event for block seq {seq} says missing={events_by_block[key]} "
                 f"but block_seq gap is {expected}"
             )
-    for seq in events_by_seq:
-        if seq not in recomputed_lost:
-            issues.append(f"vsig_gap event for block seq {seq} that is not in signals.csv")
+    for key in events_by_block:
+        if key not in recomputed_lost:
+            issues.append(f"vsig_gap event for block seq {key[1]} that is not in signals.csv")
 
     # summary.json vehicle_signal_* keys.
     expected_summary = {
@@ -262,7 +270,7 @@ def _vehicle_signals_summary(
     blocks = group_signal_blocks(rows)
 
     lost_total = 0
-    recomputed_lost: dict[int, int] = {}  # block_seq -> blocks lost just before it
+    recomputed_lost: dict[_BlockKey, int] = {}  # block -> blocks lost just before it
     prev_seq = None
     for block in blocks:
         seq = next((r.block_seq for r in block if r.block_seq is not None), None)
@@ -271,7 +279,7 @@ def _vehicle_signals_summary(
         if prev_seq is not None:
             lost = (seq - prev_seq - 1) % 256
             lost_total += lost
-            recomputed_lost[seq] = lost
+            recomputed_lost[(block[0].rx_mono_ms, seq)] = lost
         prev_seq = seq
 
     per_did: dict[int, dict[str, Any]] = {}
