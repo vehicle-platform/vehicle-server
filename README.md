@@ -716,7 +716,7 @@ use).
 | `VEHICLE_CHAT_ANSWER_CACHE_RIDE_TTL_S` / `_LIVE_TTL_S` | `86400` / `30` | Lifetime of an answer on a finished ride's stored data / on changing data (listings, live values). |
 | `VEHICLE_CHAT_ANSWER_CACHE_LIVE_STALE_S` | `5` | A result with a live value (`age_ms`/`age_s`/`stale`) older than this is neither cached nor served from the cache. |
 | `VEHICLE_CHAT_ANSWER_CACHE_MAX_ENTRIES` | `200` | Entries per user; the least recently used is evicted. |
-| `VEHICLE_MCP_COMMAND` | `vehicle-mcp` | Command (shlex-split) spawned per chat request; it gets `VEHICLE_SERVER_URL` and the caller's token in its environment. |
+| `VEHICLE_MCP_COMMAND` | `vehicle-mcp` | Command (shlex-split) spawned per chat request; it gets `VEHICLE_SERVER_URL`, the caller's token and the server's knowledge-search settings (`VEHICLE_MCP_KNOWLEDGE_DB`, `VEHICLE_MCP_MODEL_DIR`, `VEHICLE_MCP_RAG_*`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`) in its environment. |
 | `VEHICLE_SECRET_KEY_FILE` | *(unset)* | D-124: master key file (0600, `vehicle-server secret init`) for the users' provider keys; unset or unreadable = cloud providers disabled. |
 | `VEHICLE_TRUSTED_PROXIES` | *(empty)* | D-124: comma-separated peer IPs whose `X-Forwarded-Proto: https` is believed when a key is sent. |
 | `VEHICLE_CHAT_SELF_URL` | `http://127.0.0.1:8000` | This server's own base URL, passed to vehicle-mcp. |
