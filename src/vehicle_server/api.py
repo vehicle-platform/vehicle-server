@@ -26,6 +26,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from starlette.datastructures import UploadFile
 from starlette.staticfiles import StaticFiles
+from starlette.types import Message
 
 from vehicle_server import (
     __version__,
@@ -117,6 +118,29 @@ AuthDep = Depends(require_token)
 # Multipart framing overhead allowed on top of VEHICLE_MAX_UPLOAD_MB when the Content-Length
 # header is checked before the body is read.
 _MULTIPART_SLACK_BYTES = 64 * 1024
+
+
+def _too_large(settings: Settings) -> HTTPException:
+    return HTTPException(
+        status_code=413, detail=f"upload exceeds VEHICLE_MAX_UPLOAD_MB={settings.max_upload_mb}"
+    )
+
+
+def _limited(request: Request, settings: Settings) -> Request:
+    """The request with its body cut off at the upload limit: a chunked upload declares no
+    Content-Length, and the form parser would spool all of it to disk."""
+    limit = settings.max_upload_bytes + _MULTIPART_SLACK_BYTES
+    total = 0
+
+    async def receive() -> Message:
+        nonlocal total
+        message = await request.receive()
+        total += len(message.get("body", b""))
+        if total > limit:
+            raise _too_large(settings)
+        return message
+
+    return Request(request.scope, receive)
 
 
 def _unknown_session(session_id: str) -> HTTPException:
@@ -318,11 +342,8 @@ def create_app(
         declared = request.headers.get("content-length")
         if declared is not None and declared.isdigit():
             if int(declared) > settings.max_upload_bytes + _MULTIPART_SLACK_BYTES:
-                raise HTTPException(
-                    status_code=413,
-                    detail=f"upload exceeds VEHICLE_MAX_UPLOAD_MB={settings.max_upload_mb}",
-                )
-        async with request.form() as form:
+                raise _too_large(settings)
+        async with _limited(request, settings).form() as form:
             archive = form.get("archive")
             if not isinstance(archive, UploadFile):
                 raise HTTPException(status_code=422, detail="multipart field 'archive' is required")
@@ -333,12 +354,7 @@ def create_app(
                     while chunk := await archive.read(_UPLOAD_CHUNK_BYTES):
                         total += len(chunk)
                         if total > settings.max_upload_bytes:
-                            raise HTTPException(
-                                status_code=413,
-                                detail=(
-                                    f"upload exceeds VEHICLE_MAX_UPLOAD_MB={settings.max_upload_mb}"
-                                ),
-                            )
+                            raise _too_large(settings)
                         out.write(chunk)
 
                 try:
