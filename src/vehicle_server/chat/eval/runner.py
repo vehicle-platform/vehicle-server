@@ -10,7 +10,12 @@ from typing import Any
 
 import httpx
 
-from vehicle_server.chat.eval.scoring import ItemScore, aggregate, score_response
+from vehicle_server.chat.eval.scoring import (
+    ItemScore,
+    aggregate,
+    citation_summary,
+    score_response,
+)
 from vehicle_server.chat.eval.spec import Item, QuestionSet
 
 log = logging.getLogger(__name__)
@@ -249,6 +254,12 @@ def run(
             continue
         scores.append(_run_single(client, questions, item, texts, headers, sleep, order))
     models = sorted({s.model for s in scores if s.model})
+    summary = aggregate(scores)
+    citation = citation_summary(
+        scores, {i.id: i.cite for i in questions.items if i.cite is not None}
+    )
+    if citation is not None:
+        summary["citation"] = citation
     return {
         "meta": {
             "suite": questions.suite,
@@ -257,7 +268,7 @@ def run(
             "models_seen": models,
             "questions_run": len(scores),
         },
-        "scores": aggregate(scores),
+        "scores": summary,
         "items": [s.__dict__ for s in scores],
     }
 
