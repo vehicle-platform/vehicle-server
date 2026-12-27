@@ -326,6 +326,10 @@ sample-loss/scale checks (recomputed from `sample_index` and `*_raw`, including
 `sensorReconfigured` blocks), a GPS summary and a vehicle-signal summary (see below). Overall status is
 `ok` / `warn` / `fail`.
 
+When the node restarts during a recording, its counters start again. The report lists the
+restart (`device_time_ms_resets`) but does not count the jump of `seq` or `sample_index` as
+lost packets, GPS blocks or IMU samples, and the effective rates use the recorded time only.
+
 The `tester_stats` section (absent when the session has no version 4 packet) holds the
 last `step_gap_max_ms` / `step_gap_over_count` and, per `rtt_did` (keyed in hex, e.g.
 `0xF40C`), its last record: min, max, avg (`sum / count`, null when the count is 0 or the
