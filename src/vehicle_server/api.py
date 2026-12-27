@@ -17,6 +17,7 @@ import json
 import logging
 import math
 import tempfile
+from collections.abc import Container
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -26,6 +27,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from starlette.datastructures import UploadFile
 from starlette.staticfiles import StaticFiles
+from starlette.types import Message
 
 from vehicle_server import (
     __version__,
@@ -119,6 +121,29 @@ AuthDep = Depends(require_token)
 _MULTIPART_SLACK_BYTES = 64 * 1024
 
 
+def _too_large(settings: Settings) -> HTTPException:
+    return HTTPException(
+        status_code=413, detail=f"upload exceeds VEHICLE_MAX_UPLOAD_MB={settings.max_upload_mb}"
+    )
+
+
+def _limited(request: Request, settings: Settings) -> Request:
+    """The request with its body cut off at the upload limit: a chunked upload declares no
+    Content-Length, and the form parser would spool all of it to disk."""
+    limit = settings.max_upload_bytes + _MULTIPART_SLACK_BYTES
+    total = 0
+
+    async def receive() -> Message:
+        nonlocal total
+        message = await request.receive()
+        total += len(message.get("body", b""))
+        if total > limit:
+            raise _too_large(settings)
+        return message
+
+    return Request(request.scope, receive)
+
+
 def _unknown_session(session_id: str) -> HTTPException:
     return HTTPException(status_code=404, detail=f"unknown session: {session_id}")
 
@@ -161,7 +186,7 @@ SessionDirDep = Annotated[Path, Depends(resolve_session)]
 
 
 def _parse_signal_names(
-    signals: str | None, available: dict, *, error_status: int
+    signals: str | None, available: Container[str], *, error_status: int
 ) -> list[str] | None:
     """Split a comma-separated `signals` query into unique names, all of which must exist."""
     if signals is None:
@@ -318,11 +343,8 @@ def create_app(
         declared = request.headers.get("content-length")
         if declared is not None and declared.isdigit():
             if int(declared) > settings.max_upload_bytes + _MULTIPART_SLACK_BYTES:
-                raise HTTPException(
-                    status_code=413,
-                    detail=f"upload exceeds VEHICLE_MAX_UPLOAD_MB={settings.max_upload_mb}",
-                )
-        async with request.form() as form:
+                raise _too_large(settings)
+        async with _limited(request, settings).form() as form:
             archive = form.get("archive")
             if not isinstance(archive, UploadFile):
                 raise HTTPException(status_code=422, detail="multipart field 'archive' is required")
@@ -333,12 +355,7 @@ def create_app(
                     while chunk := await archive.read(_UPLOAD_CHUNK_BYTES):
                         total += len(chunk)
                         if total > settings.max_upload_bytes:
-                            raise HTTPException(
-                                status_code=413,
-                                detail=(
-                                    f"upload exceeds VEHICLE_MAX_UPLOAD_MB={settings.max_upload_mb}"
-                                ),
-                            )
+                            raise _too_large(settings)
                         out.write(chunk)
 
                 try:
@@ -412,9 +429,9 @@ def create_app(
         to_ms: int | None = None,
     ) -> dict:
 
-        available = series.load_all(session_dir)
-        names = _parse_signal_names(signals, available, error_status=422)
-        return series.build_response(session_id, available, names, max_points, from_ms, to_ms)
+        stored = series.SessionSeries(session_dir)
+        names = _parse_signal_names(signals, stored.index.names, error_status=422)
+        return stored.response(session_id, names, max_points, from_ms, to_ms)
 
     @app.get(
         "/sessions/{session_id}/track",
@@ -757,9 +774,11 @@ def create_app(
         end_ms: int | None = None,
     ) -> dict:
 
-        available = series.load_all(session_dir)
-        names = _parse_signal_names(signals, available, error_status=404)
-        return series.build_stats_response(session_id, available, names, start_ms, end_ms)
+        stored = series.SessionSeries(session_dir)
+        names = _parse_signal_names(signals, stored.index.names, error_status=404)
+        return series.build_stats_response(
+            session_id, stored.load(names), names, start_ms, end_ms, stored.index.t0
+        )
 
     @app.websocket("/ws/live")
     async def ws_live(websocket: WebSocket) -> None:

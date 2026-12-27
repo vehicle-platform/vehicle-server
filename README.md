@@ -58,6 +58,8 @@ VPS-ready; there is no VPS yet). Configuration comes from the environment or a `
   Raspi and the analyzer host each carry their own token and one can be revoked without
   touching the others. The file is read at startup only (restart after editing), a malformed
   line stops startup with a clear error, and compose mounts it read-only into the container.
+  The container runs as 10001: on Linux give it the file with `sudo chgrp 10001 <file>` and
+  `chmod 640 <file>`, a 0600 file of your own user stops startup with `cannot read ...`.
   Either source alone is enough; `503` only when neither is configured, `401` for an unknown
   token. The same resolver (constant-time comparison against every token) serves the HTTP
   header and the `/ws/live` hello. An upload records who sent it: `device_id` (a device id,
@@ -76,7 +78,7 @@ VPS-ready; there is no VPS yet). Configuration comes from the environment or a `
   by the CLI (no device id) are visible to the operator and readers only. The phone app
   (upload + its own ride history) works with a plain device token; give the analyzer host the
   `reader` word if it must browse every device. Upload limits: `VEHICLE_MAX_UPLOAD_MB` caps the
-  compressed upload (rejected from `Content-Length` before the body is read), and the unpacked
+  compressed upload (rejected from `Content-Length` before the body is read, or cut off at the limit without that header), and the unpacked
   size is capped at 8 times that value, at most 32 members and a compression ratio of 100 (zip
   bombs get `422`). Free-text meta fields (`app_version`, `created_utc`) must be plain
   (`[A-Za-z0-9._+-]`, 64 characters). Ingest builds a session in a staging directory and moves
@@ -88,7 +90,7 @@ VPS-ready; there is no VPS yet). Configuration comes from the environment or a `
   and `acl`, mode 0600, git-ignored, from `VEHICLE_API_TOKEN` and `VEHICLE_DEVICE_TOKENS_FILE`;
   the container hashes the passwords at start; re-run and restart the broker after editing the
   tokens). Each device logs in with its `device_id` + token and may only publish under
-  `vehicle/<device_id>/#`; the server logs in as `operator`. Local: plain `127.0.0.1:1883`.
+  `vehicle/<device_id>/#`; a `reader` device gets no broker login; the server logs in as `operator`. Local: plain `127.0.0.1:1883`.
   Remote: set `VEHICLE_MQTT_TLS_CONF=./deploy/mosquitto/tls.conf`, `VEHICLE_MQTT_TLS_BIND=0.0.0.0`,
   and put `fullchain.pem` / `privkey.pem` in `deploy/mosquitto/certs/` (Caddy cannot proxy raw
   MQTT, so the broker has its own TLS listener on 8883). Set `VEHICLE_MQTT_URL=mqtt://mosquitto:1883`
@@ -326,6 +328,10 @@ sample-loss/scale checks (recomputed from `sample_index` and `*_raw`, including
 `sensorReconfigured` blocks), a GPS summary and a vehicle-signal summary (see below). Overall status is
 `ok` / `warn` / `fail`.
 
+When the node restarts during a recording, its counters start again. The report lists the
+restart (`device_time_ms_resets`) but does not count the jump of `seq` or `sample_index` as
+lost packets, GPS blocks or IMU samples, and the effective rates use the recorded time only.
+
 The `tester_stats` section (absent when the session has no version 4 packet) holds the
 last `step_gap_max_ms` / `step_gap_over_count` and, per `rtt_did` (keyed in hex, e.g.
 `0xF40C`), its last record: min, max, avg (`sum / count`, null when the count is 0 or the
@@ -471,7 +477,7 @@ uv run vehicle-server chat-eval \
   --summary-md summary.md
 ```
 
-Use `--only <id1,id2,...>` to run a subset of question IDs. The built-in `dev` set (`src/vehicle_server/chat/eval/spec.json`, locale texts in `chat/eval/locales/{en,tr}.json`) covers last ride, distance/time/stops/idle, coolant, battery, speed, rpm, throttle, warm-up, comparison, history, faults, symptoms, follow-ups, explain, and out-of-scope questions. Scores reported: tool accuracy (name and argument patterns, with one leading `did.` prefix stripped before matching), fact coverage (unit conversions allowed), forbidden-pattern hits, number-guard outcome, latency p50/p95, and `llama-server` prompt-cache/TTFT timings (`prompt_n`, `cache_n`, cached share, `prompt_ms` p50/p95, `predicted_ms` p50/p95). A fact alternative `label:stop` (the `safety-ride-1..5` items) asks for the locale's stop instruction instead of a number: it counts only when the result advises stopping and the answer carries that sentence, so an empty or no-tool answer misses it. A missing or invalid `--spec` path exits non-zero. Use a server whose `VEHICLE_CHAT_SELF_URL` points at itself and a raised `VEHICLE_CHAT_RATE_PER_MIN` (follow-up items use the conversation store and require a user token).
+Use `--only <id1,id2,...>` to run a subset of question IDs. An unknown id, or a request error in any repeat (`--seeds`), exits non-zero. The built-in `dev` set (`src/vehicle_server/chat/eval/spec.json`, locale texts in `chat/eval/locales/{en,tr}.json`) covers last ride, distance/time/stops/idle, coolant, battery, speed, rpm, throttle, warm-up, comparison, history, faults, symptoms, follow-ups, explain, and out-of-scope questions. Scores reported: tool accuracy (name and argument patterns, with one leading `did.` prefix stripped before matching), fact coverage (unit conversions allowed), forbidden-pattern hits, number-guard outcome, latency p50/p95, and `llama-server` prompt-cache/TTFT timings (`prompt_n`, `cache_n`, cached share, `prompt_ms` p50/p95, `predicted_ms` p50/p95). A fact alternative `label:stop` (the `safety-ride-1..5` items) asks for the locale's stop instruction instead of a number: it counts only when the result advises stopping and the answer carries that sentence, so an empty or no-tool answer misses it. A missing or invalid `--spec` path exits non-zero. Use a server whose `VEHICLE_CHAT_SELF_URL` points at itself and a raised `VEHICLE_CHAT_RATE_PER_MIN` (follow-up items use the conversation store and require a user token).
 Baselines and later runs: `vehicle-defs/docs/test-results/chat-eval/`. The results JSON holds the raw answers: commit it only for the English run.
 
 ### Chat in Docker
@@ -486,7 +492,9 @@ server image, no published port, model mounted read-only from `VEHICLE_LLM_MODEL
 `VEHICLE_LLM_URL=http://llama:8081/v1`, `VEHICLE_LLM_ALLOW_INSECURE_HTTP=1`. The flag is needed
 because `llama` is not a loopback host; it is acceptable only here, where the traffic never leaves
 the compose-internal network. Set `VEHICLE_WEB_APP_DIR` to the Flutter web build directory to
-serve it at `/app` (mounted read-only). Start with `docker compose --profile chat up -d --build`.
+serve it at `/app` (mounted read-only). `VEHICLE_SECRET_KEY_FILE` is the host path of the master
+key; compose mounts it read-only (same `chgrp 10001`, `chmod 640` as the tokens file). Every other setting
+below also works from `.env`, which compose passes to the server. Start with `docker compose --profile chat up -d --build`.
 
 ## LLM routing and cloud redaction (D-149)
 
@@ -711,14 +719,14 @@ use).
 | `VEHICLE_CHAT_EMBED_ROUTER` | *(off)* | `1` turns on the T53 embedding intent stage (`chat/embedroute.py`): after the keyword rules and the symptom step and before the LLM, the question is embedded by a small multilingual model (llama-server `--embeddings`, OpenAI-compatible `/v1/embeddings`) and compared by cosine with one centroid per intent (en + tr `embed_examples` of the chat locale files; the `defer` class keeps why-questions, comparisons, write requests and chit-chat for the LLM). Intents: the argument-free topic rules, `symptom` (`check_symptom` with the question as the complaint) and `knowledge`. It routes only when the best intent clears `VEHICLE_EMBED_THRESHOLD` (default `0.30`, cosine of mean-centred vectors) and leads the runner-up by `VEHICLE_EMBED_MARGIN` (`0.0`); any doubt or failure (server down, `VEHICLE_EMBED_TIMEOUT_S` 2 s, bad reply) falls through unchanged. `VEHICLE_EMBED_URL` (default `http://127.0.0.1:8082/v1`, same loopback/HTTPS rule), `VEHICLE_EMBED_MODEL` (`embed`), `VEHICLE_EMBED_PREFIX` (default `task: classification | query: `, the prompt of the recommended model embeddinggemma-300M; `query: ` for E5 models, empty for models without one). Start it as `llama-server -m embeddinggemma-300M-Q8_0.gguf --embeddings --pooling mean --port 8082 -np 1`. Thresholds are model-specific: re-tune on the dev split when the model changes. Measured effect: `docs/test-results/` of vehicle-defs (T53). |
 | `VEHICLE_LLM_TOOL_GRAMMAR` | `auto` | T59 per-tool JSON-schema grammar for tool choice on the local path and `local` preset: `auto` (on for llama-server, off otherwise), `on` (force closed per-tool schema), or `off` (name-only schema). With `VEHICLE_LLM_ROUTER_URL` set, `auto` follows the router client (`is_llama_server` of the `_router_llm` in `providers/openai_compat.py`) for the routing call, not the phrasing client. | T79: the tool choice is the only structured model call; every provider reply is also validated server-side against the same tool schema (enum, bounds, required) and an out-of-schema reply falls back to the keyword/template path as bad output (not a breaker failure).
 | `VEHICLE_LLM_TIMEOUT_S` | `20` | Per-request LLM timeout; on timeout the keyword matcher and templates answer. |
-| `VEHICLE_LLM_BREAKER_ENABLED` | `1` | `0` turns the LLM circuit breaker off (T82, `chat/breaker.py`). On: every provider (`local` and each cloud preset, one shared breaker per provider id) opens after `VEHICLE_LLM_BREAKER_FAILURES` consecutive failed calls, or when `VEHICLE_LLM_BREAKER_ERROR_RATE` of at least `VEHICLE_LLM_BREAKER_MIN_CALLS` calls in the last `VEHICLE_LLM_BREAKER_WINDOW_S` seconds failed. A failure is a timeout, network or upstream error (auth, rate-limit, refusal and bad-output errors do not count). While open there is no LLM call: `/chat` and `/chat/stream` answer from the keyword matcher and templates (`model` is `null`, `source` is `template`). After `VEHICLE_LLM_BREAKER_COOLDOWN_S` one probe call decides: success closes, failure reopens. Transitions are logged. |
+| `VEHICLE_LLM_BREAKER_ENABLED` | `1` | `0` turns the LLM circuit breaker off (T82, `chat/breaker.py`). On: every provider (`local` and each cloud preset, one shared breaker per provider id, for `custom` one per base URL) opens after `VEHICLE_LLM_BREAKER_FAILURES` consecutive failed calls, or when `VEHICLE_LLM_BREAKER_ERROR_RATE` of at least `VEHICLE_LLM_BREAKER_MIN_CALLS` calls in the last `VEHICLE_LLM_BREAKER_WINDOW_S` seconds failed. A failure is a timeout, network or upstream error (auth, rate-limit, refusal and bad-output errors do not count). While open there is no LLM call: `/chat` and `/chat/stream` answer from the keyword matcher and templates (`model` is `null`, `source` is `template`). After `VEHICLE_LLM_BREAKER_COOLDOWN_S` one probe call decides: success closes, failure reopens. Transitions are logged. |
 | `VEHICLE_LLM_BREAKER_FAILURES` / `_WINDOW_S` / `_ERROR_RATE` / `_MIN_CALLS` / `_COOLDOWN_S` | `5` / `60` / `0.5` (0 = rule off) / `10` / `30` | Breaker thresholds (see above). |
 | `VEHICLE_LLM_BREAKER_CALL_TIMEOUT_S` | `30` | Hard deadline of one provider call (a whole stream included), on top of the per-request `VEHICLE_LLM_TIMEOUT_S`; a hit counts as a timeout failure. |
 | `VEHICLE_CHAT_ANSWER_CACHE_ENABLED` | `1` | `0` turns the per-user answer cache off (T81, `chat/answercache.py`, table `answer_cache` in `chat.sqlite`). Only LLM-phrased text of a signed-in user's stored chat is cached; the tool always runs and a hit must pass the output filter against the current result, so only the LLM call is skipped (`cached: true`, `source` `llm`, also on `/chat/stream`, which then sends no `sentence` events and the whole answer in `done`). The key hashes the normalised question (Turkish-aware casefold), locale, provider + model, tool, arguments, a fingerprint of the tool result, the carried conversation context (state, memory facts, recent turns, so a follow-up never reuses a context-free entry) and the system prompt. Never cached: templates, explanations, texts the filter replaced, fallback-provider texts, temporary chats, operator/device tokens, results with a stale live value. Entries are deleted with the user's conversation(s) and memory. |
 | `VEHICLE_CHAT_ANSWER_CACHE_RIDE_TTL_S` / `_LIVE_TTL_S` | `86400` / `30` | Lifetime of an answer on a finished ride's stored data / on changing data (listings, live values). |
 | `VEHICLE_CHAT_ANSWER_CACHE_LIVE_STALE_S` | `5` | A result with a live value (`age_ms`/`age_s`/`stale`) older than this is neither cached nor served from the cache. |
 | `VEHICLE_CHAT_ANSWER_CACHE_MAX_ENTRIES` | `200` | Entries per user; the least recently used is evicted. |
-| `VEHICLE_MCP_COMMAND` | `vehicle-mcp` | Command (shlex-split) spawned per chat request; it gets `VEHICLE_SERVER_URL` and the caller's token in its environment. |
+| `VEHICLE_MCP_COMMAND` | `vehicle-mcp` | Command (shlex-split) spawned per chat request; it gets `VEHICLE_SERVER_URL`, the caller's token and the server's knowledge-search settings (`VEHICLE_MCP_KNOWLEDGE_DB`, `VEHICLE_MCP_MODEL_DIR`, `VEHICLE_MCP_RAG_*`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`) in its environment. |
 | `VEHICLE_SECRET_KEY_FILE` | *(unset)* | D-124: master key file (0600, `vehicle-server secret init`) for the users' provider keys; unset or unreadable = cloud providers disabled. |
 | `VEHICLE_TRUSTED_PROXIES` | *(empty)* | D-124: comma-separated peer IPs whose `X-Forwarded-Proto: https` is believed when a key is sent. |
 | `VEHICLE_CHAT_SELF_URL` | `http://127.0.0.1:8000` | This server's own base URL, passed to vehicle-mcp. |
@@ -814,7 +822,9 @@ engine data only (no position), so the D-063 local-only rule for `gps.csv` does 
 C across rides, D server only). Until rt-core exists the Python reference in
 `src/vehicle_server/derived/` computes them offline from a stored session:
 
-- `inputs.py`: one series per input on the node's `device_time_ms`. `did.<NAME>` rows come
+- `inputs.py`: one series per input on the node's `device_time_ms`. A node reset during the
+  ride does not fold the axis: `device_clock.py` moves the later rows forward by the time
+  that passed on the phone's clock. `did.<NAME>` rows come
   from `signals.parquet` (`signal == NAME`, `value` set, at `sample_device_time_ms`; the five
   telemetry DIDs are the fallback when there is no `signals.csv`); `sensor.<name>` maps
   through `SENSORS[name]["phase0"]` (`ble.imuBlock.ax` -> `imu.parquet` `ax_g`, converted to

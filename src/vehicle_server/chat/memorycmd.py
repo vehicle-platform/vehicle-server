@@ -8,6 +8,7 @@ that merely contains the word ("I remember that ride") is not a command.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from functools import cache
 
@@ -33,14 +34,16 @@ def _phrases() -> dict[str, tuple[str, ...]]:
 
 def parse(message: str) -> MemoryCommand | None:
     """The memory command a message is, None for an ordinary question."""
-    folded = normalize(message).strip()
+    # Composed letters and single spaces: the folded text then has the same offsets.
+    message = " ".join(unicodedata.normalize("NFC", message).split())
+    folded = normalize(message)
     phrases = _phrases()
     for kind in ("forget_all", "remember", "forget"):
         for phrase in phrases[kind]:
             match = re.match(re.escape(phrase) + r"(?=$|[\s:,.;!?])", folded)
             if match is None:
                 continue
-            rest = message.strip()[match.end() :].lstrip(" :,.;-").strip()
+            rest = message[match.end() :].lstrip(" :,.;-").strip()
             if kind == "forget_all":
                 return MemoryCommand("forget_all", "")
             return MemoryCommand(kind, rest)
@@ -48,10 +51,11 @@ def parse(message: str) -> MemoryCommand | None:
 
 
 def matches(fact: str, needle: str) -> bool:
-    """A saved fact matches when every word of `needle` occurs in it (folded)."""
-    words = normalize(needle).split()
-    haystack = normalize(fact)
-    return bool(words) and all(w in haystack for w in words)
+    """A saved fact matches when every word of `needle` starts one of its words (folded), so an
+    inflected word still matches but "it" does not match "with"."""
+    words = re.findall(r"\w+", normalize(needle))
+    haystack = re.findall(r"\w+", normalize(fact))
+    return bool(words) and all(any(h.startswith(w) for h in haystack) for w in words)
 
 
 class StoreMemory:

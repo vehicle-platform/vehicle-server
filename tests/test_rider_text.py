@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from vehicle_server import rider_text
-from vehicle_server.chat import templates
+from vehicle_server import notifications, rider_text
+from vehicle_server.chat import answers, templates
 from vehicle_server.chat.numbers import numbers_grounded
+from vehicle_server.chat.planner import Plan
 
 
 @pytest.mark.parametrize(
@@ -124,3 +125,18 @@ def test_converted_numbers_derive_only_from_the_result_values():
     assert km_only is not None
     assert numbers_grounded(km_only, {"v": 11.0333})
     assert not numbers_grounded(km_only, {"v": 99.0})
+
+
+def test_one_stop_is_singular() -> None:
+    assert rider_text.ride_sentence({"ride_stop_count": 1.0}) == "You stopped 1 time."
+    assert rider_text.ride_sentence({"ride_stop_count": 0.0}) == "You stopped 0 times."
+    result = {"signals": [{"name": "ride_stop_count", "value": 1.0, "unit": "count"}]}
+    plan = Plan("get_ride_summary", {}, "stops")
+    assert answers.render(plan, result, "en") == "You stopped 1 time."
+
+
+def test_a_rate_unit_is_written_for_the_rider() -> None:
+    body = notifications.render_alert_body(
+        "anomaly_measured", {"value": 2.6, "unit": "degC/min", "threshold": 2.0}
+    )
+    assert body == "Measured 2.6 °C/min (threshold 2.0 °C/min)."

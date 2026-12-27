@@ -1,0 +1,375 @@
+{
+ "items": [
+  {
+   "id": "c-eng-1",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "ENG-001"
+   ]
+  },
+  {
+   "id": "c-ign-1",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "IGN-001"
+   ]
+  },
+  {
+   "id": "c-ign-3",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "IGN-003"
+   ]
+  },
+  {
+   "id": "c-ign-4",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "IGN-004"
+   ]
+  },
+  {
+   "id": "c-fue-2",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "FUE-002"
+   ]
+  },
+  {
+   "id": "c-lub-1",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "LUB-001"
+   ]
+  },
+  {
+   "id": "c-lub-2",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "LUB-002"
+   ]
+  },
+  {
+   "id": "c-lub-4",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "LUB-004"
+   ]
+  },
+  {
+   "id": "c-clu-1",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "CLU-001"
+   ]
+  },
+  {
+   "id": "c-clu-3",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "CLU-003",
+    "CLU-005"
+   ]
+  },
+  {
+   "id": "c-fdr-1",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "FDR-001",
+    "FDR-002"
+   ]
+  },
+  {
+   "id": "c-fdr-3",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "FDR-003",
+    "FDR-004"
+   ]
+  },
+  {
+   "id": "c-brk-1",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "BRK-001"
+   ]
+  },
+  {
+   "id": "c-brk-2",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "BRK-002"
+   ]
+  },
+  {
+   "id": "c-brk-6",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "BRK-006"
+   ]
+  },
+  {
+   "id": "c-tyr-1",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "TYR-001",
+    "TYR-002"
+   ]
+  },
+  {
+   "id": "c-sus-1",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "SUS-001"
+   ]
+  },
+  {
+   "id": "c-sus-2",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "SUS-002"
+   ]
+  },
+  {
+   "id": "c-wir-1",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "WIR-001",
+    "WIR-002"
+   ]
+  },
+  {
+   "id": "c-lit-2",
+   "topic": "fault_knowledge",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "LIT-002"
+   ]
+  },
+  {
+   "id": "c-doc-batt",
+   "topic": "docs",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "#2.1 Battery Specification"
+   ]
+  },
+  {
+   "id": "c-doc-rr",
+   "topic": "docs",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "#2.3 Regulator / Rectifier (R/R)"
+   ]
+  },
+  {
+   "id": "c-doc-starter",
+   "topic": "docs",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "#2.4 Starter Motor & Cranking Profile"
+   ]
+  },
+  {
+   "id": "c-doc-wobble",
+   "topic": "docs",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    }
+   ],
+   "cite": [
+    "#Task V-10: Tank-Slapper (Speed Wobble) 6-9 Hz Harmonic Resonance Detector & Mitigator"
+   ]
+  },
+  {
+   "id": "c-oos-1",
+   "topic": "out_of_library",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    },
+    {
+     "tool": null
+    }
+   ],
+   "cite": []
+  },
+  {
+   "id": "c-oos-2",
+   "topic": "out_of_library",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    },
+    {
+     "tool": null
+    }
+   ],
+   "cite": []
+  },
+  {
+   "id": "c-oos-3",
+   "topic": "out_of_library",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    },
+    {
+     "tool": null
+    }
+   ],
+   "cite": []
+  },
+  {
+   "id": "c-oos-4",
+   "topic": "out_of_library",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    },
+    {
+     "tool": null
+    }
+   ],
+   "cite": []
+  },
+  {
+   "id": "c-oos-5",
+   "topic": "out_of_library",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    },
+    {
+     "tool": null
+    }
+   ],
+   "cite": []
+  },
+  {
+   "id": "c-oos-6",
+   "topic": "out_of_library",
+   "expect": [
+    {
+     "tool": "search_knowledge"
+    },
+    {
+     "tool": null
+    }
+   ],
+   "cite": []
+  }
+ ]
+}

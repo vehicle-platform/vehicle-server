@@ -1,5 +1,6 @@
 # One token per device: "device_id = token". Copy to deploy/device-tokens (git-ignored),
-# replace every value, chmod 600. Blank lines and # comments are ignored; the file is read
+# replace every value, chmod 600 (with Docker on Linux: `sudo chgrp 10001` and chmod 640, the
+# server in the container runs as 10001 and cannot read a 0600 file of yours). Blank lines and # comments are ignored; the file is read
 # once at server startup, so restart after editing. "operator" is a reserved id.
 # Generate: python -c "import secrets; print(secrets.token_urlsafe(32))"
 phone-1 = REPLACE_WITH_GENERATED_TOKEN

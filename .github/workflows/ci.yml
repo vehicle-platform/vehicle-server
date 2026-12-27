@@ -57,6 +57,9 @@ jobs:
         run: |
           docker compose config > /dev/null
           VEHICLE_PUBLIC_HOST=example.test docker compose --profile remote config > /dev/null
+          echo 'VEHICLE_CHAT_RATE_PER_MIN=7' > .env
+          docker compose config vehicle-server | grep -q 'VEHICLE_CHAT_RATE_PER_MIN: "7"'
+          rm .env
         env:
           VEHICLE_API_TOKEN: ci-smoke-check-placeholder
 
@@ -69,8 +72,24 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Build the image
-        run: docker build --tag vehicle-server:ci .
+      - name: Build the image (with stand-ins for the local secret files)
+        run: |
+          for f in .env deploy/device-tokens deploy/provider-key deploy/mosquitto/passwd.plain \
+            deploy/mosquitto/acl deploy/mosquitto/certs/privkey.pem; do echo placeholder > "$f"; done
+          docker build --tag vehicle-server:ci .
+
+      - name: The container user reads a mounted 0640 tokens file of group 10001
+        run: |
+          echo 'phone-1 = ci-placeholder reader' > "$RUNNER_TEMP/tokens"
+          sudo chgrp 10001 "$RUNNER_TEMP/tokens" && chmod 640 "$RUNNER_TEMP/tokens"
+          docker run --rm -v "$RUNNER_TEMP/tokens:/run/secrets/device-tokens:ro" \
+            -e VEHICLE_DEVICE_TOKENS_FILE=/run/secrets/device-tokens vehicle-server:ci \
+            python -c 'from vehicle_server.config import load_settings; assert load_settings().reader_ids == {"phone-1"}'
+
+      - name: No local secret file is in the image
+        run: |
+          docker run --rm --entrypoint sh vehicle-server:ci -c \
+            'test -f .env.example && ! ls .env deploy/device-tokens deploy/provider-key deploy/mosquitto/passwd.plain deploy/mosquitto/acl deploy/mosquitto/certs/privkey.pem 2>/dev/null | grep .'
 
       - name: Smoke test (server CLI, vehicle-mcp entry point and its tool venv)
         run: |
@@ -78,11 +97,62 @@ jobs:
           docker run --rm --entrypoint sh vehicle-server:ci -c \
             'test -x /usr/local/bin/vehicle-mcp && /opt/uv-tools/vehicle-mcp/bin/python -c "import vehicle_mcp; print(vehicle_mcp.__name__)"'
 
+  # The live transport on the deployed broker: rendered credentials, the compose service (pinned
+  # Mosquitto image, start.sh, both listeners) and the production subscriber (D-109, E-31 (6)).
+  mqtt-broker:
+    runs-on: ubuntu-latest
+    env:
+      VEHICLE_API_TOKEN: ci-operator-placeholder
+      VEHICLE_DEVICE_TOKENS_FILE: ${{ github.workspace }}/deploy/device-tokens
+      VEHICLE_MQTT_TLS_CONF: ./deploy/mosquitto/tls.conf
+      VEHICLE_PUBLIC_HOST: localhost
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3.2.4
+        with:
+          version: "0.8.17"
+
+      - name: Install dependencies
+        run: uv sync --locked --extra mqtt
+
+      - name: Render the credentials and a self-signed certificate
+        run: |
+          printf 'raspi = ci-raspi\nother = ci-other\nanalyzer = ci-analyzer reader\n' > "$VEHICLE_DEVICE_TOKENS_FILE"
+          uv run vehicle-server mqtt-render
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost \
+            -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
+            -keyout deploy/mosquitto/certs/privkey.pem -out deploy/mosquitto/certs/fullchain.pem
+
+      - name: Start the broker
+        run: |
+          docker compose --profile mqtt up -d mosquitto
+          for _ in $(seq 20); do
+            docker compose logs mosquitto | grep -q "mosquitto version .* running" && exit 0
+            sleep 1
+          done
+          echo "::error::the broker did not start"; docker compose logs mosquitto; exit 1
+
+      - name: Test against the broker
+        env:
+          VEHICLE_TEST_MQTT_PORT: "1883"
+          VEHICLE_TEST_MQTT_TLS_PORT: "8883"
+          VEHICLE_TEST_MQTT_CA: deploy/mosquitto/certs/fullchain.pem
+        run: uv run pytest tests/test_mqtt_broker.py -v
+
+      - name: Broker log
+        if: failure()
+        run: docker compose logs mosquitto
+
   # Aggregate required check (QUALITY CI-4): one stable name for the ruleset.
   # `skipped` counts as OK; `failure` and `cancelled` fail it.
   ci-ok:
     if: always()
-    needs: [test, docker-build]
+    needs: [test, docker-build, mqtt-broker]
     runs-on: ubuntu-latest
     steps:
       - name: Every needed job succeeded or was skipped

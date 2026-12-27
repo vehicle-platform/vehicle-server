@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -166,6 +168,24 @@ def test_eval_set_shape_and_classification() -> None:
             assert classify.is_general(item["question"], TOOL_NAMES, locale, knowledge_miss=True), (
                 item
             )
+
+
+def test_general_eval_closes_the_provider_in_the_loop_that_used_it() -> None:
+    from vehicle_server.chat.eval import general
+
+    loops: list[asyncio.AbstractEventLoop] = []
+
+    class Fake:
+        async def phrase(self, messages: Any, max_tokens: int = 0) -> str:
+            loops.append(asyncio.get_running_loop())
+            return "I do not know."
+
+        async def aclose(self) -> None:
+            loops.append(asyncio.get_running_loop())
+
+    payload = general.run_sync(Fake(), CFG)  # type: ignore[arg-type]
+    assert payload["items"] and len(loops) == len(payload["items"]) + 1
+    assert all(loop is loops[0] for loop in loops)
 
 
 def test_general_eval_measures_guard_only_and_counts_labels() -> None:

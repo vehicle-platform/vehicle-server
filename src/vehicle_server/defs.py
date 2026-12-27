@@ -29,6 +29,7 @@ try:
     from vehicle_defs import (  # noqa: E402
         alert_rules,
         ble,
+        faults,
         position,
         uds,
         vehicle_catalog,
@@ -64,7 +65,7 @@ def defs_version() -> str:
         version = result.stdout.strip()
         if version:
             return version
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, subprocess.SubprocessError):  # not found, failed or timed out
         pass
 
     try:
@@ -77,6 +78,7 @@ __all__ = [
     "vehicle_defs",
     "alert_rules",
     "ble",
+    "faults",
     "position",
     "uds",
     "vehicle_catalog",
