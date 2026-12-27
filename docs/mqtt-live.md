@@ -9,7 +9,7 @@ HTTP bulk upload is unchanged. MQTT 5, QoS 1 everywhere.
 - Username = `device_id`, password = that device's token from `VEHICLE_DEVICE_TOKENS_FILE`
   (`deploy/device-tokens`). Anonymous access is off.
 - ACL (rendered by `vehicle-server mqtt-render`): device `X` may only **publish** under
-  `vehicle/X/#` and cannot subscribe to anything. The server logs in as `operator`
+  `vehicle/X/#` and cannot subscribe to anything. A `reader` device has no broker login. The server logs in as `operator`
   (`VEHICLE_API_TOKEN`) and may only read `vehicle/#`.
 - Local (Raspi): `mqtt://127.0.0.1:1883`, plain. Remote: `mqtts://<VEHICLE_PUBLIC_HOST>:8883` (TLS).
 

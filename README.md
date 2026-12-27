@@ -88,7 +88,7 @@ VPS-ready; there is no VPS yet). Configuration comes from the environment or a `
   and `acl`, mode 0600, git-ignored, from `VEHICLE_API_TOKEN` and `VEHICLE_DEVICE_TOKENS_FILE`;
   the container hashes the passwords at start; re-run and restart the broker after editing the
   tokens). Each device logs in with its `device_id` + token and may only publish under
-  `vehicle/<device_id>/#`; the server logs in as `operator`. Local: plain `127.0.0.1:1883`.
+  `vehicle/<device_id>/#`; a `reader` device gets no broker login; the server logs in as `operator`. Local: plain `127.0.0.1:1883`.
   Remote: set `VEHICLE_MQTT_TLS_CONF=./deploy/mosquitto/tls.conf`, `VEHICLE_MQTT_TLS_BIND=0.0.0.0`,
   and put `fullchain.pem` / `privkey.pem` in `deploy/mosquitto/certs/` (Caddy cannot proxy raw
   MQTT, so the broker has its own TLS listener on 8883). Set `VEHICLE_MQTT_URL=mqtt://mosquitto:1883`
