@@ -481,7 +481,16 @@ def test_rides_date_range_is_inclusive_and_utc(settings: Settings, client: TestC
     assert body["rows"] == []
 
 
-@pytest.mark.parametrize("value", ["not-a-date", "2026-13-01", "2026-01-01T99:00:00"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "not-a-date",
+        "2026-13-01",
+        "2026-01-01T99:00:00",
+        "0001-01-01T00:00:00+05:00",
+        "9999-12-31T23:59:59-05:00",
+    ],
+)
 def test_rides_invalid_date_is_422(client: TestClient, value: str):
     resp = _get_rides(client, **{"from": value})
     assert resp.status_code == 422
