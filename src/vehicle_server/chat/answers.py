@@ -368,7 +368,7 @@ def _symptom(result: dict[str, Any], locale: i18n.Locale) -> str | None:
     data_only = [e for e in matched if isinstance(e, dict) and e.get("kind") == "data_only"]
     matched = [e for e in matched if e not in data_only]
     items = []
-    stop = False
+    stop = advises_stop(matched)  # also of an entry that is not among the shown ones
     for entry in matched[:3]:
         if isinstance(entry, dict):
             cause = entry.get("root_cause") or entry.get("cause") or entry.get("title")
@@ -378,7 +378,6 @@ def _symptom(result: dict[str, Any], locale: i18n.Locale) -> str | None:
                 items.append(f"{fid} {clean_cause}".strip())
             elif fid:
                 items.append(f"{fid} {texts['generic_fault']}")
-            stop = stop or entry.get("advise_stop") is True
     data = _data_only_text(data_only, locale)
     if not items:
         return data
