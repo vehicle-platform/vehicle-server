@@ -17,7 +17,7 @@ import uvicorn
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from vehicle_server import cli, notifications, stream
+from vehicle_server import cli, mqtt_live, mqtt_topics, notifications, stream
 from vehicle_server.alerts import live, replay
 from vehicle_server.alerts.service import AlertService
 from vehicle_server.api import create_app
@@ -61,7 +61,7 @@ def hot(coolant: float = 120.0) -> StreamBatchDto:
 
 def make_service(tmp_path: Path, hub: stream.LiveHub | None = None) -> tuple[AlertService, Clock]:
     clock = Clock()
-    return AlertService(tmp_path / "notifications.sqlite", hub, clock), clock
+    return AlertService(tmp_path / "notifications.sqlite", hub, clock, clock), clock
 
 
 # ------------------------------------------------------------------ sample mapping
@@ -101,6 +101,18 @@ def test_validity_companion_drops_the_sample() -> None:
         sig("Vehicle.Motorcycle.Validity.CoolantTemp", True),
     )
     assert live.extract_samples(good, wanted) == {"did.COOLANT_TEMP": 95.0}
+
+
+def test_validity_flag_of_an_earlier_batch_still_counts() -> None:
+    wanted = frozenset({"did.COOLANT_TEMP"})
+    temperature = batch(sig("Vehicle.Powertrain.CombustionEngine.EngineCoolant.Temperature", 95.0))
+    flags: set[str] = set()
+    live.extract_samples(
+        batch(sig("Vehicle.Motorcycle.Validity.CoolantTemp", False)), wanted, flags
+    )
+    assert live.extract_samples(temperature, wanted, flags) == {}
+    live.extract_samples(batch(sig("Vehicle.Motorcycle.Validity.CoolantTemp", True)), wanted, flags)
+    assert live.extract_samples(temperature, wanted, flags) == {"did.COOLANT_TEMP": 95.0}
 
 
 def test_non_numeric_values_are_ignored() -> None:
@@ -178,6 +190,60 @@ def test_alert_is_stored_and_pushed_then_clears(tmp_path: Path) -> None:
         )
         == 1
     )
+
+
+def _mqtt_events(tmp_path: Path, live_values: dict, state: dict, seconds: int) -> list[str]:
+    """Rule ids that fire when `live_values` arrive one message each, plus a `state` per second."""
+    hub = stream.LiveHub("mqtt")
+    service, clock = make_service(tmp_path, hub)
+    hub.taps.append(service.on_batch)
+    sse = service.subscribe(None)
+    assert sse is not None
+    ingest = mqtt_live.LiveIngest(mqtt_live.LiveCache(), hub)
+    for _ in range(seconds):
+        clock.t += 1.0
+        for name, value in live_values.items():
+            payload = json.dumps({"ts": int(clock.t * 1000), "value": value}).encode()
+            assert ingest.handle(mqtt_topics.live_topic("raspi", name), payload)
+        assert ingest.handle(mqtt_topics.state_topic("raspi"), json.dumps(state).encode())
+        service.tick()
+    events = [sse.queue.get_nowait() for _ in range(sse.queue.qsize())]
+    return [e["rule_id"] for e in events if e is not None and e["event"] == "alert"]
+
+
+def test_mqtt_state_does_not_hide_a_silent_engine_speed(tmp_path: Path) -> None:
+    speed = {"Vehicle.Speed": 60.0}
+    last_state = {**speed, "Vehicle.Powertrain.CombustionEngine.Speed": 3000}
+    assert _mqtt_events(tmp_path, speed, last_state, 15) == ["ALR-004"]
+
+
+def test_mqtt_invalid_battery_value_raises_no_alert(tmp_path: Path) -> None:
+    values = {
+        "Vehicle.Motorcycle.Validity.BatteryVoltage": False,
+        "Vehicle.Powertrain.CombustionEngine.Speed": 3000,
+        "Vehicle.Speed": 60.0,
+        "Vehicle.LowVoltageBattery.CurrentVoltage": 0.0,  # an INVALID frame carries 0
+    }
+    assert _mqtt_events(tmp_path, values, values, 60) == []
+
+
+@pytest.mark.parametrize("step", [-3600.0, 3600.0])
+def test_a_wall_clock_step_does_not_disturb_the_rules(tmp_path: Path, step: float) -> None:
+    clock, wall = Clock(), Clock()
+    service = AlertService(tmp_path / "notifications.sqlite", None, clock, wall)
+    sse = service.subscribe(None)
+    assert sse is not None
+    run_hot(service, clock, 5)
+    wall.t += step  # NTP corrects the server in the middle of the debounce
+    run_hot(service, clock, 10)
+    alert = sse.queue.get_nowait()
+    assert alert is not None and alert["rule_id"] == "ALR-001"
+    assert alert["ts"] == live.iso_utc(wall.t)
+    assert service._engine("dev-a").ride_count == 1
+
+
+def test_the_engine_clock_is_monotonic(tmp_path: Path) -> None:
+    assert AlertService(tmp_path / "n.sqlite").clock is time.monotonic
 
 
 def test_devices_have_separate_engines(tmp_path: Path) -> None:
