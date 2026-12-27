@@ -65,7 +65,7 @@ def defs_version() -> str:
         version = result.stdout.strip()
         if version:
             return version
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, subprocess.SubprocessError):  # not found, failed or timed out
         pass
 
     try:
