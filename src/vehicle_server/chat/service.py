@@ -16,6 +16,7 @@ from vehicle_server import i18n
 from vehicle_server.chat import (
     answers,
     budget,
+    cardlabels,
     chips,
     classify,
     explain,
@@ -682,6 +683,7 @@ class ChatService:
                 response.result,
                 dates,
             )
+        response.result = cardlabels.localized(response.result, locale)
         return response
 
     async def _phrase(  # noqa: C901 - one linear pipeline; the cache steps are helpers
