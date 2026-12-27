@@ -29,6 +29,7 @@
       "distance_only": "You rode {d}.",
       "duration_only": "You rode for about {t}.",
       "stops": "You stopped {n} times",
+      "stops_one": "You stopped {n} time",
       "idle": "idled {i}",
       "tail_join": " and "
     },

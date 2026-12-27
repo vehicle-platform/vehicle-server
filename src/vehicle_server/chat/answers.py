@@ -313,7 +313,8 @@ def _ride(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None
     if key is None or entry is None:
         return None
     text = rider_text.format_value(key, entry[0], entry[1], locale)
-    return str(_texts(locale)[key]).format(value=text)
+    one = key == "ride_stop_count" and text == "1"
+    return str(_texts(locale)[f"{key}_one" if one else key]).format(value=text)
 
 
 def _compare(plan: Plan, result: dict[str, Any], locale: i18n.Locale) -> str | None:
