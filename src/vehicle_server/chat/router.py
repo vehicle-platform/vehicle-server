@@ -37,6 +37,16 @@ SIGNAL_TOPICS = {
 }
 # topic -> ride-level scalar answered from `get_ride_summary`
 RIDE_TOPICS = ("warmup", "idle", "stops", "distance", "time")
+# questions of one stored ride value that a wider topic would answer with something else
+STORED_TOPICS = (
+    "warmup",
+    "fuel_use",
+    "shifts",
+    "start_temp",
+    "end_temp",
+    "intensity",
+    "speedometer",
+)
 # topic -> `get_data_card` topic for topics without a single signal
 CARD_TOPICS = {"fuel": "fuel", "gears": "gears"}
 OVERVIEW_RULES: dict[str, tuple[str, dict[str, Any]]] = {
@@ -147,7 +157,8 @@ def route(
     if explained is not None:
         return explained
     # Before the topics: "fuel_use" is the litres of the ride, the `fuel` card the fuel trim.
-    asked = {"warmup": has("warmup"), "fuel_use": has("fuel_use") and not has("tank")}
+    asked = {rule: has(rule) for rule in STORED_TOPICS}
+    asked["fuel_use"] = asked["fuel_use"] and not has("tank")
     stored = next((rule for rule, named in asked.items() if named), None)
     if stored:
         return plan("get_ride_summary", dict(base), stored)
