@@ -563,6 +563,90 @@ def test_ws_live_rejects_revoked_user_token(scoped):
         ws.receive_text()
 
 
+@pytest.mark.parametrize("how", ["logout", "disabled"])
+def test_ws_live_closes_when_the_token_stops_being_valid(scoped, monkeypatch, how):
+    from starlette.websockets import WebSocketDisconnect
+
+    from vehicle_server import stream
+
+    monkeypatch.setattr(stream, "HEARTBEAT_PERIOD_S", 0.05)
+    client = scoped["client"]
+    with client.websocket_connect("/ws/live") as ws:
+        ws.send_text(json.dumps({"type": "hello", "token": scoped["alice"]}))
+        for _ in range(3):  # a valid token keeps the socket open
+            assert json.loads(ws.receive_text())["type"] == "heartbeat"
+        if how == "logout":
+            client.post("/auth/logout", headers=_bearer(scoped["alice"]))
+        else:
+            scoped["app"].state.accounts.set_disabled("alice", True)
+        with pytest.raises(WebSocketDisconnect) as closed:
+            for _ in range(20):
+                ws.receive_text()
+    assert closed.value.code == 1008
+
+
+def test_ws_live_picks_up_a_vehicle_claimed_while_open(scoped, monkeypatch):
+    from vehicle_server import stream
+
+    monkeypatch.setattr(stream, "HEARTBEAT_PERIOD_S", 0.05)
+    client = scoped["client"]
+    with client.websocket_connect("/ws/live") as ws:
+        ws.send_text(json.dumps({"type": "hello", "token": scoped["bob"]}))
+        ws.receive_text()
+        (sub,) = scoped["app"].state.live_hub._subscribers
+        assert sub.device_ids == frozenset({"dev-b"})
+        code = scoped["app"].state.accounts.new_claim_code(scoped["v1"])
+        body = {"vehicle_id": scoped["v1"], "claim_code": code}
+        assert client.post("/vehicles/claim", headers=_bearer(scoped["bob"]), json=body).is_success
+        for _ in range(3):
+            ws.receive_text()
+        assert sub.device_ids == frozenset({"dev-a", "dev-b"})
+
+
+@pytest.mark.parametrize("busy", [False, True])
+def test_alert_stream_ends_when_the_user_logs_out(scoped, tmp_path, monkeypatch, busy):
+    """`busy`: events keep coming, so the idle heartbeat never fires."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from vehicle_server import alerts_api
+
+    app, accounts = scoped["app"], scoped["app"].state.accounts
+    (route,) = alerts_api.build_router(lambda: "", _settings(tmp_path)).routes
+    real = alerts_api.event_stream
+
+    def spy(*args, **kwargs):
+        return real(*args, heartbeat_s=0.02, **kwargs)
+
+    monkeypatch.setattr(alerts_api, "event_stream", spy)
+
+    async def connected() -> bool:
+        return False
+
+    async def scenario() -> int:
+        request = SimpleNamespace(
+            app=app,
+            headers={"authorization": f"Bearer {scoped['alice']}"},
+            state=SimpleNamespace(user_devices=accounts.devices_of("alice")),
+            is_disconnected=connected,
+        )
+        response = await route.endpoint(request, caller="user:alice", locale="en")
+        service = app.state.alert_service
+        (sub,) = service._subscribers
+        frames = response.body_iterator
+        for _ in range(3):
+            assert await anext(frames) == alerts_api.HEARTBEAT_FRAME
+        accounts.revoke_token(scoped["alice"])
+        if busy:
+            await asyncio.sleep(0.03)
+            sub.queue.put_nowait({"event": "alert"})
+        rest = [f async for f in frames]
+        assert service.subscriber_count == 0
+        return len(rest)
+
+    assert asyncio.run(asyncio.wait_for(scenario(), 5)) == 0
+
+
 def _batch(device_id: str | None):
     from vehicle_server.schemas.stream import StreamBatchDto
 

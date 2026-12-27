@@ -13,7 +13,10 @@ Protocol (JSON text messages):
   every HEARTBEAT_PERIOD_S {"type": "heartbeat", "payload": {"source", "dropped", ...}}.
   D-129: {"type": "alert", "payload": {"event": "alert" | "clear", "rule_id", "class", ...}} for
   the in-ride alerts of the device(s) the client may see (same shape as `GET /alerts/stream`).
-- Close codes: 1008 bad or missing hello/token, 1011 VEHICLE_API_TOKEN not configured.
+- With every heartbeat the token is checked again: a logout, a disabled account or an expired
+  token closes the socket (1008), and a newly claimed vehicle joins the user's device scope.
+- Close codes: 1008 bad, missing or no longer valid hello/token, 1011
+  VEHICLE_API_TOKEN not configured.
 
 Live sources: "none" (default; heartbeats only), "mock" (MockCanStreamer, synthetic data
 built from defs) or "mqtt" (D-109: signals from the Raspi over MQTT 5, see mqtt_live.py; chosen
@@ -207,6 +210,34 @@ def _early_rejection(locale: str, configured: bool, busy: bool) -> tuple[int, st
     return None
 
 
+async def _pump(
+    websocket: WebSocket, hub: LiveHub, sub: Subscriber, refresh: Callable[[], bool]
+) -> None:
+    """Sends batches, alerts and heartbeats until the client leaves or `refresh` (run in a
+    thread before each heartbeat) says that its token is no longer valid."""
+    await websocket.send_text(_heartbeat(hub, sub))
+    last_beat = time.monotonic()
+    while True:
+        timeout = max(0.0, HEARTBEAT_PERIOD_S - (time.monotonic() - last_beat))
+        try:
+            batch = await asyncio.wait_for(sub.queue.get(), timeout)
+        except TimeoutError:
+            batch = None
+        if isinstance(batch, AlertMessage):
+            payload = batch.payloads.get(sub.locale) or batch.payloads[i18n.DEFAULT_LOCALE]
+            await websocket.send_text(json.dumps({"type": "alert", "payload": payload}))
+        elif batch is not None:
+            await websocket.send_text(
+                StreamMessageDto(type="batch", payload=batch).model_dump_json()
+            )
+        if time.monotonic() - last_beat >= HEARTBEAT_PERIOD_S:
+            if not await asyncio.to_thread(refresh):
+                await websocket.close(CLOSE_POLICY, "the token is no longer valid")
+                return
+            await websocket.send_text(_heartbeat(hub, sub))
+            last_beat = time.monotonic()
+
+
 async def serve_client(
     websocket: WebSocket,
     hub: LiveHub,
@@ -225,6 +256,21 @@ async def serve_client(
     if rejection is not None:
         await websocket.close(*rejection)
         return
+
+    def authenticate(token: str) -> str | None:
+        # Constant-time comparison against every candidate (operator + device tokens).
+        return resolve_token(
+            token,
+            api_token,
+            device_tokens,
+            accounts.user_from_token if accounts is not None else None,
+        )
+
+    def devices_of(caller: str) -> frozenset[str] | None:
+        if accounts is None or not is_user(caller):
+            return None
+        return accounts.devices_of(username_of(caller))
+
     hub.unauthenticated += 1
     try:
         raw = await asyncio.wait_for(websocket.receive_text(), HELLO_TIMEOUT_S)
@@ -234,17 +280,7 @@ async def serve_client(
         if not isinstance(hello, dict) or hello.get("type") != "hello":
             raise ValueError("first message must be a hello")
         token = hello.get("token")
-        # Constant-time comparison against every candidate (operator + device tokens).
-        caller = (
-            resolve_token(
-                token,
-                api_token,
-                device_tokens,
-                accounts.user_from_token if accounts is not None else None,
-            )
-            if isinstance(token, str)
-            else None
-        )
+        caller = authenticate(token) if isinstance(token, str) else None
         if caller is None:
             raise PermissionError("missing or invalid token")
         channels = _int_set(hello.get("channels"))
@@ -257,37 +293,22 @@ async def serve_client(
     finally:
         hub.unauthenticated -= 1
 
-    user_devices = (
-        accounts.devices_of(username_of(caller))
-        if accounts is not None and is_user(caller)
-        else None
-    )
     sub = hub.subscribe(
         channels=channels,
         ids=ids,
         device_id=None if can_read_all(caller, reader_ids) or is_user(caller) else caller,
-        device_ids=user_devices,
+        device_ids=devices_of(caller),
         locale=i18n.resolve_locale(locale),
     )
+
+    def refresh() -> bool:
+        if authenticate(token) != caller:
+            return False
+        sub.device_ids = devices_of(caller)
+        return True
+
     try:
-        await websocket.send_text(_heartbeat(hub, sub))
-        last_beat = time.monotonic()
-        while True:
-            timeout = max(0.0, HEARTBEAT_PERIOD_S - (time.monotonic() - last_beat))
-            try:
-                batch = await asyncio.wait_for(sub.queue.get(), timeout)
-            except TimeoutError:
-                batch = None
-            if isinstance(batch, AlertMessage):
-                payload = batch.payloads.get(sub.locale) or batch.payloads[i18n.DEFAULT_LOCALE]
-                await websocket.send_text(json.dumps({"type": "alert", "payload": payload}))
-            elif batch is not None:
-                await websocket.send_text(
-                    StreamMessageDto(type="batch", payload=batch).model_dump_json()
-                )
-            if time.monotonic() - last_beat >= HEARTBEAT_PERIOD_S:
-                await websocket.send_text(_heartbeat(hub, sub))
-                last_beat = time.monotonic()
+        await _pump(websocket, hub, sub, refresh)
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
