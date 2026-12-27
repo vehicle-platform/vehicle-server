@@ -64,22 +64,32 @@ def state_topic(device_id: str) -> str:
     return f"{TOPIC_ROOT}/{device_id}/{KIND_STATE}"
 
 
-def _mapped_leaves(node: dict[str, Any], path: str) -> dict[str, str]:
-    """`{VSS path: CAN signal name}` of the leaves below `node`."""
+def _mapped_leaves(node: dict[str, Any], path: str) -> dict[str, dict[str, Any]]:
+    """`{VSS path: leaf}` of the leaves below `node` that are mapped from CAN."""
     if node.get("type") == "branch":
-        out: dict[str, str] = {}
+        out: dict[str, dict[str, Any]] = {}
         for name, child in node.get("children", {}).items():
             out |= _mapped_leaves(child, f"{path}.{name}")
         return out
-    return {path: str(node["dbc2vss"].get("signal"))} if "dbc2vss" in node else {}
+    return {path: node} if "dbc2vss" in node else {}
 
 
 @cache
-def _can_names() -> dict[str, str]:
+def _leaves() -> dict[str, dict[str, Any]]:
     from vehicle_server.defs import DEFS_ROOT
 
     tree = json.loads((DEFS_ROOT / "gen" / "vss" / "vss_dbc.json").read_text(encoding="utf-8"))
     return _mapped_leaves(tree["Vehicle"], "Vehicle")
+
+
+@cache
+def _can_names() -> dict[str, str]:
+    return {path: str(leaf["dbc2vss"].get("signal")) for path, leaf in _leaves().items()}
+
+
+def unit(signal: str) -> str:
+    """The VSS unit of a mapped signal; empty when it has none."""
+    return str(_leaves().get(signal, {}).get("unit") or "")
 
 
 @cache
