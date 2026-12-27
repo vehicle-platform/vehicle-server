@@ -19,6 +19,7 @@ from vehicle_server.chat import (
     cardlabels,
     chips,
     classify,
+    complaints,
     explain,
     followup,
     guard,
@@ -554,7 +555,7 @@ class ChatService:
     ) -> tuple[Plan, Any] | None:
         """The deterministic complaint matcher, before the LLM tool choice (D-127 item 2): a
         non-empty `matched` list is an answer; anything else leaves the question to the rest."""
-        if "check_symptom" not in names:
+        if "check_symptom" not in names or complaints.asks_advice(request.message):
             return None
         arguments: dict[str, Any] = {"complaint": request.message[:500], "locale": request.locale}
         if request.session_id:
