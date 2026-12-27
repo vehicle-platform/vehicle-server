@@ -621,6 +621,64 @@ def test_runner_multiturn_first_turn_failure_skips_the_rest_and_survives_failed_
     assert len(errors) >= 3
 
 
+def test_failed_setup_question_is_an_error_not_a_scored_answer() -> None:
+    """Without its earlier turn a follow-up is another question; it used to be scored anyway."""
+    posted: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            posted.append(json.loads(request.content))
+            return httpx.Response(503)
+        return httpx.Response(200, json=[])
+
+    questions = spec.load("en")
+    item = next(i for i in questions.items if i.setup)
+    with httpx.Client(base_url="http://test", transport=httpx.MockTransport(handler)) as client:
+        out = runner.run(client, questions, "tok", only=frozenset({item.id}))
+    assert len(posted) == 1
+    assert [i["error"] for i in out["items"]] == [f"setup_failed:{item.setup[0]}"]
+
+
+def _eval_argv(tmp_path: Path, *extra: str) -> list[str]:
+    token = tmp_path / "token.txt"
+    token.write_text("tok\n")
+    argv = ["chat-eval", "--base-url", "http://test", "--token-file", str(token)]
+    return [*argv, "--out", str(tmp_path / "r.json"), *extra]
+
+
+def test_cli_chat_eval_counts_errors_of_every_repeat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        if request.url.path != "/chat":
+            return httpx.Response(200, json=[])
+        calls += 1
+        return _fake_chat(request) if calls == 1 else httpx.Response(503)
+
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        httpx, "Client", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw)
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(_eval_argv(tmp_path, "--only", "scope-1", "--seeds", "3"))
+    assert calls == 3
+    assert exit_info.value.code == 1
+    assert "2 request error(s) over 3 run(s)" in capsys.readouterr().err
+
+
+def test_cli_chat_eval_rejects_an_unknown_only_id(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(_eval_argv(tmp_path, "--only", "scope-1,scope-99"))
+    assert exit_info.value.code == 1
+    assert "scope-99" in capsys.readouterr().err
+    assert not (tmp_path / "r.json").exists()
+
+
 def test_forget_logs_and_swallows_a_failed_delete(caplog: pytest.LogCaptureFixture) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("server gone")
