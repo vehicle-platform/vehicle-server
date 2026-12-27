@@ -19,10 +19,13 @@ from vehicle_server import i18n
 from vehicle_server.chat import explain
 from vehicle_server.chat.keywords import LOCALES, _series, has_word, normalize
 from vehicle_server.chat.planner import Plan
+from vehicle_server.defs import faults as fault_defs
 
 SESSION_ID_FIND = re.compile(r"\b\d{8}-\d{6}-[0-9a-f]{4}\b")
 DATE_FIND = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 FAULT_ID_FIND = re.compile(r"\b[A-Za-z]{2,5}-\d{3}\b")
+# The shape also fits a motorcycle's name (CL-250): only a catalog prefix makes it a fault id.
+FAULT_PREFIXES = frozenset(fault_id.split("-")[0] for fault_id in fault_defs.FAULTS)
 
 # topic -> catalog DID whose statistics answer it (names checked against the defs at import)
 SIGNAL_TOPICS = {
@@ -80,6 +83,12 @@ def explain_plan(
     return make("explain_context", {"topic_or_signal": topic, **base}, topic)
 
 
+def find_fault_id(message: str) -> str | None:
+    """The first catalog-style fault id in `message`, upper case (it may still be unknown)."""
+    found = (m.group(0).upper() for m in FAULT_ID_FIND.finditer(message))
+    return next((f for f in found if f.split("-")[0] in FAULT_PREFIXES), None)
+
+
 def fault_or_relation(
     message: str, topic: str | None, relation: bool, make: Callable[..., Plan | None]
 ) -> Plan | None:
@@ -87,8 +96,7 @@ def fault_or_relation(
     question (T61), else `get_fault`. With no fault id, a relation question about a signal topic
     is `get_related` on the defs signal behind the topic words, never a hand-typed name
     (invariant 2). Anything vaguer is left to the LLM planner."""
-    found = FAULT_ID_FIND.search(message)
-    fault_id = found.group(0).upper() if found else None
+    fault_id = find_fault_id(message)
     if relation and (fault_id or topic):
         node = ("fault", fault_id) if fault_id else ("signal", SIGNALS[str(topic)])
         related = make("get_related", {"kind": node[0], "node_id": node[1], "depth": 1}, "related")

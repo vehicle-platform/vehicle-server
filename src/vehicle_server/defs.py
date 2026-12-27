@@ -29,6 +29,7 @@ try:
     from vehicle_defs import (  # noqa: E402
         alert_rules,
         ble,
+        faults,
         position,
         uds,
         vehicle_catalog,
@@ -77,6 +78,7 @@ __all__ = [
     "vehicle_defs",
     "alert_rules",
     "ble",
+    "faults",
     "position",
     "uds",
     "vehicle_catalog",
