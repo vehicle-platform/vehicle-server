@@ -37,6 +37,28 @@ GAP_MULTIPLIER = 3
 _UINT32_MAX = 2**32
 _WRAP_NEAR_MAX_MARGIN = 1_000_000
 
+# A smaller step back is not a restart: samples of two IMU blocks may overlap by a few ms.
+_RESTART_STEP_MS = 1000
+
+
+def _restarted(prev_ms: int | None, curr_ms: int | None) -> bool:
+    """True when the node restarted between two device times (uint32 wraparound excluded). Its
+    counters start again then, so the gap between them says nothing about lost data."""
+    if prev_ms is None or curr_ms is None:
+        return False
+    return _RESTART_STEP_MS < prev_ms - curr_ms <= _UINT32_MAX // 2
+
+
+def _recorded_ms(times: list[int]) -> int:
+    """Device time covered by `times`, summed over the boots of the node."""
+    total, start = 0, 0
+    for i in range(1, len(times) + 1):
+        if i == len(times) or _restarted(times[i - 1], times[i]):
+            total += (times[i - 1] - times[start]) % _UINT32_MAX
+            start = i
+    return total
+
+
 # Tester-stat sentinels (schema `testerStats.roundTrip` and the field descriptions):
 # min 65535 = no sample yet; sum/count at 0xFFFFFFFF are saturated, so no average.
 _RTT_MIN_NO_SAMPLE = 0xFFFF
@@ -104,17 +126,18 @@ def _gps_summary(gps_csv: Path, schema: dict[str, Any]) -> dict[str, Any]:
 
     lost_total = 0
     prev_seq = None
+    prev_time: int | None = None
     for row in gps_rows:
-        if prev_seq is not None:
+        time_ms = row.decoded["device_time_ms"] if row.decoded else None
+        if prev_seq is not None and not _restarted(prev_time, time_ms):
             lost_total += (row.seq - prev_seq - 1) % 256
         prev_seq = row.seq
+        prev_time = prev_time if time_ms is None else time_ms
     total_expected = lost_total + len(gps_rows)
 
     effective_rate_hz = None
     if len(decoded_rows) >= 2:
-        duration_ms = (
-            decoded_rows[-1].decoded["device_time_ms"] - decoded_rows[0].decoded["device_time_ms"]
-        ) % _UINT32_MAX
+        duration_ms = _recorded_ms([row.decoded["device_time_ms"] for row in decoded_rows])
         if duration_ms:
             effective_rate_hz = (len(decoded_rows) - 1) / (duration_ms / 1000.0)
 
@@ -147,9 +170,14 @@ _VSIG_VALID = VSIG_VALID
 _VSIG_NEGATIVE_RESPONSE = VSIG_NEGATIVE_RESPONSE
 
 
-def _vsig_gap_events(events_csv: Path) -> tuple[list[tuple[int, int]], list[str]]:
-    """The `vsig_gap` events of events.csv as (seq, missing) pairs, plus unparsable details."""
-    gaps: list[tuple[int, int]] = []
+# One vehicle-signal block of the session: (rx_mono_ms, block_seq). block_seq alone repeats
+# every 256 blocks; the app stamps a vsig_gap event with the receive time of its block.
+_BlockKey = tuple[int, int]
+
+
+def _vsig_gap_events(events_csv: Path) -> tuple[list[tuple[_BlockKey, int]], list[str]]:
+    """The `vsig_gap` events of events.csv as (block, missing) pairs, plus unparsable details."""
+    gaps: list[tuple[_BlockKey, int]] = []
     malformed: list[str] = []
     if not events_csv.exists():
         return gaps, malformed
@@ -160,15 +188,16 @@ def _vsig_gap_events(events_csv: Path) -> tuple[list[tuple[int, int]], list[str]
             detail = record.get("detail") or ""
             try:
                 parts = dict(item.split("=", 1) for item in detail.split(";"))
-                gaps.append((int(parts["seq"]), int(parts["missing"])))
-            except (KeyError, ValueError):
+                block = (int(record["rx_mono_ms"]), int(parts["seq"]))
+                gaps.append((block, int(parts["missing"])))
+            except (KeyError, TypeError, ValueError):
                 malformed.append(detail)
     return gaps, malformed
 
 
 def _vsig_consistency_issues(
     blocks: list[list[Any]],
-    recomputed_lost: dict[int, int],
+    recomputed_lost: dict[_BlockKey, int],
     lost_total: float,
     block_count: int,
     record_count: int,
@@ -187,7 +216,7 @@ def _vsig_consistency_issues(
 
     # lost_since_prev: carried on the first row of a block only (0 on the others, the
     # session_recorder contract) and equal to the block_seq gap.
-    app_lost_by_seq: dict[int, int] = {}
+    app_lost_by_block: dict[_BlockKey, int] = {}
     for block in blocks:
         seq = next((r.block_seq for r in block if r.block_seq is not None), None)
         if seq is None:
@@ -195,9 +224,10 @@ def _vsig_consistency_issues(
         values = [r.app_lost_since_prev or 0 for r in block]
         if any(values[1:]):
             issues.append(f"block seq {seq}: lost_since_prev is non-zero beyond the first row")
-        app_lost_by_seq[seq] = values[0]
-    for seq, app_lost in app_lost_by_seq.items():
-        expected = recomputed_lost.get(seq)
+        app_lost_by_block[(block[0].rx_mono_ms, seq)] = values[0]
+    for key, app_lost in app_lost_by_block.items():
+        seq = key[1]
+        expected = recomputed_lost.get(key)
         if expected is not None and app_lost != expected:
             issues.append(
                 f"block seq {seq}: lost_since_prev {app_lost} but block_seq gap is {expected}"
@@ -207,22 +237,23 @@ def _vsig_consistency_issues(
     events, malformed = _vsig_gap_events(events_csv)
     for detail in malformed:
         issues.append(f"vsig_gap event with unparsable detail {detail!r}")
-    events_by_seq: dict[int, int] = {}
-    for seq, missing in events:
-        if seq in events_by_seq:
-            issues.append(f"more than one vsig_gap event for block seq {seq}")
-        events_by_seq[seq] = missing
-    for seq, expected in recomputed_lost.items():
-        if expected and seq not in events_by_seq:
+    events_by_block: dict[_BlockKey, int] = {}
+    for key, missing in events:
+        if key in events_by_block:
+            issues.append(f"more than one vsig_gap event for block seq {key[1]}")
+        events_by_block[key] = missing
+    for key, expected in recomputed_lost.items():
+        seq = key[1]
+        if expected and key not in events_by_block:
             issues.append(f"no vsig_gap event for block seq {seq} ({expected} block(s) lost)")
-        elif seq in events_by_seq and events_by_seq[seq] != expected:
+        elif key in events_by_block and events_by_block[key] != expected:
             issues.append(
-                f"vsig_gap event for block seq {seq} says missing={events_by_seq[seq]} "
+                f"vsig_gap event for block seq {seq} says missing={events_by_block[key]} "
                 f"but block_seq gap is {expected}"
             )
-    for seq in events_by_seq:
-        if seq not in recomputed_lost:
-            issues.append(f"vsig_gap event for block seq {seq} that is not in signals.csv")
+    for key in events_by_block:
+        if key not in recomputed_lost:
+            issues.append(f"vsig_gap event for block seq {key[1]} that is not in signals.csv")
 
     # summary.json vehicle_signal_* keys.
     expected_summary = {
@@ -262,7 +293,7 @@ def _vehicle_signals_summary(
     blocks = group_signal_blocks(rows)
 
     lost_total = 0
-    recomputed_lost: dict[int, int] = {}  # block_seq -> blocks lost just before it
+    recomputed_lost: dict[_BlockKey, int] = {}  # block -> blocks lost just before it
     prev_seq = None
     for block in blocks:
         seq = next((r.block_seq for r in block if r.block_seq is not None), None)
@@ -271,7 +302,7 @@ def _vehicle_signals_summary(
         if prev_seq is not None:
             lost = (seq - prev_seq - 1) % 256
             lost_total += lost
-            recomputed_lost[seq] = lost
+            recomputed_lost[(block[0].rx_mono_ms, seq)] = lost
         prev_seq = seq
 
     per_did: dict[int, dict[str, Any]] = {}
@@ -387,9 +418,14 @@ def build_report(
     device_time_gaps: list[dict[str, Any]] = []
 
     prev = None
+    last_dt: int | None = None
     for row in rows:
+        row_dt = row.decoded["device_time_ms"] if row.decoded else None
+        restarted = _restarted(last_dt, row_dt)
+        last_dt = last_dt if row_dt is None else row_dt
         if prev is not None:
-            lost_total += (row.seq - prev.seq - 1) % 256
+            if not restarted:
+                lost_total += (row.seq - prev.seq - 1) % 256
             if row.rx_mono_ms < prev.rx_mono_ms:
                 ordering_violations.append(row.row_index)
             elif row.rx_mono_ms - prev.rx_mono_ms > gap_threshold_ms:
@@ -487,17 +523,17 @@ def build_report(
     if imu_csv.exists():
         imu_rows = decode_imu_csv(imu_csv, schema)
         missing_total = 0
-        prev_sample_index = None
+        prev_imu = None
         for imu_row in imu_rows:
-            if prev_sample_index is not None:
-                missing_total += (imu_row.sample_index - prev_sample_index - 1) % 65536
-            prev_sample_index = imu_row.sample_index
+            if prev_imu is not None and not _restarted(
+                prev_imu.device_time_ms, imu_row.device_time_ms
+            ):
+                missing_total += (imu_row.sample_index - prev_imu.sample_index - 1) % 65536
+            prev_imu = imu_row
         scale_mismatch_rows = [r.row_index for r in imu_rows if r.mismatches]
         duration_s = None
         if len(imu_rows) >= 2:
-            duration_s = (
-                (imu_rows[-1].device_time_ms - imu_rows[0].device_time_ms) % _UINT32_MAX
-            ) / 1000.0
+            duration_s = _recorded_ms([row.device_time_ms for row in imu_rows]) / 1000.0
         effective_rate_hz = (len(imu_rows) / duration_s) if duration_s else None
         total_expected = missing_total + len(imu_rows)
 

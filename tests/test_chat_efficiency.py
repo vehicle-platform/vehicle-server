@@ -84,6 +84,15 @@ def test_router_arguments() -> None:
     assert plan is not None and set(plan.parts) == {"min", "max"}
 
 
+def test_router_a_motorcycle_name_is_not_a_fault_id() -> None:
+    plan = _route("What was the top speed of my CL-250?")
+    assert plan is not None and (plan.tool, plan.focus) == ("compute_signal_stats", "speed")
+    plan = _route("My CBR-500 shows fault ign-001")
+    assert plan is not None and plan.arguments == {"fault_id": "IGN-001"}
+    plan = _route("What does IGN-999 mean?")  # a catalog prefix: the tool says it is unknown
+    assert plan is not None and plan.arguments == {"fault_id": "IGN-999"}
+
+
 def test_router_none_and_missing_tool() -> None:
     assert _route("What is the weather like today?") is None
     assert router.route("How was my last ride?", {"list_sessions"}) is None
@@ -161,6 +170,10 @@ def test_symptom_template() -> None:
     found["matched"][0]["advise_stop"] = True
     text = answers.render(plan, found, "en")
     assert text is not None and "Stop somewhere safe" in text
+    # more causes than the answer lists: the advice of an unlisted one still counts
+    others = [{"id": f"V-{n}", "root_cause": "Loose part", "advise_stop": False} for n in "234"]
+    text = answers.render(plan, {"matched": [*others, *found["matched"]]}, "en")
+    assert text is not None and "V-1" not in text and "Stop somewhere safe" in text
 
 
 def test_compare_template() -> None:
@@ -369,6 +382,63 @@ def test_pool_idle_ttl_and_cap() -> None:
         assert len(pool) == 2 and FakeMcp.instances[0].closed and not FakeMcp.instances[1].closed
         now[0] += 400
         assert await pool.reap() == 2 and len(pool) == 0
+        await pool.aclose()
+
+    asyncio.run(scenario())
+
+
+class SlowCloseMcp(FakeMcp):
+    async def aclose(self) -> None:
+        await asyncio.sleep(0.01)
+        await super().aclose()
+
+
+async def _use(pool: McpSessionPool, token: str) -> None:
+    lease = pool.lease(token)
+    await lease.call_tool("x", {})
+    await lease.aclose()
+
+
+def test_pool_concurrent_requests_at_the_cap_leave_no_process_behind() -> None:
+    async def scenario() -> None:
+        pool = McpSessionPool(SlowCloseMcp, max_sessions=2)
+        for token in ("a", "b"):
+            await _use(pool, token)
+        await asyncio.gather(_use(pool, "c"), _use(pool, "c"))
+        assert sum(not i.closed for i in FakeMcp.instances) == len(pool) <= 2
+        await pool.aclose()
+        assert all(i.closed for i in FakeMcp.instances)
+
+    asyncio.run(scenario())
+
+
+def test_pool_reap_leaves_a_session_that_came_back_into_use() -> None:
+    async def scenario() -> None:
+        now = [0.0]
+        pool = McpSessionPool(SlowCloseMcp, ttl_s=300, clock=lambda: now[0])
+        for token in ("a", "b"):
+            await _use(pool, token)
+        now[0] += 400
+        reaping = asyncio.create_task(pool.reap())
+        await asyncio.sleep(0)  # the reaper is closing "a"
+        busy = pool.lease("b")
+        await busy.call_tool("x", {})
+        assert await reaping == 1
+        assert FakeMcp.instances[0].closed and not FakeMcp.instances[1].closed
+        await busy.aclose()
+        await pool.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_pool_two_reaps_at_once() -> None:
+    async def scenario() -> None:
+        now = [0.0]
+        pool = McpSessionPool(SlowCloseMcp, ttl_s=300, clock=lambda: now[0])
+        for token in ("a", "b"):
+            await _use(pool, token)
+        now[0] += 400
+        assert sum(await asyncio.gather(pool.reap(), pool.reap())) == 2
         await pool.aclose()
 
     asyncio.run(scenario())

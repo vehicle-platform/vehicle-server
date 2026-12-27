@@ -80,6 +80,8 @@ RunnerFactory = Callable[[str], ToolRunner]
 MAX_RIDES_LISTED = 200
 MAX_OTHER_RIDES = 3  # rides tried when the asked one lacks the signal (D-128 item 5)
 _WINDOW_ARGS = ("start_ms", "end_ms")
+# Tools whose result is about the rider's own problem: its stop advice always reaches the rider.
+STOP_TOOLS = frozenset({"check_symptom", "get_fault", "explain_context"})
 
 
 LOCAL_REF = ModelUsed(provider_id="local", label="Local model", model=None)
@@ -765,7 +767,7 @@ class ChatService:
                 break  # the client already has sentences: the template answers, not the next one
             log.info("no usable LLM answer from this provider")
         await self._cache_put(slot, answer, used, first_answered)
-        if answer and explaining:
+        if answer and plan.tool in STOP_TOOLS:
             answer = explain.with_stop(answer, result, locale)
         fallback = answers.render(plan, result, locale) or templates.render(
             plan.tool, result, locale
@@ -792,8 +794,9 @@ class ChatService:
         hit = await self._answer_cache.get(slot)
         if hit is None or not _text_ok(hit[0], result, locale, False):
             return None
+        text = explain.with_stop(hit[0], result, locale) if call.name in STOP_TOOLS else hit[0]
         return ChatResponse(
-            answer=hit[0],
+            answer=text,
             source="llm",
             model=hit[1],
             tool=call,

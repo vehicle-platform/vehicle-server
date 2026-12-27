@@ -29,6 +29,7 @@
       "distance_only": "{d} sürdün.",
       "duration_only": "Yaklaşık {t} sürdün.",
       "stops": "{n} kez durdun",
+      "stops_one": "{n} kez durdun",
       "idle": "rölantide {i} geçti",
       "tail_join": ", "
     },

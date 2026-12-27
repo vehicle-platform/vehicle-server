@@ -4,7 +4,8 @@ No broker plugin: the device tokens file (D-077 item 3) is the single credential
 Every device `X` logs in with username `X` and its token as the password and may only
 *publish* under `vehicle/X/#` (it cannot read anything). The operator login (username
 `operator`, password = VEHICLE_API_TOKEN) is what the server subscriber uses and may only
-*read* `vehicle/#`. The passwords are rendered in clear text to `passwd.plain`; the broker
+*read* `vehicle/#`. A `reader` device gets no login: it never uploads (`auth.py`) and reads
+live data from `/ws/live`. The passwords are rendered in clear text to `passwd.plain`; the broker
 container hashes them with `mosquitto_passwd -U` at start, so the hash format is never
 re-implemented here. Both files hold secrets: written with mode 0600, git-ignored.
 """
@@ -54,10 +55,16 @@ def render_acl(api_token: str | None, device_tokens: tuple[tuple[str, str], ...]
 
 
 def write_broker_files(
-    out_dir: Path, api_token: str | None, device_tokens: tuple[tuple[str, str], ...]
+    out_dir: Path,
+    api_token: str | None,
+    device_tokens: tuple[tuple[str, str], ...],
+    reader_ids: frozenset[str] = frozenset(),
 ) -> tuple[Path, Path]:
+    device_tokens = tuple(entry for entry in device_tokens if entry[0] not in reader_ids)
     if api_token is None and not device_tokens:
-        raise MqttAuthError("no VEHICLE_API_TOKEN and no VEHICLE_DEVICE_TOKENS_FILE configured")
+        raise MqttAuthError(
+            "no VEHICLE_API_TOKEN and no uploading device in VEHICLE_DEVICE_TOKENS_FILE"
+        )
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     for name, text in (

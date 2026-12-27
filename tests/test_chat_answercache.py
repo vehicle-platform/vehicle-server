@@ -17,12 +17,13 @@ from vehicle_server.chat.answercache import AnswerCache, live_status, normalize_
 from vehicle_server.chat.carry import Carry
 from vehicle_server.chat.models import ChatRequest, ModelUsed
 from vehicle_server.chat.providers.base import ProviderError
+from vehicle_server.chat.runner import ToolSpec
 from vehicle_server.chat.service import ChatService
 from vehicle_server.chat.state import ConvState
 from vehicle_server.chat.store import ChatStore
 from vehicle_server.config import AnswerCacheConfig, Settings, load_settings
 
-from .test_chat import SID, SUMMARY, FakeLlm, FakeRunner, choice
+from .test_chat import SID, SUMMARY, TOOLS, FakeLlm, FakeRunner, choice
 from .test_chat_stream import GOOD, StreamLlm, _chunks
 
 QUESTION = "How was the ride, please?"
@@ -110,6 +111,31 @@ async def test_hit_skips_llm_but_not_the_tool(w: World) -> None:
     assert w.phrases() == 1
     assert [c[0] for c in w.runner.calls].count("get_ride_summary") == 2
     assert w.store.answer_count("alice") == 1
+
+
+@_sync
+async def test_stop_advice_reaches_the_rider_when_the_llm_leaves_it_out(
+    w: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    symptom = ToolSpec("check_symptom", "", {"properties": {"complaint": {"type": "string"}}})
+
+    async def list_tools() -> list[ToolSpec]:
+        return [*TOOLS, symptom]
+
+    monkeypatch.setattr(w.runner, "list_tools", list_tools)
+    entry = {"id": "BRK-001", "root_cause": "worn brake pads", "advise_stop": True}
+    w.runner.results["check_symptom"] = {"matched": [entry]}
+    llm = FakeLlm(choice(None), "Worn brake pads are a possible cause.")
+    service = w.service(llm)
+    for cached in (False, True):
+        out = await w.ask("My brakes make a squealing noise", service=service)
+        assert out.tool.name == "check_symptom" and out.source == "llm" and out.cached is cached
+        assert out.answer == (
+            "Worn brake pads are a possible cause. Stop somewhere safe and have the bike inspected."
+        )
+    entry["advise_stop"] = False
+    out = await w.ask("My brakes make a squealing noise", service=service)
+    assert out.answer == "Worn brake pads are a possible cause."
 
 
 @_sync

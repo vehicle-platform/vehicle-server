@@ -264,7 +264,7 @@ def decode_telemetry_csv(
     schema = schema or ble_schema.load_default_schema()
     with csv_path.open(newline="") as fh:
         reader = csv.reader(fh)
-        header = next(reader)
+        header = next(reader, [])  # an empty file has no header
         layout = detect_telemetry_layout(header)
         rows: list[DecodedTelemetryRow] = []
         for i, raw_row in enumerate(reader):
@@ -372,7 +372,7 @@ def decode_imu_csv(csv_path: Path, schema: dict[str, Any] | None = None) -> list
     rows: list[DecodedImuRow] = []
     with csv_path.open(newline="") as fh:
         reader = csv.reader(fh)
-        header = next(reader)
+        header = next(reader, [])  # an empty file has no header
         if header != IMU_HEADER:
             raise ContractError(f"unrecognized imu.csv header: {header!r}")
         for i, raw_row in enumerate(reader):
@@ -446,7 +446,7 @@ def decode_gps_csv(csv_path: Path, schema: dict[str, Any] | None = None) -> list
     rows: list[DecodedGpsRow] = []
     with csv_path.open(newline="") as fh:
         reader = csv.reader(fh)
-        header = next(reader)
+        header = next(reader, [])  # an empty file has no header
         if header != GPS_HEADER:
             raise ContractError(f"unrecognized gps.csv header: {header!r}")
         for i, raw_row in enumerate(reader):
@@ -555,7 +555,7 @@ def decode_signals_csv(
     rows: list[DecodedSignalRow] = []
     with csv_path.open(newline="") as fh:
         reader = csv.reader(fh)
-        header = next(reader)
+        header = next(reader, [])  # an empty file has no header
         if header != SIGNALS_HEADER:
             raise ContractError(f"unrecognized signals.csv header: {header!r}")
         for i, raw_row in enumerate(reader):

@@ -189,27 +189,30 @@ class McpSessionPool:
 
     async def acquire(self, token: str) -> tuple[_Entry, bool]:
         """(entry, ephemeral). Ephemeral = the pool was full of busy sessions: a one-shot one."""
-        if self._closed:
-            raise ToolError("chat is shutting down")
-        if self._reaper is None:
-            self._reaper = asyncio.create_task(self._reap_loop())
         key = self._key(token)
-        now = self._clock()
-        entry = self._entries.get(key)
-        if entry is not None and entry.actor.broken:
-            self._entries.pop(key, None)
-            entry = None
-        if entry is None:
-            if len(self._entries) >= self._max and not await self._evict_one():
+        while True:
+            if self._closed:
+                raise ToolError("chat is shutting down")
+            if self._reaper is None:
+                self._reaper = asyncio.create_task(self._reap_loop())
+            now = self._clock()
+            entry = self._entries.get(key)
+            if entry is not None and entry.actor.broken:
+                del self._entries[key]
+                entry = None
+            if entry is None and len(self._entries) >= self._max:
+                if await self._evict_one():
+                    continue  # the pool may have changed meanwhile: look again
                 one_shot = _Entry(SessionActor(lambda: self._make(token)), now)
                 one_shot.in_use = 1
                 self._ephemeral.add(one_shot)
                 return one_shot, True
-            entry = _Entry(SessionActor(lambda: self._make(token)), now)
-            self._entries[key] = entry
-        entry.in_use += 1
-        entry.last_used = now
-        return entry, False
+            if entry is None:
+                entry = _Entry(SessionActor(lambda: self._make(token)), now)
+                self._entries[key] = entry
+            entry.in_use += 1
+            entry.last_used = now
+            return entry, False
 
     def release(self, entry: _Entry, token: str, ephemeral: bool) -> None:
         entry.in_use = max(0, entry.in_use - 1)
@@ -231,14 +234,15 @@ class McpSessionPool:
 
     async def reap(self) -> int:
         """Close sessions idle longer than the TTL; returns how many."""
-        now = self._clock()
-        stale = [
-            k for k, e in self._entries.items() if e.in_use == 0 and now - e.last_used > self._ttl
-        ]
-        for key in stale:
-            entry = self._entries.pop(key)
-            await entry.actor.close()
-        return len(stale)
+        closed = 0
+        for key, entry in list(self._entries.items()):
+            # Checked again for each one: closing the one before took time.
+            idle = entry.in_use == 0 and self._clock() - entry.last_used > self._ttl
+            if idle and self._entries.get(key) is entry:
+                del self._entries[key]
+                await entry.actor.close()
+                closed += 1
+        return closed
 
     async def _reap_loop(self) -> None:
         while True:

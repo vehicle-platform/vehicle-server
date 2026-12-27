@@ -513,7 +513,8 @@ def reassures(text: str, locale: i18n.Locale) -> bool:
 
 
 def with_stop(text: str, result: Any, locale: i18n.Locale) -> str:
-    """The LLM explanation plus the fixed stop instruction when the result advises stopping."""
+    """LLM text plus the fixed stop instruction when the result advises stopping: the prompt
+    asks for it, but a small model can leave it out."""
     stop = answers.fixed("stop", locale)
     if answers.advises_stop(result) and stop not in text:
         return f"{text} {stop}"

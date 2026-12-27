@@ -11,7 +11,8 @@ timeout, a network error or an upstream error. Auth, rate-limit, refusal and bad
 errors are about the key or the model's output, not about availability, and do not count.
 Every call also has a hard deadline (`call_timeout_s`, a whole stream included).
 
-One breaker per provider id (`local`, a preset id), shared by all users; the clock is injectable.
+One breaker per endpoint (`local`, a preset id, each "custom" base URL), shared by all users; the
+clock is injectable.
 """
 
 from __future__ import annotations

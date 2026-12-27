@@ -1,8 +1,10 @@
 """Live alert service (D-129 item 3): one engine per device on the samples of the live hub.
 
 `LiveHub.publish` calls `on_batch` for every batch of the mock and MQTT sources, so the engine
-sees exactly the samples `/ws/live` carries. The engine's clock is the server's receive time
-(`clock`): a device clock that is wrong or jumps cannot stretch a debounce, and the periodic
+sees exactly the samples `/ws/live` carries. The engine's clock is the server's receive time on
+a monotonic clock (`clock`): neither a device clock nor a correction of the server's own clock
+(a Pi that gets its time minutes after boot) can stretch a debounce, end a ride or block new
+samples. Stored and pushed events carry the wall time (`wall_clock`). The periodic
 `tick` (every `TICK_PERIOD_S`) lets silent signals and ended rides be noticed.
 
 Each fired alert is (a) stored as an `anomaly` notification (D-123 API, severity critical for
@@ -18,7 +20,7 @@ import contextlib
 import logging
 import time
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -58,12 +60,15 @@ class AlertService:
         self,
         notifications_db: Path,
         hub: LiveHub | None = None,
-        clock: Callable[[], float] = time.time,
+        clock: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], float] = time.time,
     ) -> None:
         self.notifications_db = notifications_db
         self.hub = hub
         self.clock = clock
+        self.wall_clock = wall_clock
         self._engines: dict[str | None, AlertEngine] = {}
+        self._invalid: dict[str | None, set[str]] = {}  # signals last flagged invalid
         self._subscribers: set[SseSubscriber] = set()
         self._open: dict[tuple[str | None, str], int | None] = {}
         self._wanted = AlertEngine().signals
@@ -106,7 +111,10 @@ class AlertService:
     # ------------------------------------------------------------ evaluation
 
     def on_batch(self, batch: StreamBatchDto) -> None:
-        samples = live.extract_samples(batch, self._wanted)
+        invalid = self._invalid.get(batch.device_id, set())
+        samples = live.extract_samples(batch, self._wanted, invalid)
+        if invalid and len(self._invalid) < MAX_ENGINES:
+            self._invalid[batch.device_id] = invalid
         if not samples:
             return
         engine = self._engine(batch.device_id)
@@ -128,7 +136,8 @@ class AlertService:
         return engine
 
     def _dispatch(self, device_id: str | None, events: list[AlertEvent]) -> None:
-        for event in events:
+        for timed in events:
+            event = replace(timed, ts=self.wall_clock())
             rule = self._rules[event.rule_id]
             label = rule.signal.partition(".")[2].lower().replace("_", " ")
             template_key, template_params = live.body_template(event, label, rule.sustain_s)

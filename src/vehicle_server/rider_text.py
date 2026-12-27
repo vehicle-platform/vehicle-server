@@ -34,6 +34,9 @@ _SIGNAL_KINDS: dict[str, str] = {
     "ride_aggressiveness_score": "num",
 }
 
+# Units the defs write in ASCII -> the text a rider sees; any other unit is shown as it is.
+_UNIT_DISPLAY = {"degC": "°C", "degC/min": "°C/min"}
+
 _UNIT_TEXT = {"c": " °C", "v": " V", "pct": " %", "rpm": " rpm"}
 
 # Rider-relevant values of the one-sentence ride summary, in reading order.
@@ -75,6 +78,10 @@ def format_km(value: float, locale: i18n.Locale = i18n.DEFAULT_LOCALE) -> str:
 
 def format_count(value: float) -> str:
     return str(int(round(value)))
+
+
+def display_unit(unit: str) -> str:
+    return _UNIT_DISPLAY.get(unit, unit)
 
 
 def format_value(
@@ -135,7 +142,7 @@ def ride_sentence(
     tail: list[str] = []
     if stops is not None:
         n = format_count(stops)
-        tail.append(str(tpl["stops"]).format(n=n))
+        tail.append(str(tpl["stops_one" if n == "1" else "stops"]).format(n=n))
     if idle is not None:
         i = format_duration(idle, locale)
         tail.append(str(tpl["idle"]).format(i=i))

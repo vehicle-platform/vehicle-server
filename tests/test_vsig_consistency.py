@@ -3,6 +3,7 @@ unknown gps / vehicle-signal block versions in meta.json fail the session."""
 
 from __future__ import annotations
 
+import csv
 import json
 from pathlib import Path
 
@@ -102,6 +103,39 @@ def test_duplicate_vsig_gap_event(settings, fixtures_dir, tmp_path):
     assert report["vehicle_signals"]["consistency_issues"] == [
         "more than one vsig_gap event for block seq 14"
     ]
+
+
+def test_block_seq_that_wrapped_is_another_block(settings, fixtures_dir, tmp_path):
+    """The u8 block_seq comes back after 256 blocks, with and without a loss before it."""
+
+    def edit(d: Path) -> None:
+        with (d / "signals.csv").open(newline="") as fh:
+            header, *rows = csv.reader(fh)
+        col = {name: header.index(name) for name in header}
+        row = next(r for r in rows if r[col["lost_since_prev"]] == "0")
+        seq, rx = int(rows[-1][col["block_seq"]]), int(rows[-1][col["rx_mono_ms"]])
+        gaps = {100: 3, 356: 1}  # 100 blocks on, and the block with the same number + 1 lap
+        for n in range(1, 701):
+            lost = gaps.get(n, 0)
+            seq = (seq + 1 + lost) % 256
+            new = list(row)
+            new[col["block_seq"]] = str(seq)
+            new[col["rx_mono_ms"]] = new[col["device_time_ms"]] = str(rx + n * 100)
+            new[col["lost_since_prev"]] = str(lost)
+            rows.append(new)
+            if lost:
+                with (d / "events.csv").open("a") as fh:
+                    fh.write(f"{row[0]},{rx + n * 100},vsig_gap,missing={lost};seq={seq}\n")
+        with (d / "signals.csv").open("w", newline="") as fh:
+            csv.writer(fh).writerows([header, *rows])
+        summary = json.loads((d / "summary.json").read_text())
+        for key in [k for k in summary if k.startswith("vehicle_signal_")]:
+            del summary[key]
+        (d / "summary.json").write_text(json.dumps(summary))
+
+    vsig = _ingest(settings, fixtures_dir, tmp_path, VSIG_FIXTURE, edit)["vehicle_signals"]
+    assert vsig["lost_blocks"] == 6
+    assert vsig["consistency_issues"] == []
 
 
 @pytest.mark.parametrize(

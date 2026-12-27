@@ -174,6 +174,11 @@ def test_presets_are_well_formed() -> None:
         ("https://user:pw@llm.example.com/v1", False),
         ("https://llm.example.com/v1?x=1", False),
         ("not a url", False),
+        ("https://llm.example.com:80a/v1", False),
+        ("https://llm.example.com:99999/v1", False),
+        ("https://[::1", False),
+        ("https://llm.exa mple.com/v1", False),
+        ("https://llm.example.com/v1\x01x", False),
     ],
 )
 def test_custom_url_rule(url: str, ok: bool) -> None:
@@ -343,6 +348,8 @@ def test_validation_errors(world: World, tmp_path: Path) -> None:
     assert put(base_url="https://x.example.com").status_code == 422  # not custom
     assert put(provider="custom").status_code == 422  # no URL
     assert put(provider="custom", base_url="http://llm.example.com/v1").status_code == 422
+    for bad in ("https://llm.example.com:80a/v1", "https://[::1"):  # a typo, not a server error
+        assert put(provider="custom", base_url=bad).status_code == 422
     assert put(provider="local", model="x").status_code == 422
     assert put(provider="local", consent_cloud=False).status_code == 200
     # A private-LAN custom endpoint is not cloud: no consent needed, http allowed.
@@ -836,6 +843,24 @@ def test_openai_compat_sends_bearer_and_falls_back_from_json_schema() -> None:
     assert set(auth) == {"Bearer fake-cli-key-for-tests-6789"}
     run(provider.choose_tool(TOOLS, "q", None))
     assert formats[2:] == ["json_object"]  # the working mode is remembered
+
+
+def test_openai_compat_keeps_the_schema_after_a_request_no_mode_could_answer() -> None:
+    formats: list[Any] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent = json.loads(request.content)
+        formats.append(sent.get("response_format", {}).get("type"))
+        if "too long" in sent["messages"][-1]["content"]:
+            return httpx.Response(400, json={"error": "exceeds the context size"})
+        return _ok(choice("get_ride_summary", session_id=SID))
+
+    provider = OpenAICompatibleProvider(_llm(handler))
+    with pytest.raises(ProviderError):
+        run(provider.choose_tool(TOOLS, "too long", None))
+    formats.clear()
+    run(provider.choose_tool(TOOLS, "q", None))
+    assert formats == ["json_schema"]
 
 
 def test_openai_compat_validates_json_mode_output_and_goes_without_format() -> None:

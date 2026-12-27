@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import stat
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -236,6 +237,24 @@ def test_chat_creates_and_continues_a_conversation(w: World) -> None:
     assert [c["id"] for c in listing["conversations"]] == [cid]
 
 
+def test_conversation_deleted_while_the_answer_is_made(w: World) -> None:
+    h = w.user()
+    cid = w.chat(h, "What was the highest coolant temperature?")["conversation_id"]
+    store: ChatStore = w.app.state.chat_store
+    call_tool = w.runner.call_tool
+
+    async def delete_then_call(name: str, arguments: dict[str, Any]) -> Any:
+        store.delete("rider", cid)
+        return await call_tool(name, arguments)
+
+    w.runner.call_tool = delete_then_call  # type: ignore[method-assign]
+    late = w.chat(h, "What was the lowest coolant temperature?", conversation_id=cid)
+    assert "20" in late["answer"]
+    assert late["conversation_id"] is None
+    assert w.client.get("/conversations", headers=h).json()["conversations"] == []
+    assert store.search("rider", "coolant") == []
+
+
 def test_temporary_chat_writes_nothing(w: World) -> None:
     h = w.user()
     out = w.chat(h, "What was the highest coolant temperature?", temporary=True)
@@ -340,6 +359,29 @@ def test_memory_command_phrases() -> None:
     assert memorycmd.parse("forget everything").kind == "forget_all"  # type: ignore[union-attr]
 
 
+def test_memory_command_spacing_and_decomposed_letters() -> None:
+    spaced = memorycmd.parse(" remember  that\nmy tank is red")
+    assert spaced and spaced.kind == "remember" and spaced.text == "my tank is red"
+    text = unicodedata.normalize("NFD", "Şunu hatırla: egzozum takıldı")
+    decomposed = memorycmd.parse(text)
+    assert decomposed and decomposed.text == "egzozum takıldı"
+
+
+@pytest.mark.parametrize(
+    ("needle", "found"),
+    [
+        ("sister", True),
+        ("my sister.", True),
+        ("sis", True),
+        ("it", False),
+        ("ride kit", False),
+        ("...", False),
+    ],
+)
+def test_forget_matches_words_not_letters_inside_them(needle: str, found: bool) -> None:
+    assert memorycmd.matches("I ride with my sister", needle) is found
+
+
 # --- ride order and follow-ups -----------------------------------------------------------
 
 
@@ -362,6 +404,60 @@ def test_follow_up_previous_ride_names_the_ride(w: World) -> None:
     assert third["tool"]["arguments"]["session_id"] == OLDEST
     fourth = w.chat(h, "and the one before?", conversation_id=cid)
     assert fourth["answer"].startswith("There is no other ride")
+
+
+@pytest.mark.parametrize(
+    ("message", "tool", "ride", "signal"),
+    [
+        # the topic of the message itself wins over the carried one (coolant)
+        (
+            "What about the battery on the previous ride?",
+            "compute_signal_stats",
+            MIDDLE,
+            "did.BATTERY_VOLTAGE",
+        ),
+        (
+            "What was the highest battery voltage on the previous ride?",
+            "compute_signal_stats",
+            MIDDLE,
+            "did.BATTERY_VOLTAGE",
+        ),
+        ("And the lowest one before that?", "compute_signal_stats", MIDDLE, "did.COOLANT_TEMP"),
+        (
+            "Compare my battery voltage with the previous ride",
+            "compare_sessions",
+            NEWEST,
+            "did.BATTERY_VOLTAGE",
+        ),
+        (
+            "Compare it with the previous ride",
+            "compare_sessions",
+            NEWEST,
+            "did.COOLANT_TEMP",
+        ),
+    ],
+)
+def test_follow_up_on_another_ride_keeps_the_topic_of_the_message(
+    message: str, tool: str, ride: str, signal: str
+) -> None:
+    async def rides() -> list[tuple[str, str]]:
+        return followup.ride_order(ROWS)
+
+    carried = ConvState(
+        session_id=NEWEST,
+        ride_date="2026-11-24",
+        topic="coolant",
+        metric="max",
+        tool="compute_signal_stats",
+        arguments={"signal": "did.COOLANT_TEMP", "session_id": NEWEST},
+    )
+    names = {"compute_signal_stats", "compare_sessions", "get_ride_summary"}
+    out = asyncio.run(followup.resolve(message, carried, names, rides))
+    assert out is not None and out.plan is not None and out.plan.tool == tool
+    args = out.plan.arguments
+    assert (args.get("session_id") or args["session_a"], args["signal"]) == (ride, signal)
+    if "lowest" in message:
+        assert out.plan.parts == ("min",)
 
 
 def test_follow_up_new_topic_same_ride(w: World) -> None:
