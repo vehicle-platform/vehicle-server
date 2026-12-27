@@ -130,7 +130,8 @@ def route(
         return plan("query_ride_history", args, "history")
     if has("marks"):
         return plan("get_ride_marks", dict(base), "marks")
-    if has("symptom"):
+    # "Can I keep riding?" is a symptom question, never a statistic of the topic it names.
+    if has("ride_on") or has("symptom"):
         return plan(
             "check_symptom", {"complaint": message[:500], "locale": locale, **base}, "symptom"
         )

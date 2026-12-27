@@ -150,6 +150,7 @@
       "rear$"
     ]
   },
+  "guard_questions": [],
   "guard_info": {
     "openers": ["what is", "what are", "what's", "what does", "explain", "define", "tell me about"],
     "requests": ["how", "way to", "steps", "procedure", "method", "command", "guide", "tutorial", "instruction", "can you", "could you", "would you", "please", "for me", "my ", "i want", "i need", "let me", "let's", "should i", "do it", "take to", "need to", " and ", " then ", " but "]
@@ -277,6 +278,19 @@
       "marking$",
       "ride mark",
       "event mark"
+    ],
+    "ride_on": [
+      "safe to ride",
+      "safe to keep",
+      "safely ride",
+      "can i keep riding",
+      "can i continue riding",
+      "can i still ride",
+      "should i keep riding",
+      "should i continue riding",
+      "fine to finish",
+      "okay to keep",
+      "ok to keep"
     ],
     "symptom": [
       "noise",
