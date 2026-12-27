@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+
 from vehicle_server.chat.providers.base import Provider, ProviderError
 from vehicle_server.chat.providers.presets import (
     InvalidBaseUrl,
@@ -41,6 +43,17 @@ def build_local_provider(settings: Settings) -> Provider:
     )
 
 
+def _breaker_name(preset: Preset, base_url: str | None) -> str:
+    """The endpoint a breaker watches: the preset, or the server behind a "custom" URL.
+
+    Every user can name their own custom server, so one that is down must not cut off the
+    others. The name is logged; the digest keeps a user's address out of the log."""
+    if preset.id != "custom":
+        return preset.id
+    url = (base_url or "").strip().rstrip("/")
+    return f"custom-{hashlib.sha256(url.encode()).hexdigest()[:8]}"
+
+
 def build_provider(
     preset: Preset,
     model: str | None,
@@ -49,11 +62,13 @@ def build_provider(
     settings: Settings,
 ) -> Provider:
     """A fresh provider (own HTTP client; the caller closes it), behind the shared circuit
-    breaker of its preset (T82). Raises ProviderError."""
+    breaker of its endpoint (T82). Raises ProviderError."""
     from vehicle_server.chat.breaker import guard
 
     return guard(
-        _build_raw(preset, model, base_url, api_key, settings), preset.id, settings.llm_breaker
+        _build_raw(preset, model, base_url, api_key, settings),
+        _breaker_name(preset, base_url),
+        settings.llm_breaker,
     )
 
 
