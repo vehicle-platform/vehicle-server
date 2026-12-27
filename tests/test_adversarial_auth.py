@@ -54,6 +54,28 @@ def client(tmp_path: Path) -> TestClient:
     return TestClient(create_app(_settings(tmp_path)))
 
 
+# The matrix below only sends requests that must be refused, so nothing changes between two
+# cases and each group shares one app. Building the app took most of the time of this file.
+
+
+@pytest.fixture(scope="module")
+def shared_client(tmp_path_factory: pytest.TempPathFactory) -> TestClient:
+    return TestClient(create_app(_settings(tmp_path_factory.mktemp("matrix"))))
+
+
+@pytest.fixture(scope="module")
+def unconfigured_client(tmp_path_factory: pytest.TempPathFactory) -> TestClient:
+    root = tmp_path_factory.mktemp("unconfigured")
+    return TestClient(create_app(_settings(root, api_token=None, device_tokens=())))
+
+
+@pytest.fixture(scope="module")
+def revoked_client(tmp_path_factory: pytest.TempPathFactory) -> TestClient:
+    entries, readers = parse_device_entries(f"dev-b = {TOK_B}\n")
+    root = tmp_path_factory.mktemp("revoked")
+    return TestClient(create_app(_settings(root, device_tokens=entries, reader_ids=readers)))
+
+
 def _bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
@@ -116,34 +138,28 @@ def test_matrix_covers_every_http_route():
     ],
     ids=lambda h: next(iter(h.values()), "none")[:24] or "empty",
 )
-def test_no_valid_token_is_401_on_every_route(client, method, path, headers):
-    resp = client.request(method, path, headers=headers)
+def test_no_valid_token_is_401_on_every_route(shared_client, method, path, headers):
+    resp = shared_client.request(method, path, headers=headers)
     assert resp.status_code == 401, (method, path, resp.text[:200])
 
 
 @pytest.mark.parametrize(("method", "path"), PROTECTED)
-def test_token_in_query_string_is_not_accepted(client, method, path):
-    resp = client.request(method, path, params={"token": OP_TOKEN, "access_token": OP_TOKEN})
+def test_token_in_query_string_is_not_accepted(shared_client, method, path):
+    resp = shared_client.request(method, path, params={"token": OP_TOKEN, "access_token": OP_TOKEN})
     assert resp.status_code == 401
 
 
 @pytest.mark.parametrize(("method", "path"), PROTECTED)
-def test_unconfigured_server_is_503_never_open(tmp_path, method, path):
-    client = TestClient(create_app(_settings(tmp_path, api_token=None, device_tokens=())))
+def test_unconfigured_server_is_503_never_open(unconfigured_client, method, path):
     for headers in ({}, _bearer("anything")):
-        assert client.request(method, path, headers=headers).status_code == 503
+        response = unconfigured_client.request(method, path, headers=headers)
+        assert response.status_code == 503
 
 
 @pytest.mark.parametrize(("method", "path"), PROTECTED)
-def test_revoked_device_token_is_401(tmp_path, method, path):
+def test_revoked_device_token_is_401(revoked_client, method, path):
     """Removing a device line from the tokens file revokes it (restart): the old token fails."""
-    entries, readers = parse_device_entries(f"dev-b = {TOK_B}\n")
-    revoked = TestClient(
-        create_app(
-            _settings(tmp_path, device_tokens=entries, reader_ids=readers),
-        )
-    )
-    assert revoked.request(method, path, headers=_bearer(TOK_A)).status_code == 401
+    assert revoked_client.request(method, path, headers=_bearer(TOK_A)).status_code == 401
 
 
 def test_public_paths_stay_public(client):
@@ -300,14 +316,31 @@ def user_world(tmp_path: Path):
     return app_client, store, body["token"]
 
 
+@pytest.fixture(scope="module")
+def dead_user_tokens(tmp_path_factory: pytest.TempPathFactory):
+    """An app with the token of a disabled user and a revoked token of an enabled user."""
+    from vehicle_server.accounts import AccountStore
+
+    cfg = _settings(tmp_path_factory.mktemp("dead-users"))
+    store = AccountStore(cfg.auth_db_path)
+    app_client = TestClient(create_app(cfg))
+    tokens = {}
+    for name, device in (("disabled", "dev-a"), ("revoked", "dev-b")):
+        vid, code = store.create_vehicle(f"Bike of {name}", (device,))
+        body = {"username": name, "password": "a long enough pass"}
+        body |= {"vehicle_id": vid, "claim_code": code}
+        tokens[name] = app_client.post("/auth/register", json=body).json()["token"]
+        assert app_client.get("/auth/me", headers=_bearer(tokens[name])).status_code == 200
+    store.set_disabled("disabled", True)
+    store.revoke_token(tokens["revoked"])
+    return app_client, tokens
+
+
 @pytest.mark.parametrize(("method", "path"), PROTECTED)
-def test_revoked_or_disabled_user_token_is_401_on_every_route(user_world, method, path):
-    client, store, token = user_world
-    store.set_disabled("rider", True)
-    assert client.request(method, path, headers=_bearer(token)).status_code == 401
-    store.set_disabled("rider", False)
-    store.revoke_token(token)
-    assert client.request(method, path, headers=_bearer(token)).status_code == 401
+def test_revoked_or_disabled_user_token_is_401_on_every_route(dead_user_tokens, method, path):
+    client, tokens = dead_user_tokens
+    for name, token in tokens.items():
+        assert client.request(method, path, headers=_bearer(token)).status_code == 401, name
 
 
 @pytest.mark.parametrize(("method", "path"), PROTECTED)
