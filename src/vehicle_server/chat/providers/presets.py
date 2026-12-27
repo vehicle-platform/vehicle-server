@@ -183,14 +183,21 @@ class InvalidBaseUrl(ValueError):
 
 def check_custom_url(url: str) -> str:
     """https, or plain http only to a loopback / private-LAN host; returns it without slash."""
-    parts = urlsplit(url.strip())
+    url = url.strip()
+    if any(c.isspace() or not c.isprintable() for c in url):
+        raise InvalidBaseUrl("base_url must not contain spaces or control characters")
+    try:
+        parts = urlsplit(url)
+        _ = parts.port  # parsed on access; the HTTP client would only fail at the first request
+    except ValueError:
+        raise InvalidBaseUrl("base_url has an invalid host or port") from None
     if parts.scheme not in ("http", "https") or not parts.hostname or parts.username:
         raise InvalidBaseUrl("base_url must be an http(s) URL without credentials")
     if parts.query or parts.fragment:
         raise InvalidBaseUrl("base_url must not carry a query or fragment")
     if parts.scheme == "http" and not is_local_host(parts.hostname):
         raise InvalidBaseUrl("base_url must use https unless the host is loopback or private")
-    return url.strip().rstrip("/")
+    return url.rstrip("/")
 
 
 def is_cloud(preset: Preset, base_url: str | None) -> bool:
