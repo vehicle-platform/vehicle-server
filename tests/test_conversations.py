@@ -236,6 +236,24 @@ def test_chat_creates_and_continues_a_conversation(w: World) -> None:
     assert [c["id"] for c in listing["conversations"]] == [cid]
 
 
+def test_conversation_deleted_while_the_answer_is_made(w: World) -> None:
+    h = w.user()
+    cid = w.chat(h, "What was the highest coolant temperature?")["conversation_id"]
+    store: ChatStore = w.app.state.chat_store
+    call_tool = w.runner.call_tool
+
+    async def delete_then_call(name: str, arguments: dict[str, Any]) -> Any:
+        store.delete("rider", cid)
+        return await call_tool(name, arguments)
+
+    w.runner.call_tool = delete_then_call  # type: ignore[method-assign]
+    late = w.chat(h, "What was the lowest coolant temperature?", conversation_id=cid)
+    assert "20" in late["answer"]
+    assert late["conversation_id"] is None
+    assert w.client.get("/conversations", headers=h).json()["conversations"] == []
+    assert store.search("rider", "coolant") == []
+
+
 def test_temporary_chat_writes_nothing(w: World) -> None:
     h = w.user()
     out = w.chat(h, "What was the highest coolant temperature?", temporary=True)
