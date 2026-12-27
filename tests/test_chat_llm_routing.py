@@ -385,6 +385,29 @@ def test_property_known_position_values_are_removed_at_any_precision(
     redact.REMEMBER.set(None)
 
 
+@settings(max_examples=150, deadline=None)
+@given(lat=lat, lon=lon, places=st.integers(3, 7))
+def test_property_coordinates_glued_to_other_text_never_survive(
+    lat: float, lon: float, places: int
+) -> None:
+    a, b = f"{abs(lat):.{places}f}", f"{abs(lon):.{places}f}"
+    for template in (
+        "N{a} E{b}",
+        "N{a}, E{b}.",
+        "I stopped here.{a},{b}",
+        "I stopped here.{a}, {b}. Why?",
+        "point_{a}_{b}_x",
+        "here:lat {a} and x.lon {b}",
+    ):
+        out, _ = redact.redact_text(template.format(a=a, b=b))
+        assert a not in out and b not in out, (template, out)
+
+
+def test_ordinary_readings_survive_the_redaction() -> None:
+    text = "At 3500.25 rpm the battery was 13.8 V, 88.5 degC, firmware v1.2.3 (12.5 %)."
+    assert redact.redact_text(text)[0] == text
+
+
 def test_json_dump_of_a_scrubbed_result_has_no_position_keys() -> None:
     clean = redact.scrub_result({"a": {"gpsLat": 1.5, "hMSL": 2.5, "ok": 1}, "b": [{"lng": 3.5}]})
     assert json.dumps(clean) == '{"a": {"ok": 1}, "b": [{}]}'

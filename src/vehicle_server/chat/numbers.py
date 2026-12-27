@@ -37,7 +37,9 @@ from typing import Any
 
 from vehicle_server import i18n
 
-_NUMBER_RE = re.compile(r"(?<![\d.,])(?P<sign>[-−])?(?P<body>\d+(?:[.,]\d+)*)")
+# A separator before the number belongs to it only after a digit: in "fine.120 km/h" the full
+# stop ends a sentence, and the number must not escape the guard.
+_NUMBER_RE = re.compile(r"(?<!\d)(?<!\d[.,])(?P<sign>[-−])?(?P<body>\d+(?:[.,]\d+)*)")
 _EPS = 1e-9
 
 Reading = tuple[float, int]  # (signed value, number of decimals as written)

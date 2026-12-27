@@ -474,6 +474,20 @@ def test_number_guard_cases(answer: str, ok: bool) -> None:
     assert numbers.numbers_grounded(answer, result) is ok
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "That was fine.120 km/h was the top speed.",
+        "Top speed:,120 km/h",
+        "About ...120 km/h",
+        "The top speed was .5 km/h",
+    ],
+)
+def test_number_guard_sees_a_number_glued_to_punctuation(answer: str) -> None:
+    assert not numbers.numbers_grounded(answer, {"max": {"value": 88.5, "unit": "km/h"}})
+    assert numbers.numbers_grounded("All good.88.5 km/h, then 88.5.", {"max": {"value": 88.5}})
+
+
 def test_number_guard_ids_and_bools() -> None:
     assert numbers.numbers_grounded(f"Oturum {SID}", {"session_id": SID})
     assert not numbers.numbers_grounded("1", {"flag": True})
