@@ -113,7 +113,11 @@ def body_text(
 
 
 def event_payload(
-    event: AlertEvent, device_id: str | None, alert_id: int | None, body: str
+    event: AlertEvent,
+    device_id: str | None,
+    alert_id: int | None,
+    body: str,
+    locale: i18n.Locale = i18n.DEFAULT_LOCALE,
 ) -> dict[str, Any]:
     """The JSON shape shared by `GET /alerts/stream` and the `/ws/live` `alert` message."""
     return {
@@ -122,7 +126,7 @@ def event_payload(
         "rule_id": event.rule_id,
         "class": event.alert_class,
         "severity": event.severity,
-        "text": event.text,
+        "text": notifications.render_alert_title(event.rule_id, event.text, locale),
         "detail": body,
         "value": None if event.value is None else round(event.value, 3),
         "unit": event.unit,
