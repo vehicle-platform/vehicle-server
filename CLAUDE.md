@@ -31,7 +31,7 @@ The server side (Python, D-010): receives, stores, and serves ride data coming f
 
 ### Planned (not built yet)
 
-- Ingestion of rt-core's binary log files. (The live source over MQTT 5 is built, D-109; the Raspi publisher is linux-node's.) (Persistent on-vehicle logging is rt-core's job, D-045.)
+- Ingestion of rt-core's binary log files into stored sessions (they have no UTC time and no session id; `vehicle-server ride-log convert`, `ride_log.py`, only converts one file to Parquet, D-154). (The live source over MQTT 5 is built, D-109; the Raspi publisher is linux-node's.) (Persistent on-vehicle logging is rt-core's job, D-045.)
 - **MDF4** export for archive/sharing (`mdf4.py` `export_mdf4()`, optional `mdf4` extra: `uv sync --extra mdf4`; the CLI calls it, position is excluded unless `--include-position`; tests in `tests/test_mdf4.py`).
 - Moving storage to InfluxDB + Grafana if it grows (the Eclipse Fleet Management pattern is a reference).
 - API: `query_ride_history`, ride summaries, firmware packages (OTA source).
